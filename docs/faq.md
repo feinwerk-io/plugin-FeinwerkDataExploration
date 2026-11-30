@@ -55,7 +55,9 @@ instead. While days are missing, a period of up to 31 days is answered live as b
 of its days with visits the report holds. Unique visitors and unique pageviews cannot be added up across days: a
 period of up to 31 days counts them live as before, a longer one leaves them out. A condition on a metric (for example "visits greater than 100")
 applies to the whole period; the archive keeps at most 1,000 rows per day on the first level and 100 per row below it,
-the rest as "Others".
+the rest as "Others". An exploration with many dimensions, metrics or a pivot reads fewer combinations per day (those with
+the most of its first metric) so that its archiving stays within `archive_memory_mb`; what it leaves out is missing from
+"Others" too.
 
 Administrators can change this in Matomo's `config.ini.php`, section `[FeinwerkDataExploration]`, for example
 `./console config:set --section=FeinwerkDataExploration --key=archive_history_months --value=12`:
@@ -71,9 +73,10 @@ Administrators can change this in Matomo's `config.ini.php`, section `[FeinwerkD
 | `archive_max_rows` | 1000 | rows per day on a report's first level |
 | `archive_max_rows_subtable` | 100 | rows per row below it (second and third dimension, pivot) |
 | `archive_query_seconds` | 300 | time limit of one exploration's query for one day in core:archive |
+| `archive_memory_mb` | 512 | memory one exploration may use for one day while Matomo archives it, never more than 80 % of what PHP's `memory_limit` leaves; a wider exploration keeps fewer rows per day; a day that does not fit is tried again in the next hours (up to three times, with Matomo's archiving cron) and otherwise left out of the report |
 
-The history needs Matomo's core:archive (a cron job); where reports are archived when someone opens them, a saved
-report is built then, within the explorations' usual limits.
+The history needs Matomo's core:archive (a cron job). Without it, where reports are archived when someone opens them,
+a saved report covers only the days archived after it was saved; periods of up to 31 days are still answered live.
 
 __What does a KPI card compare?__
 A KPI card shows one metric of an exploration for the dashboard's period (its segment and filters included) and

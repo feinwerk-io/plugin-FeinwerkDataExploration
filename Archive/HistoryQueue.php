@@ -37,10 +37,26 @@ final class HistoryQueue
     /** @var callable(int): ?string */
     private $rawDataStart;
 
-    /** @param callable(int): ?string|null $rawDataStart the first day with complete raw data (null: no bound) */
-    public function __construct(?callable $rawDataStart = null, private readonly ?RetryList $retries = null)
+    /** @var callable(int): string */
+    private $todayOf;
+
+    /**
+     * @param callable(int): ?string|null $rawDataStart the first day with complete raw data (null: no bound)
+     * @param callable(int): string|null $todayOf a website's today (default: in its timezone, websiteToday)
+     */
+    public function __construct(?callable $rawDataStart = null, private readonly ?RetryList $retries = null, ?callable $todayOf = null)
     {
         $this->rawDataStart = $rawDataStart ?? [RawDataRetention::class, 'earliestCompleteDay'];
+        $this->todayOf = $todayOf ?? [self::class, 'websiteToday'];
+    }
+
+    /**
+     * A website's today in its own timezone (patch 6.3.1 / 5.7.1): Date::factory('today', $timezone) is UTC's midnight
+     * moved into the timezone, yesterday on a website west of UTC.
+     */
+    public static function websiteToday(int $idSite): string
+    {
+        return Date::factoryInTimezone('today', Site::getTimezoneFor($idSite))->toString();
     }
 
     /** @param list<ArchivedExploration> $all every archived exploration (ArchivedExplorations::forAllSites) */
@@ -82,9 +98,10 @@ final class HistoryQueue
      * Queues the history of the oldest entries and the due retries.
      *
      * @param list<ArchivedExploration> $all every archived exploration
+     * @param string|null $today the day the history ends before (null: each website's today, websiteToday)
      * @return int the number of explorations whose history was queued
      */
-    public function run(array $all, ArchiveSettings $settings, string $today): int
+    public function run(array $all, ArchiveSettings $settings, ?string $today = null): int
     {
         $byId = [];
         foreach ($all as $exploration) {
@@ -106,7 +123,8 @@ final class HistoryQueue
             if ($exploration === null || $settings->historyMonths <= 0) {
                 continue;
             }
-            $this->invalidate($exploration, $this->days($exploration->idSite, $settings->historyMonths, $today), $settings);
+            // the history up to the website's yesterday (patch 6.3.1: UTC's yesterday left out a day east of UTC)
+            $this->invalidate($exploration, $this->days($exploration->idSite, $settings->historyMonths, $today ?? ($this->todayOf)($exploration->idSite)), $settings);
             $handled++;
         }
         foreach ($this->retries()->due() as $idSaved => $days) {

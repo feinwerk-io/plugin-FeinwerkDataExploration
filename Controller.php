@@ -133,7 +133,7 @@ class Controller extends \Piwik\Plugin\Controller
             $timezone = Site::getTimezoneFor($idSite);
             $built = PeriodFactory::makePeriodFromQueryParams($timezone, $period, $date);
             $end = $built->getDateEnd();
-            $today = Date::factory('today', $timezone);
+            $today = Date::factoryInTimezone('today', $timezone);
             if ($end->isLater($today)) {
                 $end = $today;
             }

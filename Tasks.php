@@ -10,7 +10,6 @@
 namespace Piwik\Plugins\FeinwerkDataExploration;
 
 use Piwik\Common;
-use Piwik\Date;
 use Piwik\Plugins\FeinwerkDataExploration\Archive\ArchivedExplorations;
 use Piwik\Plugins\FeinwerkDataExploration\Archive\ArchiveSettings;
 use Piwik\Plugins\FeinwerkDataExploration\Archive\HistoryQueue;
@@ -72,7 +71,8 @@ class Tasks extends \Piwik\Plugin\Tasks
         $queue = new HistoryQueue();
         $queue->reconcile($all);
         if ($settings->reports) {
-            $queue->run($all, $settings, Date::factory('today')->toString());
+            // each website's own yesterday ends its history (patch 6.3.1 / 5.7.1)
+            $queue->run($all, $settings);
         }
     }
 }

@@ -110,6 +110,22 @@ class ArchiveDayTest extends IntegrationTestCase
         }
     }
 
+    /** patch 6.3.1 / 5.7.1: the run's row limit (from the memory budget) is the day query's limit, largest first */
+    public function testRowLimitOfTheRun(): void
+    {
+        $definition = $this->definition(['dimensions' => ['browser', 'deviceType'], 'metrics' => ['nb_visits']]);
+        $run = ArchiveRun::forCli(new ArchiveSettings(), new Limits());
+        $all = $this->explorer()->archiveDay(1, self::DAY, $definition, '', $run);
+        $this->assertGreaterThanOrEqual(3, count($all));
+
+        $two = $this->explorer()->archiveDay(1, self::DAY, $definition, '', $run->withMaxCombinations(2));
+        $this->assertCount(2, $two);
+        $largest = array_map('intval', array_column($all, 'nb_visits'));
+        rsort($largest);
+        $this->assertSame(array_slice($largest, 0, 2), array_map('intval', array_column($two, 'nb_visits')));
+        $this->assertSame(ArchiveRun::MAX_DAY_COMBINATIONS, $run->maxCombinations);
+    }
+
     public function testOwnersLanguage(): void
     {
         UsersManagerApi::getInstance()->addUser('anna', 'secret-password-1', 'anna@example.com');

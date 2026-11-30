@@ -30,6 +30,7 @@ class ArchiveSettingsTest extends TestCase
         $this->assertSame(1000, $s->maxRows);
         $this->assertSame(100, $s->maxRowsSubtable);
         $this->assertSame(300, $s->querySeconds);
+        $this->assertSame(512, $s->memoryMb);
     }
 
     public function testValues(): void
@@ -38,6 +39,7 @@ class ArchiveSettingsTest extends TestCase
             'archive_reports' => '0', 'archive_history_months' => '12', 'archive_history_segments' => 'yes',
             'archive_segments' => 'On', 'archive_history_batch' => 2, 'archive_max_explorations_per_site' => '7',
             'archive_max_rows' => '500', 'archive_max_rows_subtable' => '20', 'archive_query_seconds' => '60',
+            'archive_memory_mb' => '256',
         ]);
         $this->assertFalse($s->reports);
         $this->assertSame(12, $s->historyMonths);
@@ -48,6 +50,7 @@ class ArchiveSettingsTest extends TestCase
         $this->assertSame(500, $s->maxRows);
         $this->assertSame(20, $s->maxRowsSubtable);
         $this->assertSame(60, $s->querySeconds);
+        $this->assertSame(256, $s->memoryMb);
         // Matomo's INI reader may hand over PHP booleans
         $this->assertTrue(ArchiveSettings::fromSection(['archive_segments' => true])->segments);
         $this->assertFalse(ArchiveSettings::fromSection(['archive_reports' => 'off'])->reports);
@@ -58,7 +61,7 @@ class ArchiveSettingsTest extends TestCase
         $s = ArchiveSettings::fromSection([
             'archive_history_months' => '-1', 'archive_history_batch' => '0', 'archive_max_rows' => '0',
             'archive_max_rows_subtable' => 'many', 'archive_query_seconds' => '0', 'archive_max_explorations_per_site' => '-3',
-            'archive_reports' => 'maybe',
+            'archive_reports' => 'maybe', 'archive_memory_mb' => '0',
         ]);
         $this->assertSame(6, $s->historyMonths);
         $this->assertSame(5, $s->historyBatch);
@@ -67,6 +70,7 @@ class ArchiveSettingsTest extends TestCase
         $this->assertSame(300, $s->querySeconds);
         $this->assertSame(50, $s->maxExplorationsPerSite);
         $this->assertTrue($s->reports);
+        $this->assertSame(512, $s->memoryMb);
 
         // 0 is a meaning of its own for these two: no history, no cap
         $zero = ArchiveSettings::fromSection(['archive_history_months' => '0', 'archive_max_explorations_per_site' => '0']);

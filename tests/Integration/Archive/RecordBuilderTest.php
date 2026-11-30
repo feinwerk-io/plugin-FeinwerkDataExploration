@@ -152,6 +152,41 @@ class RecordBuilderTest extends IntegrationTestCase
         $this->assertCount(1, $builders);
     }
 
+    /**
+     * patch 6.3.1 / 5.7.1: a day the memory budget cannot hold is refused before its queries run; Matomo's archive of
+     * the day goes on for every other plugin and record, and the day goes on the retry list
+     */
+    public function testMemoryRefusalLeavesTheRestOfTheDay(): void
+    {
+        $this->site('UTC');
+        $this->visits([[self::FIREFOX, self::DAY . ' 10:00:00', 1], [self::CHROME, self::DAY . ' 11:00:00', 2]]);
+        Config::getInstance()->FeinwerkDataExploration = ['archive_memory_mb' => 1];
+        $refused = $this->exploration($this->save('browser', 'nb_visits'));
+
+        $this->assertEquals(2, $this->numeric('nb_visits'), "Matomo's own records of the day");
+        $this->assertGreaterThan(0, $this->record('DevicesDetection_types')->getRowsCount(), 'another plugin');
+        $this->assertSame(0, $this->record($refused->recordName())->getRowsCount());
+        $this->assertEquals(0, $this->numeric($refused->markerName()));
+        $this->assertSame([$refused->idSaved => [self::DAY]], (new RetryList())->due());
+    }
+
+    /**
+     * patch review 2026-11-29: a budget that holds one query of 1,000 rows but not each of the day's queries refuses the
+     * day; it never runs the queries with a limit of one row and calls the day complete
+     */
+    public function testMemoryRefusalWithSeveralQueries(): void
+    {
+        $this->site('UTC');
+        $this->visits([[self::FIREFOX, self::DAY . ' 10:00:00', 1], [self::CHROME, self::DAY . ' 11:00:00', 2]]);
+        Config::getInstance()->FeinwerkDataExploration = ['archive_memory_mb' => 4];
+        $refused = $this->exploration($this->save('browser,deviceType', 'nb_visits'));
+
+        $this->assertEquals(2, $this->numeric('nb_visits'));
+        $this->assertSame(0, $this->record($refused->recordName())->getRowsCount());
+        $this->assertEquals(0, $this->numeric($refused->markerName()));
+        $this->assertSame([$refused->idSaved => [self::DAY]], (new RetryList())->due());
+    }
+
     private function site(string $timezone): void
     {
         Fixture::createWebsite('2026-01-01 00:00:00', 0, 'Shop', 'https://example.com', 1, null, null, $timezone);
@@ -198,6 +233,8 @@ class RecordBuilderTest extends IntegrationTestCase
     private function numeric(string $name): float
     {
         Cache::getTransientCache()->flushAll();
-        return (float) Archive::build(1, 'day', self::DAY)->getNumeric($name);
+        $value = Archive::build(1, 'day', self::DAY)->getNumeric($name);
+        // one name comes back as an array by name (with _metadata); a cast of the array would read 1
+        return (float) (is_array($value) ? ($value[$name] ?? 0) : $value);
     }
 }

@@ -12,7 +12,6 @@ namespace Piwik\Plugins\FeinwerkDataExploration\Widgets;
 use Piwik\Plugins\FeinwerkDataExploration\Saved\SavedExplorationRules;
 use Piwik\Piwik;
 use Piwik\Common;
-use Piwik\Date;
 use Piwik\Plugins\FeinwerkDataExploration\Archive\ArchiveSettings;
 use Piwik\Plugins\FeinwerkDataExploration\Archive\HistoryQueue;
 use Piwik\Plugins\FeinwerkDataExploration\Definition\ComparisonList;
@@ -88,7 +87,7 @@ class GetExploration extends Widget
     {
         $settings = ArchiveSettings::fromConfig();
         return $settings->reports
-            ? (new HistoryQueue())->lostBefore($idSite, $settings->historyMonths, Date::factory('today')->toString())
+            ? (new HistoryQueue())->lostBefore($idSite, $settings->historyMonths, HistoryQueue::websiteToday($idSite))
             : null;
     }
 

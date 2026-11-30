@@ -15,7 +15,8 @@ use Piwik\Config;
  * How saved explorations are archived (design 2026-11-25), from the plugin's own section `[FeinwerkDataExploration]` of
  * config.ini.php (Peter, 2026-11-25: "bitte eigene Config-Parameter für das Plugin anlegen, da diese von den matomo
  * standardeinstellungen abweichen können"). Matomo's own `rearchive_reports_in_past_last_n_months` and row limits do
- * not apply. An invalid value falls back to its default.
+ * not apply. An invalid value falls back to its default. `archive_memory_mb` (patch 6.3.1 / 5.7.1): the memory one
+ * exploration may use for one day while Matomo archives it (Archive/MemoryBudget.php).
  */
 final class ArchiveSettings
 {
@@ -39,7 +40,8 @@ final class ArchiveSettings
         /** archive_max_rows_subtable: rows per sub table (second and third dimension, pivot) */
         public readonly int $maxRowsSubtable = 100,
         /** archive_query_seconds: statement time limit of one exploration's day query in core:archive */
-        public readonly int $querySeconds = 300
+        public readonly int $querySeconds = 300,
+        public readonly int $memoryMb = 512
     ) {
     }
 
@@ -66,7 +68,8 @@ final class ArchiveSettings
             self::number($section, 'archive_max_explorations_per_site', $d->maxExplorationsPerSite, 0),
             self::number($section, 'archive_max_rows', $d->maxRows, 1),
             self::number($section, 'archive_max_rows_subtable', $d->maxRowsSubtable, 1),
-            self::number($section, 'archive_query_seconds', $d->querySeconds, 1)
+            self::number($section, 'archive_query_seconds', $d->querySeconds, 1),
+            self::number($section, 'archive_memory_mb', $d->memoryMb, 1)
         );
     }
 

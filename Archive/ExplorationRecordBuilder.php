@@ -119,22 +119,34 @@ final class ExplorationRecordBuilder extends RecordBuilder
             $count = count($definition->dimensionIds);
             // a pivot (Peter: "2a"): every value under each row as the last level, and the totals per value
             $pivot = $exploration->definition->pivot !== null ? $catalog->get($exploration->idSite, (string) $exploration->definition->pivot['dimension']) : null;
-            [$levels, $totals] = $run->withLanguage($exploration->owner, static function () use ($explorer, $exploration, $day, $definition, $segment, $run, $count, $pivot): array {
-                // the row levels in the exploration's own scope (as the live rows), the pivot level in the pivot's
-                $levels = [];
-                for ($level = 1; $level <= $count; $level++) {
-                    $levels[] = $explorer->archiveDay($exploration->idSite, $day, $definition, $segment, $run, $level === $count ? 0 : $level);
-                }
-                if ($pivot !== null) {
-                    $levels[] = $explorer->archiveDay($exploration->idSite, $day, $definition, $segment, $run, 0, $pivot);
-                }
-                $totals = $pivot !== null ? $explorer->archiveDay($exploration->idSite, $day, $definition, $segment, $run, 0, $pivot, true) : [];
-                return [$levels, $totals];
-            });
             $columns = [];
             foreach ($definition->metricIds as $metricId) {
                 $columns = array_merge($columns, StoredMetrics::columns($metricId));
             }
+            // memory (patch 6.3.1 / 5.7.1): a row limit per query that fits the budget, checked before each query; a day
+            // that does not fit is refused (ArchiveMemoryLimit), never left to end the whole day's archive
+            $budget = MemoryBudget::forDay($this->settings);
+            $values = count($columns) + 5;
+            $run = $run->withMaxCombinations($budget->requireRows($count + ($pivot !== null ? 2 : 0), $values));
+            [$levels, $totals] = $run->withLanguage($exploration->owner, static function () use ($explorer, $exploration, $day, $definition, $segment, $run, $count, $pivot, $budget, $values): array {
+                // the row levels in the exploration's own scope (as the live rows), the pivot level in the pivot's
+                $levels = [];
+                for ($level = 1; $level <= $count; $level++) {
+                    $budget->check($run->maxCombinations, $values);
+                    $levels[] = $explorer->archiveDay($exploration->idSite, $day, $definition, $segment, $run, $level === $count ? 0 : $level);
+                }
+                if ($pivot !== null) {
+                    $budget->check($run->maxCombinations, $values);
+                    $levels[] = $explorer->archiveDay($exploration->idSite, $day, $definition, $segment, $run, 0, $pivot);
+                }
+                $totals = [];
+                if ($pivot !== null) {
+                    $budget->check($run->maxCombinations, $values);
+                    $totals = $explorer->archiveDay($exploration->idSite, $day, $definition, $segment, $run, 0, $pivot, true);
+                }
+                return [$levels, $totals];
+            });
+            $budget->checkBuild(array_sum(array_map('count', $levels)) + count($totals), $values);
             $records = [
                 $exploration->recordName() => DayTree::build($levels, $columns),
                 $exploration->markerName() => 1,
