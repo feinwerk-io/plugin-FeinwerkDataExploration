@@ -1,5 +1,13 @@
 # Changelog
 
+## 5.7.2
+
+- Saved reports in languages that group thousands with a point (German, Spanish, Italian and others) show counts and
+  plain numbers as the exploration does: 14.459 visits appeared as "14,46" and 2.097 conversions as "2,1", because the
+  table read the formatted number a second time.
+- An expanded row of a saved report names its own dimension in its header; every level was headed with the first
+  dimension before.
+
 ## 5.7.1
 
 - Saved reports on websites outside UTC: a day without visits next to a busy one no longer counts as missing ("holds 175

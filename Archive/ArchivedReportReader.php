@@ -26,6 +26,7 @@ use Piwik\Plugins\FeinwerkDataExploration\Engine\Additivity;
 use Piwik\Plugins\FeinwerkDataExploration\Engine\Explorer;
 use Piwik\Plugins\FeinwerkDataExploration\Engine\LimitsProvider;
 use Piwik\Plugins\FeinwerkDataExploration\Engine\ReportLevels;
+use Piwik\Plugins\FeinwerkDataExploration\Saved\SavedReportTable;
 use Piwik\Site;
 
 /**
@@ -162,10 +163,13 @@ final class ArchivedReportReader
         $definition = $exploration->definition;
         $isDay = $period === 'day' && !Period::isMultiplePeriod($date, $period);
         $first = $table->getFirstRow();
-        if ($definition->pivot !== null && $first !== false
-            && (int) $first->getColumn(DayTree::LEVEL) === count($definition->dimensionIds) + 1) {
-            return $this->pivotLevel($table, $exploration, $period, $date, $segment, $isDay);
+        $level = $first !== false ? max(1, (int) $first->getColumn(DayTree::LEVEL)) : 1;
+        if ($definition->pivot !== null && $level === count($definition->dimensionIds) + 1) {
+            $pivot = $this->pivotLevel($table, $exploration, $period, $date, $segment, $isDay);
+            $pivot->setMetadata(SavedReportTable::LEVEL, $level);
+            return $pivot;
         }
+        $table->setMetadata(SavedReportTable::LEVEL, $level);
         // an upper level (release review 2026-11-26): number conditions apply to the combinations, as live; a row stays
         // when one of its combinations passes, with its own totals
         $byCombinations = $readFilters !== null && $first !== false

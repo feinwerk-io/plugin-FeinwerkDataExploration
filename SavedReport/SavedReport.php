@@ -11,6 +11,7 @@ namespace Piwik\Plugins\FeinwerkDataExploration\SavedReport;
 
 use Piwik\Columns\Dimension;
 use Piwik\Common;
+use Piwik\DataTable;
 use Piwik\Period;
 use Piwik\Piwik;
 use Piwik\Plugin\Report;
@@ -399,6 +400,16 @@ class SavedReport extends Report
         if ($this->dimension !== null) {
             $view->config->addTranslation('label', $this->dimension->getName());
         }
+        // an expanded row: Matomo loads its sub table from this same report and shows it as a table with a header of its
+        // own, which named the first dimension on every level (Peter, 2026-11-30: "die Überschrift der zweiten
+        // Dimension ... die gleiche wie für die erste"); the API's table says its level
+        $view->config->filters[] = function (DataTable\DataTableInterface $table) use ($view): void {
+            $level = $table instanceof DataTable ? (int) $table->getMetadata(SavedReportTable::LEVEL) : 0;
+            $dimension = $level > 1 ? ($this->levels[$level - 2] ?? null) : null;
+            if ($dimension !== null) {
+                $view->config->addTranslation('label', $dimension->getName());
+            }
+        };
         // Matomo's flat view puts each level in a column named by its dimension (FeinwerkDataExploration_<id>) and titles
         // only Matomo's own registered dimensions; without these, the levels' titles stayed empty or alike (Peter,
         // 2026-11-25: "dimension1 und dimension2 namen sind immer noch gleich")
