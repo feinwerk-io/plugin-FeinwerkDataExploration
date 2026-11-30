@@ -19,8 +19,9 @@ Feinwerk Data Exploration answers them directly from the raw data of your websit
 - **Columns (pivot):** the top 3, 5 or 10 values of one more dimension become columns, for example channels by device:
   each value with every metric, then "Others" (where the rest adds up) and "Total". Weekday shows its seven days. The
   chart shows one bar per value. While segments or periods are compared, the columns pause.
-- **Many dimensions:** acquisition, location, devices and software, time, pages, events, downloads, site search,
-  visitors and your Custom Dimensions.
+- **Many dimensions:** acquisition (also the AI assistant a visit came from, such as ChatGPT or Claude), location,
+  devices and software (also the AI agent that made the visit), time, pages, events, downloads, site search, visitors
+  and your Custom Dimensions.
 - **Visit, goal, ecommerce and action metrics:** visits, unique visitors, actions, bounce rate, average and total time
   on website, actions per visit, maximum actions in one visit; conversions, conversion rate and revenue of all goals
   and of each goal on its own, side by side; visits with a conversion and revenue per visit; on ecommerce websites

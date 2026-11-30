@@ -383,7 +383,11 @@ class SavedReport extends Report
         // row evolution asks several periods at once, which a saved report does not answer (archived or not; final
         // review 2026-11-26); the goals view would ask Matomo's goal archives, which an exploration has not
         $archived = $this->archived();
-        $view->config->disable_row_evolution = true;
+        // only the HTML table declares (and offers) row evolution; on a chart the property would be a dynamic one, which
+        // PHP 8.2 reports as deprecated (Matomo 5.14.3 showed that warning for another plugin's saved report)
+        if (property_exists($view->config, 'disable_row_evolution')) {
+            $view->config->disable_row_evolution = true;
+        }
         $view->config->show_goals = false;
         $note = $archived !== null ? trim($this->pendingNote($archived) . ' ' . $this->coverageNote($archived)) : '';
         if ($note !== '') {

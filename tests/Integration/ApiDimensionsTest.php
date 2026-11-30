@@ -22,10 +22,11 @@ use Piwik\Tests\Framework\TestCase\IntegrationTestCase;
 class ApiDimensionsTest extends IntegrationTestCase
 {
     private const CORE_POSITIVE_LIST = [
-        'channelType', 'referrerName', 'referrerKeyword', 'referrerUrl', 'campaignName', 'visitorType', 'visitCount',
+        'channelType', 'referrerName', 'referrerKeyword', 'referrerUrl', 'campaignName', 'aiAssistant', 'visitorType', 'visitCount',
         'continent', 'country', 'region', 'city', 'language',
         'deviceType', 'deviceBrand', 'deviceModel', 'operatingSystem', 'operatingSystemVersion', 'browser', 'browserVersion',
-        'resolution', 'date', 'weekday', 'hour',
+        // both AI dimensions are Matomo's since 5.12 at the latest (5.x floor); AIAgents is one of its default plugins
+        'aiAgent', 'resolution', 'date', 'weekday', 'hour',
         'entryPageUrl', 'entryPageTitle', 'exitPageUrl', 'exitPageTitle', 'visitConverted',
         'pageUrl', 'pageTitle', 'eventCategory', 'eventAction', 'eventName', 'downloadUrl', 'outlinkUrl', 'siteSearchKeyword',
     ];

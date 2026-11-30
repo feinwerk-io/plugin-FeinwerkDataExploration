@@ -23,7 +23,7 @@ class DimensionCatalogTest extends TestCase
 {
     private const POSITIVE_LIST = [
         'channelType' => 'visit', 'referrerName' => 'visit', 'referrerKeyword' => 'visit', 'referrerUrl' => 'visit',
-        'campaignName' => 'visit',
+        'campaignName' => 'visit', 'aiAssistant' => 'visit',
         'visitorType' => 'visit', 'visitCount' => 'visit', 'continent' => 'visit', 'country' => 'visit', 'region' => 'visit',
         'city' => 'visit', 'language' => 'visit',
         'deviceType' => 'visit', 'deviceBrand' => 'visit', 'deviceModel' => 'visit', 'operatingSystem' => 'visit',
@@ -280,6 +280,40 @@ class DimensionCatalogTest extends TestCase
         $this->assertSame("NULLIF(log_visit.channel_grouping, '')", $dimension->keySql($this->context('visit'), 'fwde_k1'));
     }
 
+    /** Peter, 2026-11-30: "die KI Dimensionen fehlen"; the AI assistant is the referrer name of AI assistant visits (type 8) */
+    public function testAiAssistantIsTheReferrerNameOfAiVisits(): void
+    {
+        $dimension = $this->catalog()->get(1, 'aiAssistant');
+        $this->assertSame('acquisition', $dimension->group);
+        $this->assertSame('visit', $dimension->scope);
+        $this->assertSame('raw', $dimension->labelKind);
+        $this->assertSame('FeinwerkDataExploration_DimensionAiAssistant', $dimension->name);
+        $this->assertSame('CASE WHEN log_visit.referer_type = 8 THEN log_visit.referer_name END', $dimension->keySql($this->context('visit'), 'fwde_k1'));
+        $this->assertSame('referrerType==ai;referrerName==ChatGPT', $dimension->segmentFor('ChatGPT'));
+        // Matomo before 5.5 has no AI assistant channel
+        $withoutAi = fn (string $coreId) => $coreId === 'Referrers.AIAssistant' ? null : 'Core ' . $coreId;
+        $this->assertNull($this->catalog($withoutAi)->get(1, 'aiAssistant'));
+    }
+
+    /** the AI agent that made the visit (Matomo's AIAgents plugin and its log_visit column) */
+    public function testAiAgentNeedsPluginAndColumn(): void
+    {
+        $withoutAgents = fn (string $coreId) => strpos($coreId, 'AIAgents.') === 0 ? null : 'Core ' . $coreId;
+        $this->assertNull($this->catalog($withoutAgents, ['ai_agent_name'])->get(1, 'aiAgent'));
+        $this->assertNull($this->catalog(null, [])->get(1, 'aiAgent'));
+
+        $dimension = $this->catalog(null, ['ai_agent_name'])->get(1, 'aiAgent');
+        $this->assertSame('technology', $dimension->group);
+        $this->assertSame('visit', $dimension->scope);
+        $this->assertSame('raw', $dimension->labelKind);
+        $this->assertFalse($dimension->storesSanitizedText);
+        $this->assertSame('FeinwerkDataExploration_DimensionAiAgent', $dimension->name);
+        $this->assertSame("NULLIF(log_visit.ai_agent_name, '')", $dimension->keySql($this->context('visit'), 'fwde_k1'));
+        $this->assertSame('aiAgentName==ChatGPT', $dimension->segmentFor('ChatGPT'));
+        $ids = array_keys($this->catalog(null, ['ai_agent_name'])->availableFor(1));
+        $this->assertSame(array_search('browserVersion', $ids, true) + 1, array_search('aiAgent', $ids, true));
+    }
+
     public function testReportLinks(): void
     {
         $catalog = $this->catalog(null, ['campaign_name', 'campaign_source', 'campaign_medium', 'channel_grouping']);
@@ -316,7 +350,7 @@ class DimensionCatalogTest extends TestCase
             'Referrers.getWebsites' => 'referrerName',
             'Referrers.getSearchEngines' => 'referrerName',
             'Referrers.getSocials' => 'referrerName',
-            'Referrers.getAIAssistants' => 'referrerName',
+            'Referrers.getAIAssistants' => 'aiAssistant',
             'Referrers.getKeywords' => 'referrerKeyword',
             'UserCountry.getContinent' => 'continent',
             'VisitorInterest.getNumberOfVisitsByVisitCount' => 'visitCount',
