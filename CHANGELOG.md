@@ -1,5 +1,13 @@
 # Changelog
 
+## 6.4.0
+
+- Two AI dimensions: "AI assistant", the assistant a visit came from (ChatGPT, Claude, Gemini and others, Matomo's
+  channel "AI Assistant"), and "AI agent", the AI agent that made the visit (as Matomo's AI Agents plugin detects it).
+  "Open in exploration" on Matomo's AI Assistants report now opens the AI assistant dimension.
+- A saved report shown as a bar chart, a donut or an evolution graph no longer causes a PHP deprecation notice
+  ("Creation of dynamic property ... disable_row_evolution") on PHP 8.2 and newer.
+
 ## 6.3.2
 
 - Saved reports in languages that group thousands with a point (German, Spanish, Italian and others) show counts and

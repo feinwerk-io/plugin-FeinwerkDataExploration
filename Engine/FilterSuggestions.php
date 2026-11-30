@@ -53,6 +53,7 @@ final class FilterSuggestions
         'campaignName' => ['Referrers.getCampaigns', [], self::LABEL],
         'campaignSource' => ['MarketingCampaignsReporting.getSource', [], self::LABEL],
         'campaignMedium' => ['MarketingCampaignsReporting.getMedium', [], self::LABEL],
+        'aiAssistant' => ['Referrers.getAIAssistants', [], self::LABEL],
         'channelGroup' => ['FeinwerkChannelGrouping.getChannels', [], self::LABEL],
         'continent' => ['UserCountry.getContinent', [], self::LABEL],
         'country' => ['UserCountry.getCountry', [], self::LABEL],

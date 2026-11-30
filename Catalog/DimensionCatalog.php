@@ -44,7 +44,7 @@ final class DimensionCatalog
     private const MCR_COLUMNS = ['campaignSource' => 'campaign_source', 'campaignMedium' => 'campaign_medium'];
 
     /** Dimensions on a log_visit column another plugin adds: hidden when the column is missing. */
-    private const PLUGIN_COLUMNS = ['channelGroup' => 'channel_grouping'];
+    private const PLUGIN_COLUMNS = ['channelGroup' => 'channel_grouping', 'aiAgent' => 'ai_agent_name'];
 
     /**
      * Standard reports that get "Open in exploration" (spec 2.1), API method => dimension id; the custom dimension
@@ -55,7 +55,7 @@ final class DimensionCatalog
         'Referrers.getWebsites' => 'referrerName',
         'Referrers.getSearchEngines' => 'referrerName',
         'Referrers.getSocials' => 'referrerName',
-        'Referrers.getAIAssistants' => 'referrerName',
+        'Referrers.getAIAssistants' => 'aiAssistant',
         'Referrers.getKeywords' => 'referrerKeyword',
         'Referrers.getCampaigns' => 'campaignName',
         'MarketingCampaignsReporting.getName' => 'campaignName',
@@ -287,6 +287,10 @@ final class DimensionCatalog
                 'FeinwerkDataExploration_DimensionCampaignSource', 'campaign', null, null],
             ['campaignMedium', 'acquisition', self::SCOPE_VISIT, 'MarketingCampaignsReporting.CampaignMedium',
                 'FeinwerkDataExploration_DimensionCampaignMedium', 'campaign', null, null],
+            // the AI assistant a visit came from (ChatGPT, Claude ...): the referrer name of Matomo's channel "AI
+            // Assistant" (type 8, Matomo 5.5 and newer), like the campaign name of campaign visits
+            ['aiAssistant', 'acquisition', self::SCOPE_VISIT, 'Referrers.AIAssistant', 'FeinwerkDataExploration_DimensionAiAssistant', 'raw',
+                $column('CASE WHEN log_visit.referer_type = 8 THEN log_visit.referer_name END'), null],
             // FeinwerkChannelGrouping stores the channel name of each visit as it is
             ['channelGroup', 'acquisition', self::SCOPE_VISIT, 'FeinwerkChannelGrouping.FeinwerkChannelGroupingDimension', null,
                 'channelGroup', $column("NULLIF(log_visit.channel_grouping, '')"), null],
@@ -328,6 +332,9 @@ final class DimensionCatalog
             ['browserVersion', 'technology', self::SCOPE_VISIT, 'DevicesDetection.BrowserVersion', null, 'browserVersion',
                 $column("CASE WHEN log_visit.config_browser_name IS NULL OR log_visit.config_browser_name IN ('', 'UNK') THEN NULL"
                     . " ELSE CONCAT(log_visit.config_browser_name, ';', COALESCE(log_visit.config_browser_version, '')) END"), null],
+            // the AI agent that made the visit (Matomo's AIAgents plugin stores the detected agent, e.g. ChatGPT)
+            ['aiAgent', 'technology', self::SCOPE_VISIT, 'AIAgents.AIAgentName', 'FeinwerkDataExploration_DimensionAiAgent', 'raw',
+                $column("NULLIF(log_visit.ai_agent_name, '')"), null],
             ['resolution', 'technology', self::SCOPE_VISIT, 'Resolution.Resolution', null, 'raw',
                 $column('log_visit.config_resolution'), null],
 
@@ -399,6 +406,8 @@ final class DimensionCatalog
                 };
             case 'campaignName':
                 return static fn (string $raw): string => 'referrerType==campaign;referrerName==' . self::value($raw);
+            case 'aiAssistant':
+                return static fn (string $raw): string => 'referrerType==ai;referrerName==' . self::value($raw);
             case 'visitorType':
                 return static fn (string $raw): string => $raw === '0'
                     ? 'visitorType==new'
@@ -461,6 +470,7 @@ final class DimensionCatalog
             'pageUrl' => 'pageUrl', 'pageTitle' => 'pageTitle', 'eventCategory' => 'eventCategory',
             'eventAction' => 'eventAction', 'eventName' => 'eventName', 'downloadUrl' => 'downloadUrl',
             'outlinkUrl' => 'outlinkUrl', 'siteSearchKeyword' => 'siteSearchKeyword', 'channelGroup' => 'channelGrouping',
+            'aiAgent' => 'aiAgentName',
         ];
         return isset($segments[$id]) ? self::equals($segments[$id]) : null;
     }

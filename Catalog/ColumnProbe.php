@@ -9,6 +9,7 @@
 
 namespace Piwik\Plugins\FeinwerkDataExploration\Catalog;
 
+use Matomo\Cache\Cache;
 use Piwik\Common;
 use Piwik\DbHelper;
 
@@ -26,7 +27,30 @@ class ColumnProbe
 
     public function __construct(?callable $columnsOf = null)
     {
-        $this->columnsOf = $columnsOf ?? static fn (string $table): array => array_keys(DbHelper::getTableColumns(Common::prefixTable($table)));
+        $this->columnsOf = $columnsOf
+            ?? self::cached(static fn (string $table): array => array_keys(DbHelper::getTableColumns(Common::prefixTable($table))));
+    }
+
+    /**
+     * A table's columns read once per request (Matomo's transient cache), not once per catalog: with Matomo's AI Agents
+     * column every catalog asks for log_visit's columns, while archiving once per saved exploration and day.
+     *
+     * @param callable $columnsOf fn(string $table): string[]
+     * @param Cache|null $cache Matomo's transient cache by default (tests pass their own)
+     * @return callable fn(string $table): string[]
+     */
+    public static function cached(callable $columnsOf, ?Cache $cache = null): callable
+    {
+        return static function (string $table) use ($columnsOf, $cache): array {
+            $cache ??= \Piwik\Cache::getTransientCache();
+            $key = 'FeinwerkDataExploration_columns_' . $table;
+            if ($cache->contains($key)) {
+                return $cache->fetch($key);
+            }
+            $columns = $columnsOf($table);
+            $cache->save($key, $columns);
+            return $columns;
+        };
     }
 
     /**

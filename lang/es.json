@@ -167,6 +167,8 @@
         "UnitSeconds": "en segundos",
         "DimensionCampaignSource": "Fuente de la campaña",
         "DimensionCampaignMedium": "Medio de la campaña",
+        "DimensionAiAssistant": "Asistente de IA",
+        "DimensionAiAgent": "Agente de IA",
         "OpenInExploration": "Abrir en exploración",
         "Setup": "Configuración",
         "Dimensions": "Dimensiones",
