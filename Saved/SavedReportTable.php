@@ -37,6 +37,13 @@ use Piwik\Plugins\FeinwerkDataExploration\SavedReport\SavedReportMetric;
  */
 final class SavedReportTable
 {
+    /**
+     * Table metadata: the level of the table's rows, 1 for the first dimension, 2 for a first-level row's sub table and
+     * so on (the pivot is the level after the row dimensions). The report names its label column by it (Matomo shows a
+     * sub table with a header of its own).
+     */
+    public const LEVEL = 'fwde_table_level';
+
     public function __construct(
         private readonly Explorer $explorer,
         private readonly ReportLevels $levels,
@@ -131,8 +138,10 @@ final class SavedReportTable
 
     /**
      * The metadata of a report's table: as an archived report's (Matomo's flattener asks the sub tables for the same
-     * period and website), how each column may be combined, and one metric object per column (Matomo's widgets and
-     * format_metrics=1 format metric objects only, by the metric's unit).
+     * period and website), how each column may be combined, and a metric object for each money, rate and duration
+     * column (format_metrics=1 formats metric objects only, by the metric's unit). Counts and plain numbers stay raw
+     * numbers, as in Matomo's own reports: Matomo's table formats every cell with its number filter, which would read an
+     * already formatted "1.234" (German) as 1.234 and show "1,23" (Peter, 2026-11-30: "14,46" visits for 14.459).
      *
      * @param list<string> $metricIds
      */
@@ -144,7 +153,9 @@ final class SavedReportTable
         $table->setMetadata(DataTable::COLUMN_AGGREGATION_OPS_METADATA_NAME, array_intersect_key($this->aggregation($idSite, $definition), array_flip($metricIds)));
         $formatted = [];
         foreach ($metricIds as $metricId) {
-            $formatted[] = new SavedReportMetric($metricId, $metricId, $idSite);
+            if (in_array(MetricCatalog::meta($metricId)['unit'] ?? 'number', ['money', 'rate', 'seconds'], true)) {
+                $formatted[] = new SavedReportMetric($metricId, $metricId, $idSite);
+            }
         }
         $table->setMetadata(DataTable::EXTRA_PROCESSED_METRICS_METADATA_NAME, $formatted);
     }
@@ -236,6 +247,7 @@ final class SavedReportTable
     {
         [$nodes, $path] = $idSubtable > 0 ? (self::find($tree, [], $idSubtable) ?? [[], []]) : [$tree, []];
         $table = new DataTable();
+        $table->setMetadata(self::LEVEL, count($path) + 1);
         foreach ($nodes as $node) {
             $row = new Row([Row::COLUMNS => ['label' => $node['label']] + $node['columns'], Row::METADATA => $node['metadata']]);
             if ($node['children'] !== []) {
