@@ -47,7 +47,7 @@ final class FunnelExplorer
             $runner = $this->runner ?? new QueryRunner($this->limits);
             $slot = (new ConcurrencyGate())->acquire($this->limits);
             try {
-                (new CostGuard($runner))->check($idSite, $context->windowStartUtc, $context->windowEndUtc, $this->limits, $window->cacheTtl());
+                (new CostGuard($runner))->check($idSite, $context->windowStartUtc, $context->windowEndUtc, $this->limits, $window->cacheTtl(), $window->long);
                 $counts = $this->count($definition, $idSite, $context, $segmentObject, $runner, $window->cacheTtl());
             } finally {
                 $slot->unlock();

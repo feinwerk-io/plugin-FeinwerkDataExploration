@@ -231,9 +231,10 @@ class ApiComparisonTest extends IntegrationTestCase
 
     public function testTooLongComparedPeriodIsRefused(): void
     {
-        $tooLong = Piwik::translate('FeinwerkDataExploration_ErrorPeriodTooLong', [31]);
+        // longer than a longer period (366 days, 2026-11-30)
+        $tooLong = Piwik::translate('FeinwerkDataExploration_ErrorPeriodTooLong', [366]);
         $this->assertRefused('FeinwerkDataExploration_ErrorComparisonColumn', 400, $tooLong, fn () =>
-            $this->table(self::BROWSERS, 'range', ExplorationFixture::RANGE, self::comparisons(['', 'range', '2026-01-01,2026-02-09'])));
+            $this->table(self::BROWSERS, 'range', ExplorationFixture::RANGE, self::comparisons(['', 'range', '2025-01-01,2026-02-09'])));
     }
 
     public function testTooManyComparisons(): void

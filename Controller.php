@@ -14,7 +14,11 @@ use Piwik\Common;
 use Piwik\Date;
 use Piwik\Period;
 use Piwik\Period\Factory as PeriodFactory;
+use Piwik\Plugins\FeinwerkDataExploration\Engine\CostGuard;
+use Piwik\Plugins\FeinwerkDataExploration\Engine\ExplorationWindow;
+use Piwik\Plugins\FeinwerkDataExploration\Engine\Limits;
 use Piwik\Plugins\FeinwerkDataExploration\Engine\LimitsProvider;
+use Piwik\Plugins\FeinwerkDataExploration\Query\QueryRunner;
 use Piwik\Plugins\FeinwerkDataExploration\Saved\SavedReportTable;
 use Piwik\Container\StaticContainer;
 use Piwik\Nonce;
@@ -116,7 +120,8 @@ class Controller extends \Piwik\Plugin\Controller
     /**
      * The period "Open in exploration" opens (UI review 2026-11-26 F2): a report's period, or for one longer than an
      * exploration covers (archived reports answer any period) its last days as a range, ending with the period or today;
-     * several periods (a KPI card's line) and anything Matomo cannot read stay as they are.
+     * several periods (a KPI card's line) and anything Matomo cannot read stay as they are. A period over maxDays that an
+     * exploration covers as a longer period (2026-11-30: up to longPeriodDays and within its visit threshold) stays too.
      *
      * @return array{0: string, 1: string} period and date
      */
@@ -126,8 +131,10 @@ class Controller extends \Piwik\Plugin\Controller
             if (Period::isMultiplePeriod($date, $period)) {
                 return [$period, $date];
             }
-            $maxDays = (new LimitsProvider())->get()->maxDays;
-            if (SavedReportTable::periodDays($idSite, $period, $date) <= $maxDays) {
+            $limits = (new LimitsProvider())->get();
+            $maxDays = $limits->maxDays;
+            $days = SavedReportTable::periodDays($idSite, $period, $date);
+            if ($days <= $maxDays || ($days <= $limits->allowedDays() && self::fitsAsLongPeriod($idSite, $period, $date, $limits))) {
                 return [$period, $date];
             }
             $timezone = Site::getTimezoneFor($idSite);
@@ -144,6 +151,18 @@ class Controller extends \Piwik\Plugin\Controller
             return ['range', $start->toString() . ',' . $end->toString()];
         } catch (\Throwable $e) {
             return [$period, $date];
+        }
+    }
+
+    /** Whether an exploration covers the period as a longer one: its visits within the threshold of longer periods. */
+    private static function fitsAsLongPeriod(int $idSite, string $period, string $date, Limits $limits): bool
+    {
+        try {
+            $window = ExplorationWindow::for($idSite, $period, $date, $limits);
+            $threshold = $limits->visitThreshold($window->long);
+            return (new CostGuard(new QueryRunner($limits)))->visits($idSite, $window->startUtc, $window->endUtc, $limits, $window->cacheTtl(), $threshold) <= $threshold;
+        } catch (\Throwable $e) {
+            return false;
         }
     }
 

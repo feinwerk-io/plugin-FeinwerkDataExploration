@@ -146,7 +146,8 @@ class GuardsTest extends IntegrationTestCase
 
     public function testTooLongRangeIsRejected(): void
     {
-        $this->assertExplorationError('FeinwerkDataExploration_ErrorPeriodTooLong', fn () => $this->explore('range', '2026-03-01,2026-04-01'));
+        // over 366 days (up to 366 a period is a longer one, 2026-11-30)
+        $this->assertExplorationError('FeinwerkDataExploration_ErrorPeriodTooLong', fn () => $this->explore('range', '2025-03-01,2026-04-01'));
         $this->assertExplorationError('FeinwerkDataExploration_ErrorPeriodNotSupported', fn () => $this->explore('day', 'last7'));
     }
 

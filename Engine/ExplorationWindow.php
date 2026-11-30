@@ -28,7 +28,9 @@ final class ExplorationWindow
         public readonly bool $includesToday,
         /** the period's first and last day in the site's timezone (YYYY-MM-DD) */
         public readonly string $firstDay = '',
-        public readonly string $lastDay = ''
+        public readonly string $lastDay = '',
+        /** longer than maxDays: the threshold of longer periods applies to its visits (Limits::visitThreshold) */
+        public readonly bool $long = false
     ) {
     }
 
@@ -54,7 +56,8 @@ final class ExplorationWindow
             $end->getDatetime(),
             $includesToday,
             $builtPeriod->getDateStart()->toString(),
-            $builtPeriod->getDateEnd()->toString()
+            $builtPeriod->getDateEnd()->toString(),
+            PeriodGuard::isLong($builtPeriod->getDateStart(), $builtPeriod->getDateEnd(), $limits)
         );
     }
 
@@ -74,7 +77,7 @@ final class ExplorationWindow
         // read the string as UTC)
         $end = Date::factory($span->lastDay . ' ' . $span->until)->setTimezone($whole->timezone);
         return new self($whole->timezone, $whole->start, $end, $whole->startUtc, $end->getDatetime(), $whole->includesToday,
-            $whole->firstDay, $whole->lastDay);
+            $whole->firstDay, $whole->lastDay, $whole->long);
     }
 
     /** Seconds results of this window may be reused: one hour, five minutes while today's data still changes. */

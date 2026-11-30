@@ -45,7 +45,8 @@ final class LimitsProvider
                 maxRows: $maxRows,
                 timeoutSeconds: (int) $settings->timeoutSeconds->getValue(),
                 maxVisits: (int) $settings->maxVisits->getValue(),
-                useReader: (bool) $settings->useReader->getValue()
+                useReader: (bool) $settings->useReader->getValue(),
+                longPeriodVisits: (int) $settings->longPeriodVisits->getValue()
             );
         } catch (\Throwable $e) {
             return new Limits();

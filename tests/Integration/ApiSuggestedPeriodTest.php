@@ -78,22 +78,23 @@ class ApiSuggestedPeriodTest extends IntegrationTestCase
 
     public function testShortensAPeriodLongerThanAnExploration(): void
     {
+        $this->limitVisits(2000000, 0);
         $this->assertSame(['date' => '2026-02-25,2026-03-27', 'days' => 31], API::getInstance()->getSuggestedPeriod(1, 'range', '2026-01-01,2026-03-27'));
     }
 
     public function testOffersTheLastDaysOfAYear(): void
     {
-        // explorations refuse period=year (more than 31 days); the offer is the year's last days that fit
-        $this->limitVisits(3);
+        // without longer periods (2026-11-30) explorations refuse a year (more than 31 days); the offer is its last days
+        $this->limitVisits(3, 0);
 
         $this->assertSame(['date' => '2026-03-26,2026-03-27', 'days' => 2], API::getInstance()->getSuggestedPeriod(1, 'range', '2026-03-25,2026-03-27'));
         $this->assertSame(['date' => '2025-12-01,2025-12-31', 'days' => 31], API::getInstance()->getSuggestedPeriod(1, 'year', '2025-06-01'));
     }
 
-    private function limitVisits(int $maxVisits): void
+    private function limitVisits(int $maxVisits, int $longPeriodVisits = 200000): void
     {
-        Piwik::addAction('FeinwerkDataExploration.getLimits', function (Limits &$limits) use ($maxVisits) {
-            $limits = new Limits(maxVisits: $maxVisits);
+        Piwik::addAction('FeinwerkDataExploration.getLimits', function (Limits &$limits) use ($maxVisits, $longPeriodVisits) {
+            $limits = new Limits(maxVisits: $maxVisits, longPeriodVisits: $longPeriodVisits);
         });
     }
 }

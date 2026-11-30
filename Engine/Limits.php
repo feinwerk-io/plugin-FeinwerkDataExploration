@@ -33,8 +33,40 @@ final class Limits
          * the message at once; saved reports wait (2026-11-24: a dashboard loads its widgets in parallel, Matomo's
          * e-mail drops a report that fails).
          */
-        public readonly int $slotWait = 0
+        public readonly int $slotWait = 0,
+        /**
+         * Longer periods (2026-11-30): over maxDays and up to longPeriodDays an exploration runs when the period has at
+         * most this many visits (never more than maxVisits); 0 keeps every exploration within maxDays.
+         */
+        public readonly int $longPeriodVisits = 200000,
+        public readonly int $longPeriodDays = 366
     ) {
+    }
+
+    /**
+     * The same limits without longer periods: KPI cards stay within maxDays (release review 2026-11-30: a card is a saved
+     * exploration answered live, which the design keeps as it was).
+     */
+    public function withoutLongPeriods(): self
+    {
+        $values = get_object_vars($this);
+        $values['longPeriodVisits'] = 0;
+        return new self(...$values);
+    }
+
+    /** The most days an exploration may cover: maxDays, or longPeriodDays while longer periods are on. */
+    public function allowedDays(): int
+    {
+        return $this->longPeriodVisits > 0 ? max($this->maxDays, $this->longPeriodDays) : $this->maxDays;
+    }
+
+    /**
+     * The most visits a period may have: maxVisits, and for a period over maxDays (long) longPeriodVisits, never more
+     * than maxVisits.
+     */
+    public function visitThreshold(bool $long): int
+    {
+        return $long ? min($this->longPeriodVisits, $this->maxVisits) : $this->maxVisits;
     }
 
     /** The same limits with another statement time limit (archived reports, 2026-11-25: archive_query_seconds). */

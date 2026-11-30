@@ -1,5 +1,14 @@
 # Changelog
 
+## 6.5.0
+
+- Longer periods for smaller websites: a period of up to 12 months, also a whole year, is explored when it has at most
+  200,000 visits (new setting "Longer periods up to this many visits", 0 turns them off). Larger websites keep the 31
+  days and are offered the most recent days that fit. "Open in exploration" from a yearly report opens the whole year
+  when it fits. KPI cards keep the longest period in days. If you lowered "Longest period in days" to keep explorations
+  short, set the new setting to 0 as well.
+- Choosing a metric or dimension further down in its list no longer makes the page jump to its end.
+
 ## 6.4.0
 
 - Two AI dimensions: "AI assistant", the assistant a visit came from (ChatGPT, Claude, Gemini and others, Matomo's

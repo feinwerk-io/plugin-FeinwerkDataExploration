@@ -52,6 +52,7 @@ class DiagnosticTest extends IntegrationTestCase
                 [DiagnosticResult::STATUS_OK, Piwik::translate('FeinwerkDataExploration_DiagnosticTimeLimit', [30])],
                 [DiagnosticResult::STATUS_INFORMATIONAL, Piwik::translate('FeinwerkDataExploration_DiagnosticRawDataKept')],
                 [DiagnosticResult::STATUS_INFORMATIONAL, Piwik::translate('FeinwerkDataExploration_DiagnosticLimits', ['31', '1,000', '2,000,000', '2'])],
+                [DiagnosticResult::STATUS_INFORMATIONAL, Piwik::translate('FeinwerkDataExploration_DiagnosticLongPeriods', ['366', '200,000'])],
             ],
             $items
         );

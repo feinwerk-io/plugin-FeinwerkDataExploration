@@ -15,7 +15,8 @@ use Piwik\Site;
 
 /**
  * Instead of only refusing a period that is too large: the most recent days of it that an exploration may read (at
- * most maxDays, at most maxVisits visits). A binary search over the number of days, each count capped and cached like
+ * most maxDays with at most maxVisits visits, or, while longer periods are on, up to longPeriodDays with at most the
+ * threshold of longer periods; the threshold only steps down with more days, so the search stays monotone). A binary search over the number of days, each count capped and cached like
  * the cost check's, so offering costs a few cheap index counts.
  */
 final class PeriodSuggestion
@@ -30,15 +31,14 @@ final class PeriodSuggestion
      */
     public function suggest(int $idSite, string $period, string $date): array
     {
-        // a year is never explored, but its last days are offered (e.g. coming from a yearly report)
-        PeriodGuard::checkRequest($period, $date, true);
+        PeriodGuard::checkRequest($period, $date);
 
         $timezone = Site::getTimezoneFor($idSite);
         $built = PeriodFactory::makePeriodFromQueryParams($timezone, $period, $date);
         $today = Date::factoryInTimezone('today', $timezone);
         $end = $built->getDateEnd()->isLater($today) ? $today : $built->getDateEnd();
         $days = (int) floor(($end->getTimestamp() - $built->getDateStart()->getTimestamp()) / 86400) + 1;
-        $days = max(1, min($days, $this->limits->maxDays));
+        $days = max(1, min($days, $this->limits->allowedDays()));
 
         if (!$this->fits($idSite, $end, 1)) {
             return [];
@@ -59,6 +59,7 @@ final class PeriodSuggestion
     private function fits(int $idSite, Date $end, int $days): bool
     {
         $window = ExplorationWindow::for($idSite, 'range', $end->subDay($days - 1)->toString() . ',' . $end->toString(), $this->limits);
-        return $this->guard->visits($idSite, $window->startUtc, $window->endUtc, $this->limits, $window->cacheTtl()) <= $this->limits->maxVisits;
+        $threshold = $this->limits->visitThreshold($window->long);
+        return $this->guard->visits($idSite, $window->startUtc, $window->endUtc, $this->limits, $window->cacheTtl(), $threshold) <= $threshold;
     }
 }

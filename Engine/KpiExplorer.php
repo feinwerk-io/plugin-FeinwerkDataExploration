@@ -28,11 +28,15 @@ use Piwik\Site;
  */
 final class KpiExplorer
 {
+    private readonly Limits $limits;
+
     public function __construct(
         private readonly DimensionCatalog $dimensions,
         private readonly MetricCatalog $metrics,
-        private readonly Limits $limits
+        Limits $limits
     ) {
+        // a card stays within maxDays, also while longer periods are on for explorations (release review 2026-11-30)
+        $this->limits = $limits->withoutLongPeriods();
     }
 
     /**

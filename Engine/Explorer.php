@@ -263,7 +263,7 @@ final class Explorer
         $slot->acquire();
         $runner = new QueryRunner($this->limits);
         // the visit count of a window is reused while its results are (the user changes one thing at a time)
-        (new CostGuard($runner))->check($idSite, $context->windowStartUtc, $context->windowEndUtc, $this->limits, $window->cacheTtl());
+        (new CostGuard($runner))->check($idSite, $context->windowStartUtc, $context->windowEndUtc, $this->limits, $window->cacheTtl(), $window->long);
         $builder = new ExplorationQueryBuilder(
             static fn (string $select, array $from, string $where, array $bind, ?string $groupBy): array =>
                 $segmentObject->getSelectQuery($select, $from, $where, $bind, false, $groupBy ?? false),

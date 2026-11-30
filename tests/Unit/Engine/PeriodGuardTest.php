@@ -26,9 +26,20 @@ class PeriodGuardTest extends TestCase
         $this->addToAssertionCount(1);
     }
 
-    public function testThirtyTwoDayRangeRejected(): void
+    public function testThirtyTwoDayRangeRejectedWithoutLongPeriods(): void
     {
-        $this->assertRejected('range', '2026-03-01,2026-04-01', '2026-03-01', '2026-04-01', 'FeinwerkDataExploration_ErrorPeriodTooLong', [31]);
+        $this->assertRejected('range', '2026-03-01,2026-04-01', '2026-03-01', '2026-04-01', 'FeinwerkDataExploration_ErrorPeriodTooLong', [31], new Limits(longPeriodVisits: 0));
+    }
+
+    /** Peter, 2026-11-30: longer periods for websites that are not too big (the visits decide, CostGuard) */
+    public function testLongPeriodsUpTo366Days(): void
+    {
+        $this->check('range', '2026-03-01,2026-04-01', '2026-03-01', '2026-04-01');
+        $this->check('range', '2026-01-01,2027-01-01', '2026-01-01', '2027-01-01');
+        $this->assertRejected('range', '2026-01-01,2027-01-02', '2026-01-01', '2027-01-02', 'FeinwerkDataExploration_ErrorPeriodTooLong', [366]);
+        $this->assertFalse(PeriodGuard::isLong(Date::factory('2026-03-01'), Date::factory('2026-03-31'), new Limits()));
+        $this->assertTrue(PeriodGuard::isLong(Date::factory('2026-03-01'), Date::factory('2026-04-01'), new Limits()));
+        $this->assertTrue(PeriodGuard::isLong(Date::factory('2026-03-01'), Date::factory('2026-03-08'), new Limits(maxDays: 7)));
     }
 
     public function testMonthAllowed(): void
@@ -39,9 +50,10 @@ class PeriodGuardTest extends TestCase
         $this->addToAssertionCount(1);
     }
 
-    public function testYearRejected(): void
+    public function testYearIsALongPeriod(): void
     {
-        $this->assertRejected('year', '2026-03-15', '2026-01-01', '2026-12-31', 'FeinwerkDataExploration_ErrorPeriodNotSupported');
+        $this->check('year', '2024-03-15', '2024-01-01', '2024-12-31');
+        $this->assertRejected('year', '2026-03-15', '2026-01-01', '2026-12-31', 'FeinwerkDataExploration_ErrorPeriodTooLong', [31], new Limits(longPeriodVisits: 0));
     }
 
     public function testMultiplePeriodRejected(): void
@@ -58,7 +70,7 @@ class PeriodGuardTest extends TestCase
 
     public function testLimitComesFromLimits(): void
     {
-        $this->assertRejected('range', '2026-03-01,2026-03-08', '2026-03-01', '2026-03-08', 'FeinwerkDataExploration_ErrorPeriodTooLong', [7], new Limits(maxDays: 7));
+        $this->assertRejected('range', '2026-03-01,2026-03-08', '2026-03-01', '2026-03-08', 'FeinwerkDataExploration_ErrorPeriodTooLong', [7], new Limits(maxDays: 7, longPeriodVisits: 0));
     }
 
     private function check(string $period, string $date, string $start, string $end, ?Limits $limits = null): void
