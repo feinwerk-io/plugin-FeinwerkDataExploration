@@ -85,9 +85,12 @@ class WebsiteTodayTest extends IntegrationTestCase
         $this->assertSame([0, 1], (new ArchivedReportReader())->coverage($exploration, 'day', 'today', ''));
     }
 
-    /** "Open in exploration" under this year's report opens the last 31 days up to the website's today */
+    /** "Open in exploration" under this year's report opens the last 31 days up to the website's today (without longer periods) */
     public function testOpenInExplorationEndsToday(): void
     {
+        \Piwik\Piwik::addAction('FeinwerkDataExploration.getLimits', function (Limits &$limits) {
+            $limits = new Limits(longPeriodVisits: 0);
+        });
         $_GET['idSaved'] = (int) API::getInstance()->addSavedExploration(1, 'Team view', (string) json_encode(['fwdeDims' => 'browser', 'fwdeMetrics' => 'nb_visits']), '', 1)['id'];
         $_GET['period'] = 'year';
         $_GET['date'] = 'today';

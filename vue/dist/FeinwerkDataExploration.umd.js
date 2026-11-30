@@ -644,6 +644,9 @@ function periodStart(period, date, today) {
   if (period === 'month') {
     return `${day.substring(0, 8)}01`;
   }
+  if (period === 'year') {
+    return `${day.substring(0, 4)}-01-01`;
+  }
   return null;
 }
 function lastDayOfMonth(day) {
@@ -666,11 +669,14 @@ function periodEnd(period, date, start, today) {
   if (period === 'week') {
     return addDays(start, 6);
   }
+  if (period === 'year') {
+    return `${start.substring(0, 4)}-12-31`;
+  }
   return period === 'month' ? lastDayOfMonth(start) : null;
 }
 /**
  * Every day (Y-m-d) of a Matomo period up to today, or null when it cannot be told (or is longer
- * than two months, more than an exploration covers).
+ * than 366 days, more than an exploration covers; longer periods for smaller websites, 2026-11-30).
  */
 function period_periodDays(period, date, today) {
   const start = periodStart(period, date, today);
@@ -681,7 +687,7 @@ function period_periodDays(period, date, today) {
   const last = end < today ? end : today;
   const days = [];
   for (let day = start; day <= last; day = addDays(day, 1)) {
-    if (days.length >= 62) {
+    if (days.length >= 366) {
       return null;
     }
     days.push(day);

@@ -120,7 +120,8 @@ have no raw data of their own, so explorations are not offered there.
    a standard report. On a report row, the flask icon **Explore this row** opens the visits of that row.
 2. Choose up to three dimensions and the metrics on the left, and if you like a dimension under **Columns (pivot)**
    with the number of its values; the table updates on every change.
-3. Use the period selector and the segment editor of Matomo as usual (at most 31 days).
+3. Use the period selector and the segment editor of Matomo as usual (up to 31 days, and up to 12 months while the
+   period has at most 200,000 visits).
 4. Add row filters (**Add filter** opens a panel at the side, **Add group** combines conditions in groups, **Apply**
    runs them), sort by a column, choose the
    number of rows, and switch between table, chart or both. The menu at the end of each row filters to it, breaks it
@@ -148,8 +149,9 @@ away. A table with "Date", "Hour" or "Weekday" as a dimension already has a time
 choice is part of the link and of saved explorations.
 
 **Settings** (super users, **Administration → System → General settings → Feinwerk Data Exploration**): the longest
-period (up to 31 days), the row limit, the query time limit, the largest number of visits per exploration, whether to
-use the read replica, and the role that may use explorations (default: view access).
+period (up to 31 days), the row limit, the query time limit, the largest number of visits per exploration, the visits up
+to which longer periods of up to 12 months are explored (200,000; 0 turns them off), whether to use the read replica,
+and the role that may use explorations (default: view access).
 
 **Feedback and support:** below the result you can tell us whether the exploration is helpful (thumbs up or down).
 Your Matomo server sends the answer to Feinwerk together with the plugin and Matomo version, the browser family and

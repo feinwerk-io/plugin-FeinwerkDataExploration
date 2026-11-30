@@ -399,6 +399,7 @@ class ApiSavedReportTest extends IntegrationTestCase
         $this->assertSame(4, $values[self::DAY]);
         $this->assertSame(0, $values['2026-03-20']);
 
+        // a card's run of days stays within maxDays, also while longer periods are on for explorations (2026-11-30)
         $this->assertUnavailable('FeinwerkDataExploration_ErrorPeriodTooLong', fn () => API::getInstance()->getSavedReport(1, 'day', 'last40', $id));
     }
 

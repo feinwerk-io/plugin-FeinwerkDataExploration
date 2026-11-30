@@ -112,7 +112,8 @@ class API extends \Piwik\Plugin\API
      * with a pivot "<value>: <metric>", "Others: <metric>" and "Total: <metric>".
      *
      * @param int $idSite one website; roll-up sites have no raw data and are refused
-     * @param 'day'|'week'|'month'|'range' $period one period, at most 31 days (see the plugin settings)
+     * @param 'day'|'week'|'month'|'year'|'range' $period one period: at most 31 days (setting maxDays), or up to 366 days
+     *        when the period has at most longPeriodVisits visits (200,000 by default; see the plugin settings)
      * @param string $date a day (YYYY-MM-DD, today, yesterday) or for period=range "YYYY-MM-DD,YYYY-MM-DD", lastN or previousN
      * @param string $definition JSON: dimensions (1 to 3), metrics (1 to 10), optional idGoal, sort, sortOrder, limit
      *                           (1 to 1,000), filterGroups (row filters) and pivot (both described above)
@@ -188,7 +189,8 @@ class API extends \Piwik\Plugin\API
      * period is in the result.
      *
      * @param int $idSite one website; roll-up sites have no raw data and are refused
-     * @param 'day'|'week'|'month'|'range' $period one period, at most 31 days (see the plugin settings)
+     * @param 'day'|'week'|'month'|'year'|'range' $period one period: at most 31 days (setting maxDays), or up to 366 days
+     *        when the period has at most longPeriodVisits visits (200,000 by default; see the plugin settings)
      * @param string $date as for getExploration()
      * @param string $definition JSON as for getExploration(), row filters (filterGroups) included: they choose the
      *                           rows, number conditions do not remove days; a pivot is ignored (lines follow the rows)
@@ -229,7 +231,8 @@ class API extends \Piwik\Plugin\API
      * With readableColumns=1 the columns are named in the user's language (exports).
      *
      * @param int $idSite one website; roll-up sites have no raw data and are refused
-     * @param 'day'|'week'|'month'|'range' $period one period, at most 31 days (see the plugin settings)
+     * @param 'day'|'week'|'month'|'year'|'range' $period one period: at most 31 days (setting maxDays), or up to 366 days
+     *        when the period has at most longPeriodVisits visits (200,000 by default; see the plugin settings)
      * @param string $date as for getExploration()
      * @param string $definition JSON: 2 to 3 steps (another plugin may allow more through FeinwerkDataExploration.getLimits)
      * @param string $segment a Matomo segment definition: only its visits count
@@ -255,7 +258,8 @@ class API extends \Piwik\Plugin\API
      * page warns before long explorations on large sites.
      *
      * @param int $idSite one website
-     * @param 'day'|'week'|'month'|'range' $period one period, at most 31 days
+     * @param 'day'|'week'|'month'|'year'|'range' $period one period: at most 31 days (setting maxDays), or up to 366 days
+     *        when the period has at most longPeriodVisits visits (200,000 by default; see the plugin settings)
      * @param string $date as for getExploration()
      * @return array{visits: int, maxVisits: int, timeoutSeconds: int}
      * @internal for the exploration page
@@ -266,9 +270,11 @@ class API extends \Piwik\Plugin\API
 
         $limits = (new LimitsProvider())->get();
         $window = ExplorationWindow::for($idSite, trim($period), trim($date), $limits);
-        $visits = (new CostGuard(new QueryRunner($limits)))->visits($idSite, $window->startUtc, $window->endUtc, $limits, $window->cacheTtl());
+        // a period over maxDays has the threshold of longer periods (2026-11-30)
+        $threshold = $limits->visitThreshold($window->long);
+        $visits = (new CostGuard(new QueryRunner($limits)))->visits($idSite, $window->startUtc, $window->endUtc, $limits, $window->cacheTtl(), $threshold);
 
-        return ['visits' => $visits, 'maxVisits' => $limits->maxVisits, 'timeoutSeconds' => $limits->timeoutSeconds];
+        return ['visits' => $visits, 'maxVisits' => $threshold, 'timeoutSeconds' => $limits->timeoutSeconds];
     }
 
     /**
@@ -276,7 +282,7 @@ class API extends \Piwik\Plugin\API
      * the visit threshold), offered when a period is too large.
      *
      * @param int $idSite one website
-     * @param 'day'|'week'|'month'|'range' $period one period, also longer than an exploration covers
+     * @param 'day'|'week'|'month'|'year'|'range' $period one period, also longer than an exploration covers
      * @param string $date as for getExploration()
      * @return array{date: string, days: int}|array{} "YYYY-MM-DD,YYYY-MM-DD" and the number of days, or nothing when
      *         even the last day has too many visits

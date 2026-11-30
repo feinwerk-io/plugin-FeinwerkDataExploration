@@ -274,6 +274,7 @@ class ApiKpiCardTest extends IntegrationTestCase
     public function testRefusedComparisonIsMissing(): void
     {
         // with at most 30 days October (31 days) is refused; November and September have 30
+        // a card stays within maxDays, also while longer periods are on for explorations (release review 2026-11-30)
         $limits = new Limits(maxDays: 30);
         $card = $this->card(1, 'month', '2026-11-18', ['nb_visits'], 'average4', 0, 'percent', '2026-12-02 12:00:00', $limits);
         $this->assertSame(11, $card['value']);

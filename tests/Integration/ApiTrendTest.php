@@ -260,7 +260,7 @@ class ApiTrendTest extends IntegrationTestCase
     public function testFailingColumnIsRefusedWithItsName(): void
     {
         $this->assertRefused('FeinwerkDataExploration_ErrorComparisonColumn', 400, fn () =>
-            $this->trend(self::BROWSERS, 'range', ExplorationFixture::RANGE, self::comparisons(['', 'range', '2026-01-01,2026-03-30'])));
+            $this->trend(self::BROWSERS, 'range', ExplorationFixture::RANGE, self::comparisons(['', 'range', '2025-01-01,2026-03-30'])));
     }
 
     public function testMoreLinesThroughTheLimitsEvent(): void

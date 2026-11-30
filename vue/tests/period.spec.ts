@@ -25,7 +25,9 @@ describe('periodStart', () => {
   });
 
   it('returns null for anything else', () => {
-    expect(periodStart('year', '2026-03-29', TODAY)).toBeNull();
+    // a year is a period of the exploration since 2026-11-30 (longer periods for smaller websites)
+    expect(periodStart('year', '2026-03-29', TODAY)).toBe('2026-01-01');
+    expect(periodStart('decade', '2026-03-29', TODAY)).toBeNull();
     expect(periodStart('day', 'soon', TODAY)).toBeNull();
   });
 });
@@ -49,8 +51,18 @@ describe('periodDays', () => {
     expect(periodDays('month', '2026-02-10', today)).toHaveLength(28);
   });
 
-  it('knows nothing about periods it cannot read', () => {
-    expect(periodDays('year', '2026-01-01', today)).toBeNull();
+  // longer periods for smaller websites (2026-11-30): a year and up to 366 days
+  it('lists the days of a year and of long ranges', () => {
+    const year = periodDays('year', '2025-06-01', today);
+    expect(year).toHaveLength(365);
+    expect(year && [year[0], year[364]]).toEqual(['2025-01-01', '2025-12-31']);
+    expect(periodDays('year', '2026-01-01', today)).toHaveLength(89);
+    expect(periodDays('range', '2025-03-01,2025-06-08', today)).toHaveLength(100);
+    expect(periodDays('range', '2024-01-01,2024-12-31', today)).toHaveLength(366);
+  });
+
+  it('knows nothing about periods it cannot read or that are longer than 366 days', () => {
+    expect(periodDays('range', '2024-01-01,2025-01-01', today)).toBeNull();
     expect(periodDays('range', 'nonsense', today)).toBeNull();
   });
 });
@@ -59,7 +71,7 @@ describe('rangeFromDay', () => {
   it('keeps the end of the period and starts on the given day', () => {
     expect(rangeFromDay('month', '2026-03-10', '2026-03-05', '2026-03-30')).toBe('2026-03-05,2026-03-30');
     expect(rangeFromDay('range', '2026-02-01,2026-02-20', '2026-02-10', '2026-03-30')).toBe('2026-02-10,2026-02-20');
-    expect(rangeFromDay('year', '2026-01-01', '2026-02-10', '2026-03-30')).toBeNull();
+    expect(rangeFromDay('year', '2026-01-01', '2026-02-10', '2026-03-30')).toBe('2026-02-10,2026-03-30');
   });
 
   it('has no range when the whole period lies before the day', () => {

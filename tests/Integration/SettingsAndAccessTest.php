@@ -125,6 +125,7 @@ class SettingsAndAccessTest extends IntegrationTestCase
     public function testMaxDaysSettingLimitsPeriod(): void
     {
         $this->setSetting('maxDays', 7);
+        $this->setSetting('longPeriodVisits', 0);
 
         try {
             API::getInstance()->getExploration(1, 'range', '2026-03-01,2026-03-08', self::DEFINITION);

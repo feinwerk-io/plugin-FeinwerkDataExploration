@@ -174,6 +174,7 @@
 // Searchable lists of dimensions and metrics: the entries scroll inside a framed box
 
 .fwde-list__groups {
+  position: relative;
   max-height: 320px;
   overflow-y: auto;
   margin-top: 8px;
@@ -207,8 +208,11 @@
   }
 }
 
-// Matomo's form styles draw the checkbox or radio button on the span after the (hidden) input
+// Matomo's form styles draw the checkbox or radio button on the span after the (hidden) input. That input is
+// position: absolute; without a positioned label it did not scroll with the list, sat far below it and its focus
+// scrolled the page to the end (Peter, 2026-11-30: "bei Auswahl einer Metrik springt der Bildschirm ans Ende der Seite")
 .fwde-list__item {
+  position: relative;
   display: block;
   margin: 1px 0;
   padding: 4px 6px;
@@ -722,6 +726,7 @@
 
 // Materialize gives labels a light grey and Matomo's buttons capitals; the dialog reads like the rest of the page
 .fwde-page .fwde-savedialog__option {
+  position: relative;
   display: block;
   padding: 3px 0;
   color: @theme-color-text;

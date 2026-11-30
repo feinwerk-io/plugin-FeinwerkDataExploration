@@ -95,6 +95,10 @@ class SavedReportWidgetTest extends IntegrationTestCase
     /** UI review 2026-11-26 F2: a period longer than an exploration covers opens its last days, never the error */
     public function testFooterOpensTheLastDaysOfALongPeriod(): void
     {
+        // without longer periods (2026-11-30); with them a year that fits stays (ApiLongPeriodsTest)
+        \Piwik\Piwik::addAction('FeinwerkDataExploration.getLimits', function (\Piwik\Plugins\FeinwerkDataExploration\Engine\Limits &$limits) {
+            $limits = new \Piwik\Plugins\FeinwerkDataExploration\Engine\Limits(longPeriodVisits: 0);
+        });
         $shared = $this->save('anna', 'Team view', 1);
         FakeAccess::clearAccess(false, [], [1], 'bert');
         $_GET['idSaved'] = $shared;

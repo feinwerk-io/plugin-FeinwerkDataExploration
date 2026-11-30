@@ -52,10 +52,39 @@ class CostGuardTest extends TestCase
         $this->assertSame(2, $runner->calls, 'the count stops at the threshold, so it belongs to it');
     }
 
+    /** a period over maxDays (a long window) is explored up to its own, lower threshold (2026-11-30) */
+    public function testALongWindowHasItsOwnThreshold(): void
+    {
+        $runner = self::runner(11);
+        $guard = new CostGuard($runner, RememberTest::inMemory(), static fn (string $table) => $table);
+        $limits = new Limits(maxVisits: 100, longPeriodVisits: 10);
+
+        $guard->check(1, '2026-01-01 00:00:00', '2026-03-31 23:59:59', $limits, 300);
+        try {
+            $guard->check(1, '2026-01-01 00:00:00', '2026-03-31 23:59:59', $limits, 300, true);
+            $this->fail('a long window over its threshold is refused');
+        } catch (ExplorationException $e) {
+            $this->assertStringStartsWith('FeinwerkDataExploration_ErrorLongPeriodTooManyVisits', $e->getTranslationKey());
+            $this->assertCount(2, $e->getParams());
+            $this->assertSame(31, $e->getParams()[0], 'the longest period in days, then the threshold as Matomo formats it');
+        }
+        $this->assertStringContainsString('LIMIT 11)', $runner->sql, 'the long count stops at its threshold');
+    }
+
+    public function testTheLongThresholdNeverExceedsMaxVisits(): void
+    {
+        $this->assertSame(5, (new Limits(maxVisits: 5, longPeriodVisits: 10))->visitThreshold(true));
+        $this->assertSame(10, (new Limits(maxVisits: 100, longPeriodVisits: 10))->visitThreshold(true));
+        $this->assertSame(100, (new Limits(maxVisits: 100, longPeriodVisits: 10))->visitThreshold(false));
+        $this->assertSame(200000, (new Limits())->longPeriodVisits);
+        $this->assertSame(366, (new Limits())->longPeriodDays);
+    }
+
     private static function runner(int $visits): QueryRunner
     {
         return new class ($visits) extends QueryRunner {
             public int $calls = 0;
+            public string $sql = '';
 
             public function __construct(private readonly int $visits)
             {
@@ -64,6 +93,7 @@ class CostGuardTest extends TestCase
             public function fetchAll(array $query): array
             {
                 $this->calls++;
+                $this->sql = $query['sql'];
                 return [['visits' => $this->visits]];
             }
         };

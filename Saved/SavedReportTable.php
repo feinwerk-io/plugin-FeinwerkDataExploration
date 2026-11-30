@@ -107,10 +107,12 @@ final class SavedReportTable
     private function card(int $idSite, string $period, string $date, ExplorationDefinition $definition, string $segment, string $metric): DataTable\DataTableInterface
     {
         $dimensions = array_map(fn (string $id) => $this->dimensions->get($idSite, $id), $definition->dimensionIds);
-        $slot = new LazySlot($this->limits);
+        // a card stays within maxDays, also while longer periods are on for explorations (release review 2026-11-30)
+        $limits = $this->limits->withoutLongPeriods();
+        $slot = new LazySlot($limits);
         try {
             if ($period === 'day' && Period::isMultiplePeriod($date, $period)) {
-                $window = ExplorationWindow::for($idSite, 'range', $date, $this->limits);
+                $window = ExplorationWindow::for($idSite, 'range', $date, $limits);
                 $byDay = [];
                 foreach ($this->explorer->fetchRows($idSite, $window, $definition, $dimensions, $segment, $slot, null, true, $this->dimensions->get($idSite, 'date')) as $row) {
                     $byDay[(string) $row['fwde_t']] = $row;
@@ -125,7 +127,7 @@ final class SavedReportTable
                 }
                 return $map;
             }
-            $window = ExplorationWindow::for($idSite, $period, $date, $this->limits);
+            $window = ExplorationWindow::for($idSite, $period, $date, $limits);
             $totals = $this->explorer->fetchRows($idSite, $window, $definition, $dimensions, $segment, $slot, null, true)[0] ?? [];
         } finally {
             $slot->release();

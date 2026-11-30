@@ -71,5 +71,11 @@ class ExplorationCheck implements Diagnostic
             $numbers->formatNumber($limits->maxVisits),
             (string) $limits->maxConcurrent,
         ])));
+        $result->addItem(new DiagnosticResultItem(DiagnosticResult::STATUS_INFORMATIONAL, $limits->longPeriodVisits > 0
+            ? Piwik::translate('FeinwerkDataExploration_DiagnosticLongPeriods', [
+                (string) $limits->allowedDays(),
+                $numbers->formatNumber($limits->visitThreshold(true)),
+            ])
+            : Piwik::translate('FeinwerkDataExploration_DiagnosticLongPeriodsOff')));
     }
 }

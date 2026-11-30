@@ -31,26 +31,35 @@ final class CostGuard
 
     /**
      * @param int $ttl how long the visit count of this window may be reused (0: count now)
+     * @param bool $long the window is longer than maxDays (ExplorationWindow::$long): its own, lower threshold
      * @throws ExplorationException when the window has more visits than the threshold
      */
-    public function check(int $idSite, string $startUtc, string $endUtc, Limits $limits, int $ttl = 0): void
+    public function check(int $idSite, string $startUtc, string $endUtc, Limits $limits, int $ttl = 0, bool $long = false): void
     {
-        if ($this->visits($idSite, $startUtc, $endUtc, $limits, $ttl) > $limits->maxVisits) {
-            throw new ExplorationException(RoleText::key('FeinwerkDataExploration_ErrorTooManyVisits'), [self::formatNumber($limits->maxVisits)]);
+        $threshold = $limits->visitThreshold($long);
+        if ($this->visits($idSite, $startUtc, $endUtc, $limits, $ttl, $threshold) <= $threshold) {
+            return;
         }
+        if ($long) {
+            throw new ExplorationException(RoleText::key('FeinwerkDataExploration_ErrorLongPeriodTooManyVisits'), [$limits->maxDays, self::formatNumber($threshold)]);
+        }
+        throw new ExplorationException(RoleText::key('FeinwerkDataExploration_ErrorTooManyVisits'), [self::formatNumber($threshold)]);
     }
 
     /**
      * The visits of the site in the window, counted over the index (idsite, visit_last_action_time) and only up to one
      * above the threshold, so the count of a huge period stays cheap.
+     *
+     * @param int|null $threshold where the count stops (one above it); maxVisits by default
      */
-    public function visits(int $idSite, string $startUtc, string $endUtc, Limits $limits, int $ttl = 0): int
+    public function visits(int $idSite, string $startUtc, string $endUtc, Limits $limits, int $ttl = 0, ?int $threshold = null): int
     {
-        $key = 'fwde_visits_' . sha1(json_encode([$idSite, $startUtc, $endUtc, $limits->maxVisits]));
-        return (int) $this->remember->get($key, $ttl, function () use ($idSite, $startUtc, $endUtc, $limits): int {
+        $threshold ??= $limits->maxVisits;
+        $key = 'fwde_visits_' . sha1(json_encode([$idSite, $startUtc, $endUtc, $threshold]));
+        return (int) $this->remember->get($key, $ttl, function () use ($idSite, $startUtc, $endUtc, $threshold): int {
             $sql = 'SELECT COUNT(*) AS visits FROM (SELECT 1 FROM ' . ($this->prefixTable)('log_visit')
                 . ' WHERE idsite = ? AND visit_last_action_time >= ? AND visit_last_action_time <= ?'
-                . ' LIMIT ' . ($limits->maxVisits + 1) . ') AS fwde_cost';
+                . ' LIMIT ' . ($threshold + 1) . ') AS fwde_cost';
             $rows = $this->runner->fetchAll(['sql' => $sql, 'bind' => [$idSite, $startUtc, $endUtc]]);
             return (int) ($rows[0]['visits'] ?? 0);
         });

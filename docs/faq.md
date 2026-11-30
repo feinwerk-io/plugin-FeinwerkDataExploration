@@ -1,5 +1,6 @@
 __How is this different from archived reports?__
-An exploration is for questions you ask once or now: no setup, no waiting for archiving, at most 31 days. Save it, and
+An exploration is for questions you ask once or now: no setup, no waiting for archiving, at most 31 days (up to 12
+months on smaller websites). Save it, and
 it becomes an archived report itself: Matomo builds it in the background like its own reports, with a history, for
 dashboard widgets, scheduled emails and any period.
 
@@ -98,9 +99,12 @@ can have at most 60 cells (values times metrics). Date and Hour have too many va
 seven days. The rows keep their sorting by a dimension or by a metric's total. While segments or periods are compared,
 the columns pause and come back when the comparison ends. Exports name the columns "value: metric".
 
-__Why at most 31 days?__
-Explorations read raw data. A month keeps the queries fast and protects your database. For long periods, save the
-exploration: its report is archived and covers any period.
+__Why at most 31 days, and when longer?__
+Explorations read raw data, and their time grows with the visits and actions they read, not with the days. Every
+website gets up to 31 days. A longer period of up to 12 months is explored when it has at most 200,000 visits, so
+smaller websites can look at a quarter or a whole year at once; larger ones are offered the most recent days that fit.
+Super users can change that number or turn longer periods off (0) in the plugin settings. For long periods on large
+websites, save the exploration: its report is archived and covers any period.
 
 __Why can anonymous users not use explorations?__
 Explorations query raw data and can be expensive, so they are only for signed-in users, even when anonymous users
@@ -116,10 +120,11 @@ see the days still present; the page shows the earliest complete day. Archived r
 under "Others"; explorations list single values up to the row limit instead.
 
 __Does an exploration slow down Matomo?__
-An exploration covers at most 31 days and shows at most 1,000 rows. Every exploration checks the number of visits
-first and offers a shorter period when one is too large, stops queries that take too long, and runs at most two at
-the same time; results are cached. If your Matomo has a read replica, explorations use it. Super users can adjust
-these limits in the plugin settings (31 days and 1,000 rows are the maximum).
+An exploration covers at most 31 days (up to 12 months for periods with at most 200,000 visits) and shows at most
+1,000 rows. Every exploration checks the number of visits first and offers a shorter period when one is too large,
+stops queries that take too long, and runs at most two at the same time; results are cached. If your Matomo has a read
+replica, explorations use it. Super users can adjust these limits in the plugin settings (31 days and 1,000 rows are
+the maximum).
 
 __How does it behave on large websites and long periods?__
 An exploration reads the raw data of the period, so its time grows with the rows it reads: visits for visit dimensions
