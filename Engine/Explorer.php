@@ -67,7 +67,7 @@ final class Explorer
     /**
      * One site-local day of an exploration for the archive (archived reports, design 2026-11-25): every combination of
      * the row dimensions (fwde_k1, fwde_k2, fwde_k3 raw keys) with the stored columns of each metric (rates and averages
-     * as their pair, Archive/StoredMetrics.php), at most ArchiveRun::MAX_DAY_COMBINATIONS, the first stored sum largest
+     * as their pair, Archive/StoredMetrics.php), at most the run's maxCombinations, the first stored sum largest
      * first. Only the conditions the archive applies may be in $definition (Archive/FilterSplit.php). No result cache,
      * no 31-day check; the run decides the time limit, the slot and the cost guard. With $level (1 to the dimensions - 1)
      * one upper level: grouped by the first $level keys, every dimension's conditions still applied.
@@ -101,12 +101,12 @@ final class Explorer
             $ops = StoredMetrics::aggregationOps($definition->metricIds);
             $sums = array_keys(array_filter($ops, static fn (string $op): bool => $op === 'sum'));
             $sortColumn = $sums[0] ?? (string) array_key_first($ops);
-            $archiveDefinition = $definition->forArchive(ArchiveRun::MAX_DAY_COMBINATIONS, $sortColumn);
+            $archiveDefinition = $definition->forArchive($run->maxCombinations, $sortColumn);
             $quirk = GroupingQuirk::applies($runner->serverVersion());
             if ($pivot !== null && $pivotTotals) {
                 // per pivot value over every row (a visit once per value), bounded like the other archive queries
                 $query = $builder->buildPivotValues($archiveDefinition, $rowDimensions, $pivot, $idSite, $context, $resolvedFilters,
-                    ArchiveRun::MAX_DAY_COMBINATIONS, $quirk, $sortColumn);
+                    $run->maxCombinations, $quirk, $sortColumn);
             } else {
                 $query = $level > 0 && $level < count($dimensions)
                     ? $builder->buildArchiveLevel($archiveDefinition, $dimensions, $idSite, $context, $resolvedFilters, $level, $quirk)

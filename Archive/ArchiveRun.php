@@ -27,8 +27,15 @@ final class ArchiveRun
     private function __construct(
         public readonly Limits $limits,
         public readonly bool $usesSlot,
-        public readonly bool $checksCost
+        public readonly bool $checksCost,
+        public readonly int $maxCombinations = self::MAX_DAY_COMBINATIONS
     ) {
+    }
+
+    /** the same run with a lower row limit per day query (MemoryBudget::rowsCap, patch 6.3.1 / 5.7.1) */
+    public function withMaxCombinations(int $rows): self
+    {
+        return new self($this->limits, $this->usesSlot, $this->checksCost, max(1, min(self::MAX_DAY_COMBINATIONS, $rows)));
     }
 
     public static function forCli(ArchiveSettings $settings, Limits $limits): self

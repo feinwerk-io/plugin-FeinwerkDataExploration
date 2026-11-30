@@ -35,7 +35,7 @@ final class PeriodSuggestion
 
         $timezone = Site::getTimezoneFor($idSite);
         $built = PeriodFactory::makePeriodFromQueryParams($timezone, $period, $date);
-        $today = Date::factory('today', $timezone);
+        $today = Date::factoryInTimezone('today', $timezone);
         $end = $built->getDateEnd()->isLater($today) ? $today : $built->getDateEnd();
         $days = (int) floor(($end->getTimestamp() - $built->getDateStart()->getTimestamp()) / 86400) + 1;
         $days = max(1, min($days, $this->limits->maxDays));

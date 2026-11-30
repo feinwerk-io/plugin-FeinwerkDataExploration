@@ -97,6 +97,21 @@ class HistoryQueueTest extends IntegrationTestCase
         $this->assertSame(self::TODAY, $this->queue()->lostBefore(1, 0, self::TODAY));
     }
 
+    /**
+     * patch 6.3.1 / 5.7.1: the history ends with the website's yesterday, not UTC's (a website east of UTC saved in its
+     * morning would lose the day Matomo had just archived without the exploration)
+     */
+    public function testHistoryEndsWithTheWebsitesYesterday(): void
+    {
+        [$one] = $this->explorations([$this->save(1)]);
+        $queue = new HistoryQueue(static fn (int $idSite): ?string => null, null, static fn (int $idSite): string => '2026-03-15');
+        $queue->reconcile([$one]);
+        $queue->run([$one], new ArchiveSettings(historyMonths: 6), null);
+        $days = $this->days($this->invalidations(1));
+        $this->assertSame('2026-03-14', end($days));
+        $this->assertSame('2025-09-15', $days[0]);
+    }
+
     public function testBatch(): void
     {
         $all = $this->explorations([$this->save(1), $this->save(1), $this->save(1)]);

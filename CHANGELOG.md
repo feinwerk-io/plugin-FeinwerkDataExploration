@@ -1,5 +1,18 @@
 # Changelog
 
+## 5.7.1
+
+- Saved reports on websites outside UTC: a day without visits next to a busy one no longer counts as missing ("holds 175
+  of the period's 176 days" on a complete report), and a day Matomo has not archived yet, with its visits close to
+  midnight, is answered live again instead of empty.
+- Archiving a saved exploration stays within a memory budget: an exploration with many dimensions, metrics or a pivot
+  reads fewer rows per day so that it fits, and a day that still does not fit is skipped for that exploration (tried
+  again in the next hours) instead of risking the archive of that day for every plugin. New setting `archive_memory_mb`
+  (512).
+- Today and yesterday are the website's own days, also west and east of UTC: a saved report of today, "Open in
+  exploration" from a long period, the shorter period the exploration page offers, and the history of a new or changed
+  exploration (it no longer misses the website's yesterday).
+
 ## 5.7.0
 
 - "Manage explorations" (before: "Manage shared explorations") lists your own explorations too, private ones

@@ -395,8 +395,8 @@ final class ArchivedReportReader
     }
 
     /**
-     * How many of these days (the website's timezone) have visits in the raw data: one indexed query (idsite, visit time)
-     * for all of them.
+     * How many of these days (the website's days, from its midnight to the next) have visits in the raw data: one indexed
+     * query (idsite, visit time) for all of them.
      *
      * @param list<string> $days
      */
@@ -411,8 +411,10 @@ final class ArchivedReportReader
         $caseBind = [];
         $rangeBind = [];
         foreach (array_values($days) as $n => $day) {
-            $from = Date::factory($day . ' 00:00:00', $timezone)->getDatetime();
-            $to = Date::factory($day . ' 00:00:00', $timezone)->addDay(1)->getDatetime();
+            // the website's midnight in UTC as Matomo's periods do it (setTimezone, not a factory timezone, which reads
+            // the string as UTC); the next day's midnight, so a day of the time change has 23 or 25 hours (patch 6.3.1)
+            $from = Date::factory($day . ' 00:00:00')->setTimezone($timezone)->getDatetime();
+            $to = Date::factory($day . ' 00:00:00')->addDay(1)->setTimezone($timezone)->getDatetime();
             $cases[] = 'WHEN visit_last_action_time >= ? AND visit_last_action_time < ? THEN ' . $n;
             $ranges[] = '(visit_last_action_time >= ? AND visit_last_action_time < ?)';
             array_push($caseBind, $from, $to);
@@ -436,7 +438,7 @@ final class ArchivedReportReader
         $timezone = Site::getTimezoneFor($idSite);
         $built = PeriodFactory::makePeriodFromQueryParams($timezone, $period, $date);
         $created = substr((string) Site::getCreationDateFor($idSite), 0, 10);
-        $today = Date::factory('today', $timezone)->toString();
+        $today = Date::factoryInTimezone('today', $timezone)->toString();
         return [max($built->getDateStart()->toString(), $created), min($built->getDateEnd()->toString(), $today)];
     }
 }

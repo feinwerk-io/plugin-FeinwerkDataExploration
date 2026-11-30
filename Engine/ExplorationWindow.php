@@ -45,7 +45,7 @@ final class ExplorationWindow
 
         $start = $builtPeriod->getDateTimeStart()->setTimezone($timezone);
         $end = $builtPeriod->getDateTimeEnd()->setTimezone($timezone);
-        $includesToday = $builtPeriod->getDateEnd()->toString() >= Date::factory('today', $timezone)->toString();
+        $includesToday = $builtPeriod->getDateEnd()->toString() >= Date::factoryInTimezone('today', $timezone)->toString();
         return new self(
             $timezone,
             $start,
