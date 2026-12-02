@@ -110,7 +110,7 @@ final class Explorer
             } else {
                 $query = $level > 0 && $level < count($dimensions)
                     ? $builder->buildArchiveLevel($archiveDefinition, $dimensions, $idSite, $context, $resolvedFilters, $level, $quirk)
-                    : $builder->build($archiveDefinition, $dimensions, $idSite, $context, $resolvedFilters, $quirk);
+                    : $builder->build($archiveDefinition, $dimensions, $idSite, $context, $resolvedFilters, $quirk, null, $pivot !== null);
             }
             return $runner->fetchAll($query);
         } finally {

@@ -57,6 +57,21 @@ class SavedExplorationRulesTest extends TestCase
         }
     }
 
+    /** full values (Peter, 2026-12-01): kept with the exploration; only "1" (on), absent means off */
+    public function testFullValuesAreKeptAndChecked(): void
+    {
+        $state = SavedExplorationRules::state(json_encode(['fwdeDims' => 'pageUrl', 'fwdeFull' => '1']));
+        $this->assertSame(['fwdeDims' => 'pageUrl', 'fwdeFull' => '1'], $state);
+        foreach (['0', 'yes', ''] as $value) {
+            try {
+                SavedExplorationRules::state(json_encode(['fwdeDims' => 'pageUrl', 'fwdeFull' => $value]));
+                $this->fail('fwdeFull ' . $value . ' was accepted');
+            } catch (ExplorationException $e) {
+                $this->assertSame('FeinwerkDataExploration_ErrorSavedState', $e->getTranslationKey());
+            }
+        }
+    }
+
     public function testChartTypeIsKept(): void
     {
         $state = SavedExplorationRules::state(json_encode(['fwdeDims' => 'browser', 'fwdeChartType' => 'trend']));

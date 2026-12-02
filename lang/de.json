@@ -142,6 +142,8 @@
         "FilterPatternHelp": "Verwendet die regulären Ausdrücke Ihrer Datenbank.",
         "FilterEmptyHelp": "Leer ist, was die Tabelle als „nicht definiert“ oder „unbekannt“ zeigt.",
         "Rows": "Zeilen",
+        "ShowFullValues": "Lange Werte ganz anzeigen",
+        "ShortenValues": "Lange Werte kürzen",
         "ExportAs": "Als %s exportieren",
         "CopyLink": "Link kopieren",
         "LinkCopied": "Link kopiert",

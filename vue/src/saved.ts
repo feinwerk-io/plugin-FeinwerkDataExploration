@@ -27,6 +27,8 @@ const CARD_KEYS = ['fwdeKpiMetric', 'fwdeKpiCompare', 'fwdeKpiLine', 'fwdeKpiCha
 const TABLE_KEYS = [
   'fwdeDims', 'fwdeMetrics', 'fwdeGoal', 'fwdeSort', 'fwdeOrder', 'fwdeLimit', 'fwdeFilters',
   'fwdeView', 'fwdeChart', 'fwdeChartType', 'fwdeMatch', 'fwdePivot', 'fwdePivotLimit',
+  // long values in full (Peter, 2026-12-01)
+  'fwdeFull',
 ];
 
 /** The hash keys of each kind of exploration. */

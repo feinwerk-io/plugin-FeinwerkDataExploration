@@ -8,7 +8,10 @@
     <TableScroller @layout="onLayout">
       <table
         class="dataTable fwde-table__table"
-        :class="{ 'fwde-table__table--natural': naturalFirst }"
+        :class="{
+          'fwde-table__table--natural': naturalFirst,
+          'fwde-table__table--full': state.fullValues,
+        }"
       >
         <thead>
           <tr>
@@ -77,7 +80,17 @@
                 }"
                 :title="String(row[column.key])"
               >
-                <span :class="ellipsisClasses(row[column.key])">
+                <span
+                  v-if="state.fullValues"
+                  :class="fullValueClasses(row[column.key])"
+                ><template
+                  v-for="(part, p) in fullValueParts(row[column.key])"
+                  :key="p"
+                ><wbr v-if="p > 0">{{ part }}</template></span>
+                <span
+                  v-else
+                  :class="ellipsisClasses(row[column.key])"
+                >
                   <span class="fwde-ellipsis__head">{{ labelPart(row[column.key], 0) }}</span>
                   <span class="fwde-ellipsis__tail">{{ labelPart(row[column.key], 1) }}</span>
                 </span>
@@ -153,6 +166,13 @@
     >{{ translate(overcountKey) }}</p>
     <p class="fwde-table__footer">
       {{ translate(rowCountKey(dataRows.length), formatNumber(dataRows.length)) }}
+      <!-- long values in full on request, quietly at the foot (Peter, 2026-12-01) -->
+      <button
+        v-if="offersFullValues"
+        type="button"
+        class="fwde-table__full"
+        @click="toggleFullValues"
+      >{{ fullValuesLabel }}</button>
     </p>
     <p
       v-if="dataRows.length >= state.limit"
@@ -177,6 +197,7 @@ import { roomyAfter, TableLayout } from './scrollEdges';
 import { canFilterTo } from './rows';
 import { barMaximum, cellBarWidth, headAndTail } from './cellBars';
 import { LABEL_COLUMNS } from './labels';
+import { anyValueCut, breakParts } from './valueCut';
 import { MAX_DIMENSIONS } from './state';
 import { addsUp, overcountUnit } from './additivity';
 
@@ -202,7 +223,7 @@ export default defineComponent({
     others: { type: Object as PropType<Record<string, number|null>|null>, default: null },
     othersState: { type: String as PropType<OthersState>, default: 'idle' },
   },
-  emits: ['sort', 'row-filter', 'row-breakdown', 'row-visits', 'others-calculate'],
+  emits: ['sort', 'row-filter', 'row-breakdown', 'row-visits', 'others-calculate', 'full-values'],
   data() {
     return {
       MAX_DIMENSIONS,
@@ -210,9 +231,34 @@ export default defineComponent({
       roomy: true,
       /** the scroller's last width; a shrunk table tries again only when it widens */
       boxWidth: 0,
+      /** a shortened value is cut on screen (measureCut) */
+      valuesCut: false,
+      /** the link stays after shortening again (toggleFullValues) */
+      holdCut: false,
     };
   },
+  mounted() {
+    this.measureCut();
+  },
+  updated() {
+    this.measureCut();
+  },
   computed: {
+    /**
+     * the full values switch at the foot (2026-12-01): offered while it is on and where a
+     * dimension value is shortened
+     */
+    offersFullValues(): boolean {
+      const keys = LABEL_COLUMNS.slice(0, this.state.dimensions.length);
+      return this.state.fullValues || (this.valuesCut && this.dataRows.some((row) => keys.some(
+        (key) => row[key] !== undefined && headAndTail(String(row[key]))[1] !== '',
+      )));
+    },
+    fullValuesLabel(): string {
+      return translate(this.state.fullValues
+        ? 'FeinwerkDataExploration_ShortenValues'
+        : 'FeinwerkDataExploration_ShowFullValues');
+    },
     /** "Others" only below a cut table whose rows add up (design 2026-11-20) */
     showOthers(): boolean {
       // the server may find no rest after all (a final answer without values): then no row
@@ -267,11 +313,13 @@ export default defineComponent({
      * for long ones while the table has room; the second dimension then takes the free width
      */
     firstColumnFits(): boolean {
-      return this.state.dimensions.length > 1 && (this.firstDimensionFits || this.roomy);
+      return this.state.dimensions.length > 1
+        && (this.firstDimensionFits || (this.roomy && !this.state.fullValues));
     },
     /** long first values shown on one line at their natural width (up to the usual 32em) */
     naturalFirst(): boolean {
-      return this.state.dimensions.length > 1 && !this.firstDimensionFits && this.roomy;
+      return this.state.dimensions.length > 1 && !this.firstDimensionFits && this.roomy
+        && !this.state.fullValues;
     },
     /** the key of the last dimension column: a line separates the dimensions from the metrics */
     lastDimension(): string {
@@ -308,16 +356,56 @@ export default defineComponent({
     // a new result tries the natural width again
     rows() {
       this.roomy = true;
+      this.holdCut = false;
     },
   },
   methods: {
     onLayout(layout: TableLayout) {
       this.roomy = roomyAfter(this.roomy, this.naturalFirst, layout, this.boxWidth);
+      if (layout.width !== this.boxWidth) {
+        this.holdCut = false;
+      }
       this.boxWidth = layout.width;
+      this.$nextTick(this.measureCut);
     },
     /** head (0) or tail (1) of a dimension value, shortened in the middle by the stylesheet */
     labelPart(value: unknown, part: 0|1): string {
       return headAndTail(String(value))[part];
+    },
+    /** a long value's parts with a break chance between them; a short value whole */
+    fullValueParts(value: unknown): string[] {
+      const text = String(value);
+      return headAndTail(text)[1] !== '' ? breakParts(text) : [text];
+    },
+    /**
+     * whether a shortened value is cut on screen (UI review 2026-12-01, F2); measured after each
+     * render and layout change, kept while the values show in full
+     */
+    measureCut(): void {
+      if (this.state.fullValues || this.holdCut) {
+        return;
+      }
+      const cut = anyValueCut(this.$el);
+      if (cut !== this.valuesCut) {
+        this.valuesCut = cut;
+      }
+    },
+    /** back from full values the link stays where it was (focus) until the next measurement */
+    toggleFullValues(): void {
+      if (this.state.fullValues) {
+        // keeps the focused link until the rows or the width change (release review 2026-12-01)
+        this.valuesCut = true;
+        this.holdCut = true;
+      }
+      this.$emit('full-values', !this.state.fullValues);
+    },
+    /**
+     * a value in full (full values switch): a long one wraps anywhere and is at least 12em wide so
+     * it never runs letter by letter; a short one stays on one line, as when shortened
+     */
+    fullValueClasses(value: unknown): Record<string, boolean> {
+      const long = headAndTail(String(value))[1] !== '';
+      return { 'fwde-fullvalue': true, 'fwde-fullvalue--long': long };
     },
     /** a long value (with a tail) may shrink when the table runs out of room; a short one never */
     ellipsisClasses(value: unknown): Record<string, boolean> {

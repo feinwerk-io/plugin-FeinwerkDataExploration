@@ -31,6 +31,20 @@ describe('savedHashParams, chart type', () => {
   });
 });
 
+// full values (Peter, 2026-12-01): kept with the exploration like the view
+describe('full values in saved explorations', () => {
+  it('saves the switch when it is on and leaves it out when it is off', () => {
+    expect(stateToSave({ fwdeDims: 'pageUrl', fwdeFull: '1' }).fwdeFull).toBe('1');
+    expect(stateToSave({ fwdeDims: 'pageUrl', fwdeFull: '' })).not.toHaveProperty('fwdeFull');
+  });
+
+  it('opens with the saved switch and turns it off for an exploration saved without it', () => {
+    const on = { ...saved(3, 'anna'), state: { fwdeDims: 'pageUrl', fwdeFull: '1' } };
+    expect(savedHashParams(on).fwdeFull).toBe('1');
+    expect(savedHashParams(saved(3, 'anna')).fwdeFull).toBe('');
+  });
+});
+
 describe('savedHashParams', () => {
   it('opens a saved exploration: its state, its segment and its id, every other state key emptied', () => {
     const params = savedHashParams(saved(2, 'bert', true));

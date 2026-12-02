@@ -1,5 +1,15 @@
 # Changelog
 
+## 5.10.0
+
+- Tables with two or three dimensions no longer leave out actions without a value of the second or third dimension:
+  pageviews without a value of a custom dimension, events without a name and pages without events now show under their
+  first dimension as "<Dimension> not defined"; KPI cards made from such tables count them too. Saved explorations with
+  such a dimension build their archived history again once after the update.
+- Long values such as URLs can be shown in full: "Show full values" at the foot of the table shows every dimension value
+  whole instead of shortened in the middle, "Shorten long values" goes back. The choice is kept in the link and in saved
+  explorations.
+
 ## 5.9.0
 
 - Longer periods for smaller websites: a period of up to 12 months, also a whole year, is explored when it has at most

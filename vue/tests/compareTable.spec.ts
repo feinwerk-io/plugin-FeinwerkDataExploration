@@ -5,6 +5,7 @@
 import { mount } from '@vue/test-utils';
 import CompareTable from '../src/CompareTable.vue';
 import { parseState } from '../src/state';
+import { pretendValuesCut } from './cutValues';
 import { CATALOG, LIMITS } from './fixtures';
 import { ComparisonColumn } from '../src/types';
 
@@ -50,6 +51,26 @@ function table(columnErrors: Record<number, string> = {}) {
 }
 
 describe('comparison table', () => {
+  it('shows a long value in full when the full values switch is on (2026-12-01)', async () => {
+    const longRows = rows.map((row) => (row.fwde_total ? row : { ...row, label: 'outdoor-shop-demo.example/wandern/zelte/ultraleicht/' }));
+    const props = {
+      rows: longRows, catalog: CATALOG, columns, columnErrors: {}, actionScope: false, currencySymbol: '$',
+    };
+    const fits = mount(CompareTable, { props: { ...props, state } });
+    await fits.vm.$nextTick();
+    expect(fits.find('.fwde-table__full').exists()).toBe(false);
+    const restore = pretendValuesCut();
+    const short = mount(CompareTable, { props: { ...props, state } });
+    await short.vm.$nextTick();
+    restore();
+    expect(short.find('tbody .fwde-ellipsis__tail').exists()).toBe(true);
+    const full = mount(CompareTable, { props: { ...props, state: { ...state, fullValues: true } } });
+    expect(full.find('tbody .fwde-ellipsis').exists()).toBe(false);
+    expect(full.find('tbody .fwde-fullvalue').text()).toBe('outdoor-shop-demo.example/wandern/zelte/ultraleicht/');
+    expect(short.find('.fwde-table__footer .fwde-table__full').exists()).toBe(true);
+    expect(full.find('.fwde-table__footer .fwde-table__full').text()).toBe('FeinwerkDataExploration_ShortenValues');
+  });
+
   it('one header group per metric over its columns, with the column titles below', () => {
     const groups = table().findAll('.fwde-compare__group');
     expect(groups).toHaveLength(2);

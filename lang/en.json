@@ -142,6 +142,8 @@
         "FilterPatternHelp": "Uses the regular expressions of your database.",
         "FilterEmptyHelp": "Empty is what the table shows as \"not defined\" or \"Unknown\".",
         "Rows": "Rows",
+        "ShowFullValues": "Show full values",
+        "ShortenValues": "Shorten long values",
         "ExportAs": "Export as %s",
         "CopyLink": "Copy link",
         "LinkCopied": "Link copied",

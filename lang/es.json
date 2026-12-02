@@ -142,6 +142,8 @@
         "FilterPatternHelp": "Usa las expresiones regulares de su base de datos.",
         "FilterEmptyHelp": "Vacío es lo que la tabla muestra como «no está definido» o «Desconocido».",
         "Rows": "Filas",
+        "ShowFullValues": "Mostrar valores completos",
+        "ShortenValues": "Acortar valores largos",
         "ExportAs": "Exportar como %s",
         "CopyLink": "Copiar enlace",
         "LinkCopied": "Enlace copiado",

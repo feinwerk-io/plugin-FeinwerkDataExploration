@@ -6,6 +6,7 @@ import { mount } from '@vue/test-utils';
 import ResultTable from '../src/ResultTable.vue';
 import TableScroller from '../src/TableScroller.vue';
 import { parseState } from '../src/state';
+import { pretendValuesCut } from './cutValues';
 import { CATALOG, LIMITS } from './fixtures';
 import { ResultRow } from '../src/api';
 
@@ -52,6 +53,104 @@ describe('result table', () => {
     expect(cell.find('.fwde-ellipsis__head').text() + cell.find('.fwde-ellipsis__tail').text())
       .toBe('outdoor-shop-demo.example/wandern/');
     expect(cell.find('.fwde-ellipsis__tail').text().length).toBeGreaterThan(0);
+  });
+
+  it('shows every value in full when the full values switch is on', () => {
+    const full = mount(ResultTable, {
+      props: {
+        rows, state: { ...state, fullValues: true }, catalog: CATALOG, actionScope: false, currencySymbol: '$',
+      },
+    });
+    const cell = full.findAll('tbody tr')[0].findAll('td')[1];
+    expect(cell.find('.fwde-ellipsis').exists()).toBe(false);
+    expect(cell.find('.fwde-fullvalue').text()).toBe('outdoor-shop-demo.example/wandern/');
+    expect(full.find('table').classes()).toContain('fwde-table__table--full');
+  });
+
+  // Peter, 2026-12-01: "ein unauffälligerer button eher am Fuß des Reports"
+  it('offers full values at the foot of the table, only when a value is cut', async () => {
+    const restore = pretendValuesCut();
+    const shown = table();
+    await shown.vm.$nextTick();
+    const link = shown.find('.fwde-table__footer .fwde-table__full');
+    expect(link.text()).toBe('FeinwerkDataExploration_ShowFullValues');
+    // the label names the action, so no toggle state on top of it
+    expect(link.attributes('aria-pressed')).toBeUndefined();
+    await link.trigger('click');
+    expect(shown.emitted('full-values')).toEqual([[true]]);
+    const short = mount(ResultTable, {
+      props: {
+        rows: rows.map((row) => ({ ...row, secondary_label: 'x' })), state, catalog: CATALOG, actionScope: false, currencySymbol: '$',
+      },
+    });
+    await short.vm.$nextTick();
+    expect(short.find('.fwde-table__full').exists()).toBe(false);
+    restore();
+  });
+
+  // UI review 2026-12-01 (F2): a link that changes nothing is not offered
+  it('offers no link while every long value fits its column', async () => {
+    const fits = table();
+    await fits.vm.$nextTick();
+    expect(fits.find('.fwde-table__full').exists()).toBe(false);
+  });
+
+  // UI review 2026-12-01 (W1): a whole URL breaks after its slashes and before ? and &, not inside a word
+  it('lets a whole long value break after slashes and before query parts', () => {
+    const full = mount(ResultTable, {
+      props: {
+        rows: rows.map((row) => ({ ...row, secondary_label: 'shop.example/wandern/zelte/?utm_source=a&utm_medium=b' })),
+        state: { ...state, fullValues: true },
+        catalog: CATALOG,
+        actionScope: false,
+        currencySymbol: '$',
+      },
+    });
+    const value = full.find('tbody .fwde-fullvalue--long');
+    expect(value.text()).toBe('shop.example/wandern/zelte/?utm_source=a&utm_medium=b');
+    expect(value.html().replace(/<!--[^>]*-->/g, ''))
+      .toContain('shop.example/<wbr>wandern/<wbr>zelte/<wbr>?utm_source=a<wbr>&amp;utm_medium=b');
+    expect(full.find('tbody .fwde-fullvalue:not(.fwde-fullvalue--long) wbr').exists()).toBe(false);
+  });
+
+  it('turns full values off again from the same place', async () => {
+    const full = mount(ResultTable, {
+      props: {
+        rows, state: { ...state, fullValues: true }, catalog: CATALOG, actionScope: false, currencySymbol: '$',
+      },
+    });
+    const link = full.find('.fwde-table__footer .fwde-table__full');
+    expect(link.text()).toBe('FeinwerkDataExploration_ShortenValues');
+    expect(link.attributes('aria-pressed')).toBeUndefined();
+    await link.trigger('click');
+    expect(full.emitted('full-values')).toEqual([[false]]);
+  });
+
+  // release review 2026-12-01 (M5): the link keeps the keyboard focus after shortening again
+  it('keeps the link after shortening again until the rows or the width change', async () => {
+    const full = mount(ResultTable, {
+      props: {
+        rows, state: { ...state, fullValues: true }, catalog: CATALOG, actionScope: false, currencySymbol: '$',
+      },
+    });
+    await full.find('.fwde-table__full').trigger('click');
+    await full.setProps({ state: { ...state, fullValues: false } });
+    expect(full.find('.fwde-table__full').text()).toBe('FeinwerkDataExploration_ShowFullValues');
+    await full.setProps({ rows: rows.map((row) => ({ ...row })) });
+    expect(full.find('.fwde-table__full').exists()).toBe(false);
+  });
+
+  it('keeps the way back while the switch is on, also when no value is long', () => {
+    const shortOnly = mount(ResultTable, {
+      props: {
+        rows: rows.map((row) => ({ ...row, label: 'Firefox', secondary_label: 'x' })),
+        state: { ...state, fullValues: true },
+        catalog: CATALOG,
+        actionScope: false,
+        currencySymbol: '$',
+      },
+    });
+    expect(shortOnly.find('.fwde-table__full').text()).toBe('FeinwerkDataExploration_ShortenValues');
   });
 
   it('keeps both dimensions together: a first dimension of short values is only as wide as they are', () => {
