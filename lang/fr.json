@@ -142,6 +142,8 @@
         "FilterPatternHelp": "Utilise les expressions régulières de votre base de données.",
         "FilterEmptyHelp": "Vide correspond à ce que le tableau affiche comme « indéfini » ou « Inconnu ».",
         "Rows": "Lignes",
+        "ShowFullValues": "Afficher les valeurs complètes",
+        "ShortenValues": "Raccourcir les valeurs longues",
         "ExportAs": "Exporter en %s",
         "CopyLink": "Copier le lien",
         "LinkCopied": "Lien copié",

@@ -118,7 +118,13 @@ class ActionParityTest extends SystemTestCase
         }
         ksort($actual);
 
-        $this->assertSame(['/blog/a | Video' => 2, '/blog/b | Video' => 1, '/shop | Video' => 2, '/tips | Video' => 1], $actual);
+        // pages without events show under their URL (Peter, 2026-12-01: dimension 1 also without dimension 2)
+        $notDefined = array_filter($actual, fn ($label) => str_ends_with($label, ' not defined'), ARRAY_FILTER_USE_KEY);
+        $this->assertSame([0], array_values(array_unique($notDefined)));
+        $this->assertSame(
+            ['/blog/a | Video' => 2, '/blog/b | Video' => 1, '/shop | Video' => 2, '/tips | Video' => 1],
+            array_diff_key($actual, $notDefined)
+        );
     }
 
     public function testPageviewsAndEventsOfAUrlWithAmpersandShareOneRow(): void
@@ -157,10 +163,19 @@ class ActionParityTest extends SystemTestCase
         }
     }
 
-    public function testImpossibleCombinationReturnsEmptyTable(): void
+    /**
+     * Actions of different kinds (a page has no download URL, a pageview no event category): the first dimension shows
+     * with the second "not defined" (Peter, 2026-12-01), never a combination that cannot exist.
+     */
+    public function testCombinationWithoutCommonActionsShowsTheSecondAsNotDefined(): void
     {
-        $this->assertSame([], $this->ourRows(['dimensions' => ['pageUrl', 'downloadUrl'], 'metrics' => ['nb_visits']], 'range', ExplorationFixture::RANGE));
-        $this->assertSame([], $this->ourRows(['dimensions' => ['pageTitle', 'eventCategory'], 'metrics' => ['nb_events']], 'range', ExplorationFixture::RANGE));
+        foreach ([['pageUrl', 'downloadUrl', 'nb_visits'], ['pageTitle', 'eventCategory', 'nb_events']] as [$first, $second, $metric]) {
+            $rows = $this->ourRows(['dimensions' => [$first, $second], 'metrics' => [$metric]], 'range', ExplorationFixture::RANGE);
+            $this->assertNotSame([], $rows, $first . ' x ' . $second);
+            foreach (array_keys($rows) as $label) {
+                $this->assertStringEndsWith(' not defined', $label, $first . ' x ' . $second);
+            }
+        }
     }
 
     private function periods(): array

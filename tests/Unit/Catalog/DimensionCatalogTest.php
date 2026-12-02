@@ -47,6 +47,18 @@ class DimensionCatalogTest extends TestCase
         $this->assertSame(self::POSITIVE_LIST, $scopes);
     }
 
+    /** the core action dimensions as the archive version knows them, and every custom dimension (2026-12-01) */
+    public function testMayBeAboutActionsMatchesTheCatalog(): void
+    {
+        foreach ($this->catalog()->availableFor(1) as $id => $dimension) {
+            $this->assertSame(
+                $dimension->scope === DimensionCatalog::SCOPE_ACTION || str_starts_with($id, 'customDimension'),
+                DimensionCatalog::mayBeAboutActions($id),
+                $id
+            );
+        }
+    }
+
     public function testPageUrlJoinRestrictsToPageAndEventUrlTypes(): void
     {
         $pageUrl = $this->catalog()->get(1, 'pageUrl');

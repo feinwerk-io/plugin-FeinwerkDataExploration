@@ -143,6 +143,7 @@ export function parseState(
       ? hash.fwdeChartType as ChartType
       : null,
     ...parsePivot(hash.fwdePivot, hash.fwdePivotLimit, dimensions, metrics.length, catalog),
+    fullValues: hash.fwdeFull === '1',
   };
 }
 
@@ -152,7 +153,7 @@ export function parseState(
  */
 export const STATE_HASH_KEYS = [
   'fwdeDims', 'fwdeMetrics', 'fwdeGoal', 'fwdeSort', 'fwdeOrder', 'fwdeLimit', 'fwdeFilters',
-  'fwdeView', 'fwdeChart', 'fwdeChartType', 'fwdeMatch', 'fwdePivot', 'fwdePivotLimit',
+  'fwdeView', 'fwdeChart', 'fwdeChartType', 'fwdeMatch', 'fwdePivot', 'fwdePivotLimit', 'fwdeFull',
 ];
 
 /**
@@ -175,6 +176,7 @@ export function toHashParams(state: ExplorationState): Record<string, string> {
     fwdeMatch: matchParam(state.filters, state.match),
     fwdePivot: state.pivot || '',
     fwdePivotLimit: state.pivot ? String(state.pivotLimit) : '',
+    fwdeFull: state.fullValues ? '1' : '',
   };
 }
 

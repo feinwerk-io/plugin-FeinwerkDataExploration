@@ -9,6 +9,7 @@
 
 namespace Piwik\Plugins\FeinwerkDataExploration\Archive;
 
+use Piwik\Plugins\FeinwerkDataExploration\Catalog\DimensionCatalog;
 use Piwik\Plugins\FeinwerkDataExploration\Catalog\MetricCatalog;
 use Piwik\Plugins\FeinwerkDataExploration\Catalog\MetricDefinition;
 use Piwik\Plugins\FeinwerkDataExploration\Definition\ExplorationDefinition;
@@ -130,6 +131,15 @@ final class ArchivedExploration
         foreach ($definition->metricIds as $metricId) {
             $stored = array_merge($stored, StoredMetrics::columns($metricId));
         }
+        // since 6.6.0 / 5.10.0 an action dimension below the first may be empty ("... not defined", Peter, 2026-12-01):
+        // only explorations whose rows can change get a new version, and so their history again. Under a first
+        // dimension about actions that is any deeper one about actions; under a first dimension of the visit one deeper
+        // action dimension is required as before, two make an "either" (ExplorationQueryBuilder::stageA). The pivot
+        // keeps its rule.
+        $ids = $definition->dimensionIds;
+        $deeperActions = count(array_filter(array_slice($ids, 1), [DimensionCatalog::class, 'mayBeAboutActions']));
+        $firstAboutActions = $ids !== [] && DimensionCatalog::mayBeAboutActions($ids[0]);
+        $emptyDeeper = $firstAboutActions ? $deeperActions >= 1 : $deeperActions >= 2;
         $shape = [
             self::FORMAT,
             $definition->dimensionIds,
@@ -139,6 +149,9 @@ final class ArchivedExploration
             self::archiveFiltersOf($definition),
             $segment,
         ];
+        if ($emptyDeeper) {
+            $shape[] = 'emptyDeeper';
+        }
         return substr(sha1((string) json_encode($shape)), 0, 8);
     }
 

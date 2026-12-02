@@ -4,8 +4,11 @@
 -->
 <template>
   <div class="fwde-table fwde-compare fwde-pivot">
-    <TableScroller>
-      <table class="dataTable fwde-table__table fwde-compare__table">
+    <TableScroller @layout="onLayout">
+      <table
+        class="dataTable fwde-table__table fwde-compare__table"
+        :class="{ 'fwde-table__table--full': state.fullValues }"
+      >
         <thead>
           <tr>
             <th
@@ -43,9 +46,13 @@
                 'fwde-compare__group': true,
                 'fwde-pivot__group': true,
                 'fwde-pivot__group--total': group.key === 'total',
+                'fwde-pivot__group--long': isLong(group.title),
               }"
               :title="group.title"
-            >{{ group.title }}</th>
+            ><template
+              v-for="(part, p) in (state.fullValues ? fullValueParts(group.title) : [group.title])"
+              :key="p"
+            ><wbr v-if="p > 0">{{ part }}</template></th>
             <th
               class="fwde-table__menu"
               rowspan="2"
@@ -138,7 +145,17 @@
               }"
               :title="String(row[dimension.key])"
             >
-              <span :class="ellipsisClasses(row[dimension.key])">
+              <span
+                v-if="state.fullValues"
+                :class="fullValueClasses(row[dimension.key])"
+              ><template
+                v-for="(part, p) in fullValueParts(row[dimension.key])"
+                :key="p"
+              ><wbr v-if="p > 0">{{ part }}</template></span>
+              <span
+                v-else
+                :class="ellipsisClasses(row[dimension.key])"
+              >
                 <span class="fwde-ellipsis__head">{{ labelPart(row[dimension.key], 0) }}</span>
                 <span class="fwde-ellipsis__tail">{{ labelPart(row[dimension.key], 1) }}</span>
               </span>
@@ -185,6 +202,13 @@
     >{{ translate('FeinwerkDataExploration_PivotOvercountHint') }}</p>
     <p class="fwde-table__footer">
       {{ translate(rowCountKey(pivot.rows.length), formatNumber(pivot.rows.length)) }}
+      <!-- long values in full on request, quietly at the foot (Peter, 2026-12-01) -->
+      <button
+        v-if="offersFullValues"
+        type="button"
+        class="fwde-table__full"
+        @click="toggleFullValues"
+      >{{ fullValuesLabel }}</button>
     </p>
     <p
       v-if="pivot.rows.length >= state.limit"
@@ -208,6 +232,8 @@ import TableScroller from './TableScroller.vue';
 import { canFilterTo } from './rows';
 import { barMaximum, cellBarWidth, headAndTail } from './cellBars';
 import { LABEL_COLUMNS } from './labels';
+import { anyValueCut, breakParts } from './valueCut';
+import { TableLayout } from './scrollEdges';
 import { MAX_DIMENSIONS } from './state';
 import { parsePivotResult, PivotResult } from './pivot';
 import { overcountUnit, pivotOvercounts } from './additivity';
@@ -235,11 +261,49 @@ export default defineComponent({
     /** Matomo's visits log is on for this site */
     visitsLogEnabled: { type: Boolean, default: false },
   },
-  emits: ['sort', 'row-filter', 'row-breakdown', 'row-visits'],
+  emits: ['sort', 'row-filter', 'row-breakdown', 'row-visits', 'full-values'],
   data() {
-    return { MAX_DIMENSIONS };
+    return {
+      MAX_DIMENSIONS,
+      /** a shortened value or pivot heading is cut on screen (measureCut) */
+      valuesCut: false,
+      /** the link stays after shortening again (toggleFullValues) */
+      holdCut: false,
+      /** the scroller's last width */
+      boxWidth: 0,
+    };
+  },
+  watch: {
+    rows() {
+      this.holdCut = false;
+    },
+  },
+  mounted() {
+    this.measureCut();
+  },
+  updated() {
+    this.measureCut();
   },
   computed: {
+    /**
+     * the full values switch at the foot (2026-12-01): offered while it is on and where a
+     * dimension value is shortened
+     */
+    offersFullValues(): boolean {
+      const keys = LABEL_COLUMNS.slice(0, this.state.dimensions.length);
+      const long = (value: unknown) => headAndTail(String(value))[1] !== '';
+      return this.state.fullValues || (this.valuesCut && (
+        this.pivot.values.some((value) => long(value.label))
+        || this.pivot.rows.some((row) => keys.some(
+          (key) => row[key] !== undefined && long(row[key]),
+        ))
+      ));
+    },
+    fullValuesLabel(): string {
+      return translate(this.state.fullValues
+        ? 'FeinwerkDataExploration_ShortenValues'
+        : 'FeinwerkDataExploration_ShowFullValues');
+    },
     pivot(): PivotResult {
       return parsePivotResult(this.rows);
     },
@@ -335,6 +399,51 @@ export default defineComponent({
     },
     labelPart(value: unknown, part: 0|1): string {
       return headAndTail(String(value))[part];
+    },
+    onLayout(layout: TableLayout): void {
+      if (layout.width !== this.boxWidth) {
+        this.holdCut = false;
+      }
+      this.boxWidth = layout.width;
+      this.$nextTick(this.measureCut);
+    },
+    isLong(value: unknown): boolean {
+      return headAndTail(String(value))[1] !== '';
+    },
+    /** a long value's parts with a break chance between them; a short value whole */
+    fullValueParts(value: unknown): string[] {
+      const text = String(value);
+      return headAndTail(text)[1] !== '' ? breakParts(text) : [text];
+    },
+    /**
+     * whether a shortened value is cut on screen (UI review 2026-12-01, F2); measured after each
+     * render and layout change, kept while the values show in full
+     */
+    measureCut(): void {
+      if (this.state.fullValues || this.holdCut) {
+        return;
+      }
+      const cut = anyValueCut(this.$el);
+      if (cut !== this.valuesCut) {
+        this.valuesCut = cut;
+      }
+    },
+    /** back from full values the link stays where it was (focus) until the next measurement */
+    toggleFullValues(): void {
+      if (this.state.fullValues) {
+        // keeps the focused link until the rows or the width change (release review 2026-12-01)
+        this.valuesCut = true;
+        this.holdCut = true;
+      }
+      this.$emit('full-values', !this.state.fullValues);
+    },
+    /**
+     * a value in full (full values switch): a long one wraps anywhere and is at least 12em wide so
+     * it never runs letter by letter; a short one stays on one line, as when shortened
+     */
+    fullValueClasses(value: unknown): Record<string, boolean> {
+      const long = headAndTail(String(value))[1] !== '';
+      return { 'fwde-fullvalue': true, 'fwde-fullvalue--long': long };
     },
     ellipsisClasses(value: unknown): Record<string, boolean> {
       return { 'fwde-ellipsis': true, 'fwde-ellipsis--long': headAndTail(String(value))[1] !== '' };

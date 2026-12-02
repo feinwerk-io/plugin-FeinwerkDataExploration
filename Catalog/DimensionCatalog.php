@@ -24,6 +24,10 @@ final class DimensionCatalog
     public const SCOPE_ACTION = 'action';
 
     private const ALL_ACTION_KINDS = ['pageview', 'event', 'download', 'outlink', 'search'];
+    /** the core dimensions about actions (scope action; pinned against the catalog by DimensionCatalogTest) */
+    private const CORE_ACTION_DIMENSIONS = [
+        'pageUrl', 'pageTitle', 'eventCategory', 'eventAction', 'eventName', 'downloadUrl', 'outlinkUrl', 'siteSearchKeyword',
+    ];
     private const ACTION_KINDS = [
         'pageUrl' => ['pageview', 'event'],
         'pageTitle' => ['pageview'],
@@ -176,6 +180,15 @@ final class DimensionCatalog
     public function get(int $idSite, string $id): ?DimensionDefinition
     {
         return $this->availableFor($idSite)[$id] ?? null;
+    }
+
+    /**
+     * Whether a dimension id can be about actions without asking the website: a core action dimension or any custom
+     * dimension (its scope is the website's). For the archive version, which knows ids only.
+     */
+    public static function mayBeAboutActions(string $id): bool
+    {
+        return in_array($id, self::CORE_ACTION_DIMENSIONS, true) || str_starts_with($id, 'customDimension');
     }
 
     /** The segment a report's link adds (see REPORT_SCOPES), or null. */

@@ -142,6 +142,8 @@
         "FilterPatternHelp": "Usa le espressioni regolari del Suo database.",
         "FilterEmptyHelp": "Vuoto è ciò che la tabella mostra come «non definita» o «Sconosciuto».",
         "Rows": "Righe",
+        "ShowFullValues": "Mostra i valori completi",
+        "ShortenValues": "Abbrevia i valori lunghi",
         "ExportAs": "Esporta come %s",
         "CopyLink": "Copia link",
         "LinkCopied": "Link copiato",

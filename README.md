@@ -15,7 +15,8 @@ secondary dimension or a quick cross table, often just once.
 Feinwerk Data Exploration answers them directly from the raw data of your website:
 
 - **Free-form table:** choose up to three dimensions and up to ten metrics. The table appears at once, one row per
-  combination, sortable by every column.
+  combination, sortable by every column. An action without a value of the second or third dimension shows as "not
+  defined" (for example a page without events), so it never goes missing.
 - **Columns (pivot):** the top 3, 5 or 10 values of one more dimension become columns, for example channels by device:
   each value with every metric, then "Others" (where the rest adds up) and "Total". Weekday shows its seven days. The
   chart shows one bar per value. While segments or periods are compared, the columns pause.
@@ -64,7 +65,9 @@ Feinwerk Data Exploration answers them directly from the raw data of your websit
 - **A menu on every row:** filter to the row's value, break it down by another dimension, or show the visits behind
   it in Matomo's Visits Log.
 - **Chart, table or both:** bars for every dimension, lines over time for date, hour and weekday (one line per value
-  of the secondary dimension); the chart shows one of the chosen metrics. In the table, counts and sums carry a bar.
+  of the secondary dimension); the chart shows one of the chosen metrics. In the table, counts and sums carry a bar,
+  and long values such as URLs are shortened in the middle; **Show full values** at the foot of the table shows them
+  whole.
 - **Export and share:** export as CSV or TSV, or copy the link: the exploration is part of the URL.
 - **Safe for your Matomo:** limits per exploration, a size check before every query and your read replica if you
   have one; saved explorations are archived by Matomo in the background; details in the FAQ.

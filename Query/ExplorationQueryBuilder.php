@@ -96,10 +96,14 @@ final class ExplorationQueryBuilder
      *        collation (it groups "Shoes" and "shoes" as one, and either spelling may come back)
      * @return array{sql: string, bind: array} result columns fwde_k1, fwde_k2 (two dimensions only) and the metric ids
      */
-    public function build(ExplorationDefinition $definition, array $dimensions, int $idSite, QueryContext $context, array $resolvedFilters = [], bool $sortOutsideGrouping = false, ?array $onlyKeys = null): array
+    /**
+     * @param bool $lastIsPivot the last of $dimensions is a pivot appended to the row dimensions (archived pivot level):
+     *                          it needs a value of its own, the row dimensions follow their rule (stageA)
+     */
+    public function build(ExplorationDefinition $definition, array $dimensions, int $idSite, QueryContext $context, array $resolvedFilters = [], bool $sortOutsideGrouping = false, ?array $onlyKeys = null, bool $lastIsPivot = false): array
     {
         $keys = $this->keys($dimensions, $context);
-        $stageA = $this->stageA($definition, $dimensions, $keys, $idSite, $context, $resolvedFilters);
+        $stageA = $this->stageA($definition, $dimensions, $keys, $idSite, $context, $resolvedFilters, false, null, null, $lastIsPivot);
         if ($onlyKeys !== null) {
             return $this->restricted($definition, array_keys($keys), $stageA, $idSite, $context, $onlyKeys);
         }
@@ -265,7 +269,7 @@ final class ExplorationQueryBuilder
     public function buildPivotValues(ExplorationDefinition $definition, array $dimensions, DimensionDefinition $pivot, int $idSite, QueryContext $context, array $resolvedFilters, ?int $limit, bool $sortOutsideGrouping = false, ?string $orderColumn = null): array
     {
         [$all, $keys, $alias] = $this->withPivot($dimensions, $pivot, $context);
-        $stageA = $this->stageA($definition, $all, $keys, $idSite, $context, $resolvedFilters, false, null, [$alias]);
+        $stageA = $this->stageA($definition, $all, $keys, $idSite, $context, $resolvedFilters, false, null, [$alias], true);
         [$sql, $bind] = $this->stageB($definition, [$alias], $stageA, $idSite, $context);
         $sql .= ' GROUP BY fwde_a.' . $alias;
         // $orderColumn: the archive's stored column (archive mode selects a rate's pair, not the rate)
@@ -288,7 +292,7 @@ final class ExplorationQueryBuilder
     public function buildPivotCells(ExplorationDefinition $definition, array $dimensions, DimensionDefinition $pivot, int $idSite, QueryContext $context, array $resolvedFilters, array $rowKeys, array $pivotKeys, bool $others): array
     {
         [$all, $keys, $alias] = $this->withPivot($dimensions, $pivot, $context);
-        $stageA = $this->stageA($definition, $all, $keys, $idSite, $context, $resolvedFilters);
+        $stageA = $this->stageA($definition, $all, $keys, $idSite, $context, $resolvedFilters, false, null, null, true);
         $rowAliases = array_slice(array_keys($keys), 0, count($dimensions));
         return $this->restricted($definition, $rowAliases, $stageA, $idSite, $context, $rowKeys, false,
             ['alias' => $alias, 'keys' => $pivotKeys, 'others' => $others]);
@@ -304,7 +308,7 @@ final class ExplorationQueryBuilder
     public function buildPivotTotals(ExplorationDefinition $definition, array $dimensions, DimensionDefinition $pivot, int $idSite, QueryContext $context, array $resolvedFilters, array $pivotKeys): array
     {
         [$all, $keys, $alias] = $this->withPivot($dimensions, $pivot, $context);
-        $stageA = $this->stageA($definition, $all, $keys, $idSite, $context, $resolvedFilters, false, null, [$alias]);
+        $stageA = $this->stageA($definition, $all, $keys, $idSite, $context, $resolvedFilters, false, null, [$alias], true);
         [$sql, $bind] = $this->stageB($definition, [], $stageA, $idSite, $context);
         [$condition, $conditionBind] = self::pivotCondition($alias, $pivotKeys, true);
         return ['sql' => $sql . ' WHERE ' . $condition, 'bind' => array_merge($bind, $conditionBind)];
@@ -487,7 +491,7 @@ final class ExplorationQueryBuilder
      * @param bool $perVisit totals: no key columns, and in action scope one row per visit
      * @param DimensionDefinition|null $time a time key fwde_t, selected and grouped in both modes (trend)
      */
-    private function stageA(ExplorationDefinition $definition, array $dimensions, array $keys, int $idSite, QueryContext $context, array $resolvedFilters, bool $perVisit = false, ?DimensionDefinition $time = null, ?array $groupKeys = null): array
+    private function stageA(ExplorationDefinition $definition, array $dimensions, array $keys, int $idSite, QueryContext $context, array $resolvedFilters, bool $perVisit = false, ?DimensionDefinition $time = null, ?array $groupKeys = null, bool $lastIsPivot = false): array
     {
         // the keys stage A selects and groups by: all, none per visit, or only some (the first level, saved reports);
         // the filters still read every key
@@ -527,11 +531,31 @@ final class ExplorationQueryBuilder
         $dateColumn = $base . ($isAction ? '.server_time' : '.visit_last_action_time');
         $where = $dateColumn . ' >= ? AND ' . $dateColumn . ' <= ? AND ' . $base . '.idsite = ?';
         if ($isAction) {
-            // rows without a value of an action dimension are not about that kind of action
-            foreach (array_values($dimensions) as $i => $dimension) {
-                if ($dimension->scope === DimensionCatalog::SCOPE_ACTION) {
-                    $where .= ' AND ' . $keys['fwde_k' . ($i + 1)] . ' IS NOT NULL';
+            // an action without a value of the first dimension is not about it (as in a table of that dimension alone),
+            // nor one without a value of the pivot; a second or third dimension may be empty: "... not defined" (Peter,
+            // 2026-12-01: "Es werden keine Page urls dargestellt, die keinen referrer haben"). Under a first dimension
+            // of the visit an action counts when one of the action dimensions has a value, so a download is no
+            // "Page URL not defined" row
+            // (the rule follows the row dimensions only; an appended pivot is required on its own, release review)
+            $all = array_values($dimensions);
+            $rows = $lastIsPivot ? array_slice($all, 0, -1) : $all;
+            $isActionDimension = static fn (DimensionDefinition $d): bool => $d->scope === DimensionCatalog::SCOPE_ACTION;
+            $notNull = static fn (int $i): string => $keys['fwde_k' . ($i + 1)] . ' IS NOT NULL';
+            if ($rows !== [] && $isActionDimension($rows[0])) {
+                $where .= ' AND ' . $notNull(0);
+            } else {
+                $anyOf = [];
+                foreach ($rows as $i => $dimension) {
+                    if ($isActionDimension($dimension)) {
+                        $anyOf[] = $notNull($i);
+                    }
                 }
+                if ($anyOf !== []) {
+                    $where .= ' AND (' . implode(' OR ', $anyOf) . ')';
+                }
+            }
+            if ($lastIsPivot && $isActionDimension($all[count($all) - 1])) {
+                $where .= ' AND ' . $notNull(count($all) - 1);
             }
         }
 

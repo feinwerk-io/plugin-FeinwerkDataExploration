@@ -38,6 +38,7 @@ describe('parseState', () => {
       groupMatch: ['all' as const, 'any' as const],
       pivot: null,
       pivotLimit: 5,
+      fullValues: true,
     };
     expect(parseState(toHashParams(state), CATALOG, LIMITS)).toEqual(state);
   });
@@ -58,6 +59,7 @@ describe('parseState', () => {
       groupMatch: ['all' as const],
       pivot: 'channelType',
       pivotLimit: 10,
+      fullValues: false,
     };
     const params = toHashParams(state);
     expect(params.fwdePivot).toBe('channelType');
@@ -264,7 +266,19 @@ describe('toHashParams', () => {
       fwdeMatch: '',
       fwdePivot: '',
       fwdePivotLimit: '',
+      fwdeFull: '',
     });
+  });
+
+  // Peter, 2026-12-01: long values such as URLs in full on demand; a display choice, so no new request
+  it('keeps the full values switch in the hash and the saved state, off by default', () => {
+    expect(parseState({}, CATALOG, LIMITS).fullValues).toBe(false);
+    const on = parseState({ fwdeDims: 'pageUrl', fwdeFull: '1' }, CATALOG, LIMITS);
+    expect(on.fullValues).toBe(true);
+    expect(toHashParams(on).fwdeFull).toBe('1');
+    expect(parseState({ fwdeFull: 'yes' }, CATALOG, LIMITS).fullValues).toBe(false);
+    expect(STATE_HASH_KEYS).toContain('fwdeFull');
+    expect(toDefinition(on)).toEqual(toDefinition({ ...on, fullValues: false }));
   });
 
   it('keeps the chart type in the hash', () => {

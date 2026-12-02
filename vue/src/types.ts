@@ -92,6 +92,11 @@ export interface ExplorationState {
   pivot: string|null;
   /** how many of the pivot's values become columns: 3, 5 or 10 */
   pivotLimit: number;
+  /**
+   * long dimension values in full instead of shortened in the middle (Peter, 2026-12-01); a
+   * display choice, never part of the request
+   */
+  fullValues: boolean;
 }
 
 /** Kinds of funnel steps (FunnelStep::TYPES in PHP). */

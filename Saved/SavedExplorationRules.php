@@ -33,6 +33,8 @@ final class SavedExplorationRules
         'fwdePivot', 'fwdePivotLimit',
         // a KPI card (fwdeKind kpi, 2026-11-24): its metric, comparison, line and change (KpiCardSettings)
         'fwdeKpiMetric', 'fwdeKpiCompare', 'fwdeKpiLine', 'fwdeKpiChange',
+        // long values shown in full on the exploration page (Peter, 2026-12-01): "1", absent means off
+        'fwdeFull',
     ];
     /**
      * Matomo's reporting sections a saved exploration can have its own menu entry in (Peter, 2026-11-24, "C1"):
@@ -86,6 +88,9 @@ final class SavedExplorationRules
                 throw new ExplorationException('FeinwerkDataExploration_ErrorSavedTooLarge');
             }
             if ($key === 'fwdeKind' && $value !== self::KIND_FUNNEL && $value !== self::KIND_KPI) {
+                throw new ExplorationException('FeinwerkDataExploration_ErrorSavedState');
+            }
+            if ($key === 'fwdeFull' && $value !== '1') {
                 throw new ExplorationException('FeinwerkDataExploration_ErrorSavedState');
             }
             $allowed = KpiCardSettings::allowed($key);

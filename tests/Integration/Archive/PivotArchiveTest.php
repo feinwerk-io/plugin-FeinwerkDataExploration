@@ -91,6 +91,48 @@ class PivotArchiveTest extends IntegrationTestCase
         $this->assertSame(['Page B' => 4, 'Page A' => 3, 'Page C' => 1], $cells);
     }
 
+    /**
+     * Actions without a value of the pivot (events have no page title) stay out of the archived pivot level as they
+     * stay out of the live one, also out of "Others" (release review 2026-12-01).
+     */
+    public function testActionsWithoutAPivotValueStayOutOfOthersAsLive(): void
+    {
+        $state = ['fwdeDims' => 'pageUrl', 'fwdeMetrics' => 'nb_events', 'fwdePivot' => 'pageTitle', 'fwdePivotLimit' => '3'];
+        $id = (new SavedExplorationStore())->add(1, 'superUserLogin', 'Titles by page', $state, '', true);
+        $t = Fixture::getTracker(1, '2026-03-12 10:00:00', true, true);
+        $t->setNewVisitorId();
+        $t->setIp('198.51.100.77');
+        $t->setUserAgent(self::FIREFOX);
+        $t->setUrl('https://example.com/x');
+        foreach (['T1', 'T2', 'T3', 'T4'] as $i => $title) {
+            $t->setForceVisitDateTime('2026-03-12 10:0' . $i . ':00');
+            Fixture::checkResponse($t->doTrackPageView($title));
+        }
+        foreach ([5, 6] as $minute) {
+            $t->setForceVisitDateTime('2026-03-12 10:0' . $minute . ':00');
+            Fixture::checkResponse($t->doTrackEvent('Video', 'Play'));
+        }
+        Cache::getTransientCache()->flushAll();
+        $top = API::getInstance()->getSavedReport(1, 'month', '2026-03-15', $id);
+        $this->assertTrue((bool) $top->getMetadata('fwde_archived'));
+        $row = $top->getRowFromLabel('example.com/x');
+        $this->assertNotFalse($row);
+        $titles = API::getInstance()->getSavedReport(1, 'month', '2026-03-15', $id, '', (int) $row->getIdSubDataTable());
+        $archivedOthers = 0;
+        foreach ($titles->getRows() as $cell) {
+            if ($cell->getColumn('label') === Piwik::translate('General_Others')) {
+                $archivedOthers = (int) $cell->getColumn('nb_events');
+            }
+        }
+        Cache::getTransientCache()->flushAll();
+        $live = API::getInstance()->getExploration(1, 'month', '2026-03-15', (string) json_encode([
+            'dimensions' => ['pageUrl'], 'metrics' => ['nb_events'], 'pivot' => ['dimension' => 'pageTitle', 'limit' => 3],
+        ]));
+        $liveOthers = (int) $live->getRowFromLabel('example.com/x')->getColumn('nb_events__p_others');
+        $this->assertSame(0, $liveOthers);
+        $this->assertSame($liveOthers, $archivedOthers);
+    }
+
     public function testOthersWhenCut(): void
     {
         // pageviews add up across pages (visits do not: one visit can see several pages, so they get no "Others")

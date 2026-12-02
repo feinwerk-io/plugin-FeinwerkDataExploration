@@ -5,6 +5,7 @@
 import { mount } from '@vue/test-utils';
 import PivotTable from '../src/PivotTable.vue';
 import { parseState } from '../src/state';
+import { pretendValuesCut } from './cutValues';
 import { CATALOG, LIMITS } from './fixtures';
 
 vi.mock('CoreHome', () => ({
@@ -48,6 +49,67 @@ function table() {
 }
 
 describe('pivot table (rows and pivot, 2026-11-24)', () => {
+  it('shows a long value in full when the full values switch is on (2026-12-01)', () => {
+    const longRows = rows.map((row) => (row.fwde_total ? row : { ...row, label: 'outdoor-shop-demo.example/wandern/zelte/ultraleicht/' }));
+    const full = mount(PivotTable, {
+      props: {
+        rows: longRows, state: { ...state, fullValues: true }, catalog: CATALOG, actionScope: false, currencySymbol: '$',
+      },
+    });
+    expect(full.find('tbody .fwde-ellipsis').exists()).toBe(false);
+    expect(full.findAll('tbody .fwde-fullvalue').map((v) => v.text())).toContain('outdoor-shop-demo.example/wandern/zelte/ultraleicht/');
+    expect(full.find('.fwde-table__footer .fwde-table__full').text()).toBe('FeinwerkDataExploration_ShortenValues');
+  });
+
+  it('offers full values for a long pivot value too, and lets its heading wrap while on', async () => {
+    const longPivot = rows.map((row) => (row.fwde_total ? {
+      ...row,
+      fwde_pivot: {
+        dimension: 'pageUrl',
+        values: [
+          { label: 'outdoor-shop-demo.example/wandern/zelte/ultraleicht/', value: 'x', segment: '' },
+          { label: 'France', value: 'fr', segment: 'countryCode==fr' },
+        ],
+        others: true,
+      },
+    } : row)) as unknown as Record<string, string|number>[];
+    const fits = mount(PivotTable, {
+      props: {
+        rows: longPivot, state, catalog: CATALOG, actionScope: false, currencySymbol: '$',
+      },
+    });
+    await fits.vm.$nextTick();
+    expect(fits.find('.fwde-table__full').exists()).toBe(false);
+    const restore = pretendValuesCut();
+    const off = mount(PivotTable, {
+      props: {
+        rows: longPivot, state, catalog: CATALOG, actionScope: false, currencySymbol: '$',
+      },
+    });
+    await off.vm.$nextTick();
+    expect(off.find('.fwde-table__footer .fwde-table__full').text()).toBe('FeinwerkDataExploration_ShowFullValues');
+    // shortened, the heading is one text (its ellipsis needs no break chances)
+    expect(off.find('th.fwde-pivot__group').findAll('wbr')).toHaveLength(0);
+    // the long heading wraps within at least 10em while on, broken after its slashes
+    const on = mount(PivotTable, {
+      props: {
+        rows: longPivot, state: { ...state, fullValues: true }, catalog: CATALOG, actionScope: false, currencySymbol: '$',
+      },
+    });
+    const heading = on.find('th.fwde-pivot__group');
+    expect(heading.classes()).toContain('fwde-pivot__group--long');
+    expect(heading.findAll('wbr').length).toBeGreaterThan(0);
+    expect(heading.text()).toBe('outdoor-shop-demo.example/wandern/zelte/ultraleicht/');
+    const shortPivot = mount(PivotTable, {
+      props: {
+        rows, state, catalog: CATALOG, actionScope: false, currencySymbol: '$',
+      },
+    });
+    await shortPivot.vm.$nextTick();
+    expect(shortPivot.find('.fwde-table__full').exists()).toBe(false);
+    restore();
+  });
+
   it('heads the metrics with the pivot values, Others and Total', () => {
     const wrapper = table();
     const groups = wrapper.findAll('thead tr:first-child th.fwde-pivot__group').map((th) => th.text());

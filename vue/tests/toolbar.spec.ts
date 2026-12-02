@@ -11,6 +11,15 @@ vi.mock('CoreHome', () => ({
   MatomoUrl: { parsed: { value: {} }, stringify: () => '' },
 }));
 
+describe('full values (Peter, 2026-12-01)', () => {
+  it('is no control of the report header: the switch sits at the foot of the table', () => {
+    const toolbar = mount(ExplorationToolbar, {
+      props: { state: { limit: 100, fullValues: false }, maxRows: 1000, view: 'table' },
+    });
+    expect(toolbar.find('.fwde-toolbar__full').exists()).toBe(false);
+  });
+});
+
 describe('toolbar of a page without table state (funnel)', () => {
   it('offers export only with an export link, i.e. once the funnel can run', () => {
     expect(mount(ExplorationToolbar).find('.fwde-menu').exists()).toBe(false);

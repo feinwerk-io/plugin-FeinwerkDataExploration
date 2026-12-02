@@ -966,6 +966,44 @@
   white-space: nowrap;
 }
 
+// Full values (Peter, 2026-12-01: long URLs were "sehr stark verkürzt und unlesbar"): with the switch on, every
+// dimension value shows whole. A short one stays on one line, as when shortened (wrapping it let the table squeeze its
+// column below a word: "Samsun g"); a long one wraps anywhere and keeps at least 12em, so it never runs letter by
+// letter down a narrow column, and at most 48em, so one value does not take the whole table.
+.fwde-fullvalue {
+  display: block;
+  white-space: nowrap;
+}
+
+.fwde-fullvalue--long {
+  min-width: 12em;
+  max-width: 48em;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+// the switch at the foot of the table (Peter, 2026-12-01: "unauffälliger ... eher am Fuß des Reports"): a quiet text
+// link after the row count, in the footer's own size; Matomo 5's Materialize gives a focused button a teal background
+.fwde-table__footer .fwde-table__full,
+.fwde-table__footer .fwde-table__full:focus:not(:hover),
+.fwde-table__footer .fwde-table__full:hover {
+  margin: 0 0 0 12px;
+  // a taller target on phones without a bigger look (UI review 2026-12-01)
+  padding: 4px 0;
+  border: 0;
+  background: none;
+  color: @theme-color-link;
+  font: inherit;
+  // underlined like every link: the colour alone is too close to the row count's (UI review 2026-12-01, F3)
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.fwde-table__footer .fwde-table__full:focus-visible {
+  outline: 2px solid @theme-color-focus-ring;
+  outline-offset: 2px;
+}
+
 // Table look (Peter, 2026-11-17): dimensions left, metrics as narrow as their numbers, a line between both blocks, bars
 // behind counts and sums, header levels apart. Own shades with a dark variant: Matomo's tinyContrast and lowContrast are
 // almost the same in dark mode.
@@ -1870,6 +1908,19 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+// with full values on, a long pivot value wraps within its group instead (2026-12-01), at least 10em wide so a URL
+// keeps whole path parts on a line (it breaks after its slashes)
+.fwde-table table.fwde-compare__table.fwde-table__table--full thead th.fwde-pivot__group {
+  overflow: visible;
+  text-overflow: clip;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.fwde-table table.fwde-compare__table.fwde-table__table--full thead th.fwde-pivot__group--long {
+  min-width: 10em;
 }
 
 .fwde-table table.fwde-compare__table thead th.fwde-pivot__group--total {

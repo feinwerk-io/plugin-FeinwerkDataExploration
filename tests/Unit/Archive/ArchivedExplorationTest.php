@@ -52,6 +52,28 @@ class ArchivedExplorationTest extends TestCase
         $this->assertNotSame($base, $this->archived(self::BASE, 'Name', 'browserCode==FF')->version);
     }
 
+    /**
+     * Empty second and third dimensions (Peter, 2026-12-01): explorations that can have an action dimension below the
+     * first get a new version, so their history is built again with the "not defined" rows; the others keep theirs.
+     */
+    public function testVersionOnlyChangesWhereADeeperDimensionCanBeAboutActions(): void
+    {
+        $versions = [];
+        foreach (['browser,deviceType', 'pageUrl,browser', 'pageUrl,browser,pageTitle', 'eventAction,eventName', 'browser,pageUrl',
+            'browser,pageUrl,eventName', 'pageUrl,browser,deviceType'] as $dims) {
+            $versions[$dims] = $this->archived(['fwdeDims' => $dims] + self::BASE)->version;
+        }
+        // the versions of 6.5.0 / 5.9.0: kept where only the first dimension is about actions
+        $this->assertSame('0c567ff7', $versions['browser,deviceType']);
+        $this->assertSame('01aae243', $versions['pageUrl,browser']);
+        $this->assertNotSame('dfb3249b', $versions['pageUrl,browser,pageTitle']);
+        $this->assertNotSame('2346bd7f', $versions['eventAction,eventName']);
+        // under a first dimension of the visit one action dimension is required as before; two make an "either"
+        $this->assertSame('e4f6e5a6', $versions['browser,pageUrl']);
+        $this->assertNotSame('72153e7f', $versions['browser,pageUrl,eventName']);
+        $this->assertSame('2aba9481', $versions['pageUrl,browser,deviceType']);
+    }
+
     public function testRecordNamesStartWithThePlugin(): void
     {
         $e = $this->archived(self::BASE);
