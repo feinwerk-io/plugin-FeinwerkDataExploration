@@ -2,7 +2,7 @@
   Matomo - free/libre analytics platform
   @license https://www.gnu.org/licenses/gpl-3.0.html GPL v3 or later
 
-  The filters in the side panel (UI item 4): the editor
+  The filters in the side panel: the editor
   works on a draft of the applied filters and their match; Apply (or Enter in a field) hands both
   over at once, so the exploration runs once; Cancel, Escape and the dimmed page drop the draft. A
   filter the user changed but left without a value keeps the panel open and says what is missing.

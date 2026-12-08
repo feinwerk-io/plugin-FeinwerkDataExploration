@@ -22,7 +22,7 @@ const press = async (wrapper: ReturnType<typeof mountSwitch>, key: string) => {
   await wrapper.find('.fwde-segmented').trigger('keydown', { key });
 };
 
-describe('segmented switch (UI item 1, from Live Dashboard)', () => {
+describe('segmented switch (from Live Dashboard)', () => {
   afterEach(() => {
     while (document.body.firstChild) {
       document.body.removeChild(document.body.firstChild);

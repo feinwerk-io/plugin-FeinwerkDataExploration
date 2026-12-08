@@ -28,7 +28,7 @@ class TranslationsTest extends TestCase
     private const DYNAMIC_PREFIXES = ['Setting', 'PaidPlugin', 'PromoCampaigns'];
 
     /**
-     * Promotion copy of the Feinwerk kit, taken verbatim (kit PageFilterReport f7a8448, texts approved as they are),
+     * Promotion copy of the Feinwerk kit, taken verbatim (texts approved as they are),
      * which says "Conversions" where Matomo's German interface says "Konversionen".
      */
     private const KIT_COPY = ['PromoCampaignsInstallText', 'PromoCampaignsOpenText'];

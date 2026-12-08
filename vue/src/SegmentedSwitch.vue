@@ -3,7 +3,7 @@
   @link    https://matomo.org
   @license https://www.gnu.org/licenses/gpl-3.0.html GPL v3 or later
 
-  One joined control (UI item 1): Live Dashboard's segmented switch (main 9ee49d7) with
+  One joined control: Live Dashboard's segmented switch with
   the fwde- prefix, plus a disabled flag and a tooltip per option. Self-contained: no plugin
   imports, texts come in as props, styles in stylesheets/fwde-ui.css.
 -->

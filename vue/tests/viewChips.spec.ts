@@ -6,7 +6,7 @@ import { viewChips } from '../src/viewChips';
 
 const period = { title: 'From 2026-09-15 to 2026-10-14', params: { period: 'range', date: '2026-09-15,2026-10-14' } };
 
-describe('period and segment in the result header (UI item 5)', () => {
+describe('period and segment in the result header', () => {
   it('the current period and segment from Matomo\'s comparison list', () => {
     expect(viewChips([{ title: 'All visits', params: { segment: '' } }], [period], 'Unknown')).toEqual({
       period: 'From 2026-09-15 to 2026-10-14',

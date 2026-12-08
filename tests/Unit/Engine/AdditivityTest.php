@@ -49,6 +49,7 @@ class AdditivityTest extends TestCase
             'hours of actions with a visit metric' => ['["hour"]', '["nb_visits", "nb_pageviews"]', 'visit'],
             'hours of visits' => ['["hour"]', '["nb_visits"]', null],
             'unique visitors' => ['["browser"]', '["nb_uniq_visitors"]', 'visitor'],
+            'unique visitors as a daily sum' => ['["browser"]', '["sum_daily_nb_uniq_visitors"]', 'visitor'],
             'conversions per country' => ['["country"]', '["nb_conversions"]', null],
             'conversions per page' => ['["pageUrl"]', '["nb_conversions"]', 'visit'],
             'unique page views per page' => ['["pageUrl"]', '["nb_uniq_pageviews"]', 'visit'],

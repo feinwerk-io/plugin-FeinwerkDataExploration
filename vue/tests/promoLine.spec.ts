@@ -34,7 +34,7 @@ describe('tip line (Feinwerk promotion kit)', () => {
     expect(root.attributes('data-fwpromo-demo')).toBeUndefined();
   });
 
-  it('starts with the Feinwerk Plugins logo, hidden from screen readers, nothing loaded (kit 2c5b91f)', () => {
+  it('starts with the Feinwerk Plugins logo, hidden from screen readers, nothing loaded', () => {
     const line = mount(PromoLine, { props: { promo, dismissLabel: 'Hide' } });
     const first = line.find('.fwpromo-line').element.firstElementChild as Element;
     expect(first.classList.contains('fwlogo')).toBe(true);
@@ -72,7 +72,7 @@ describe('tip line (Feinwerk promotion kit)', () => {
       .toEqual(['_blank', 'Your Matomo super user can install it.']);
   });
 
-  // kit f7a8448 (promo.js 6, _promo.twig): the connector link carries its full
+  // promo.js 6 and _promo.twig: the connector link carries its full
   // and its short form, promo.js shows the short one only on a line too narrow for the full one (fwpromo-line--short).
   // tests/js/promo.check.js measures the kit's markup, so the link must hold exactly these two spans.
   const connector = {

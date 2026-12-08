@@ -396,7 +396,7 @@ class PromoLineTest extends TestCase
     }
 
     /**
-     * Regression (kit PFR 0bbee14): without automatic updates (enable_auto_update = 0 or multi_server_environment)
+     * Regression: without automatic updates (enable_auto_update = 0 or multi_server_environment)
      * Matomo's Marketplace offers a ZIP download instead of Install, a case that gets no connector message.
      * The connector link into the Marketplace needs all four of Matomo's conditions.
      */

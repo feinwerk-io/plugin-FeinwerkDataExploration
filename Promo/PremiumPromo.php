@@ -16,7 +16,7 @@ use Piwik\Version;
 /**
  * This plugin's primary placement: paid Feinwerk plugins this Matomo does not have yet, in rotation, as a borderless
  * banner below the result card, in place of the tip line under the result (WidgetProps). The
- * kit's rotation and fallback list (Page Filter Report main 99c4100); the page renders it (vue/src/PremiumBanner.vue).
+ * kit's rotation and fallback list; the page renders it (vue/src/PremiumBanner.vue).
  *
  * Who and from where (docs/promotions.md: admins too, and without a store connection):
  * - the connector's live list first: Promotions::paidPluginRecommendations() (connector 5.5.0+; admins and super
@@ -31,8 +31,8 @@ use Piwik\Version;
  * Store links open in a new tab with the house campaign parameters; admins read one line that their super user can
  * install it. The order turns by one plugin each day; in the browser the first one not hidden shows. Its x empties
  * the place (the banner below the result, place `fwde-banner`) for PAUSE_DAYS and keeps that plugin away for
- * ITEM_DAYS, so the next one shows after the pause (kit
- * PageFilterReport d4ce520, javascripts/promocard.js version 5). Demo mode keeps the plain rotation.
+ * ITEM_DAYS, so the next one shows after the pause (the kit's javascripts/promocard.js, version 5). Demo mode keeps
+ * the plain rotation.
  */
 final class PremiumPromo
 {

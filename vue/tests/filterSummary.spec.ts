@@ -19,7 +19,7 @@ const TEXTS: Record<string, string> = {
 };
 const translate = (key: string) => TEXTS[key] || key;
 
-describe('filter summary in the left column (UI item 4)', () => {
+describe('filter summary in the left column', () => {
   it('a text filter: column, condition and the value in quotes', () => {
     const state = parseState({
       fwdeDims: 'browser,pageUrl', fwdeMetrics: 'nb_visits', fwdeFilters: 'label~notEquals~Opera;secondary_label~contains~shop',

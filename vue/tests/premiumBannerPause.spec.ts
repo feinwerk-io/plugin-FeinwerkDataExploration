@@ -3,7 +3,7 @@
  * @license https://www.gnu.org/licenses/gpl-3.0.html GPL v3 or later
  */
 
-// The premium banner together with the kit's javascripts/promocard.js (version 5, kit PageFilterReport d4ce520): the
+// The premium banner together with the kit's javascripts/promocard.js (version 5): the
 // Vue group is a pausable place, so one x empties it for 30 days; demo mode keeps the plain
 // rotation. In its own file: the script stays loaded in this page (its version guard and its
 // listeners), so the other banner specs do not see it.

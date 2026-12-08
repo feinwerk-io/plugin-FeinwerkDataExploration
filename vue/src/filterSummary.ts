@@ -52,7 +52,7 @@ export function filterTargets(
 }
 
 /**
- * One line per applied filter for the left column (UI item 4): column, condition and value, a text
+ * One line per applied filter for the left column: column, condition and value, a text
  * in quotes, a rate with "%" and the visit duration with "s" as they are entered.
  */
 export function filterSummary(

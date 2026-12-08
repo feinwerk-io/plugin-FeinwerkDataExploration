@@ -12,6 +12,10 @@ const catalog: Catalog = {
   metrics: [
     ...CATALOG.metrics,
     { id: 'nb_uniq_visitors', scope: 'visit', name: 'Unique visitors', nameInActionScope: null, kind: null },
+    {
+      id: 'sum_daily_nb_uniq_visitors', scope: 'visit', name: 'Unique visitors (daily sum)',
+      nameInActionScope: null, kind: null,
+    },
     { id: 'nb_uniq_pageviews', scope: 'action', name: 'Unique pageviews', nameInActionScope: null, kind: 'pageview' },
   ],
 };
@@ -30,6 +34,7 @@ describe('overcountUnit', () => {
     ['hour', 'nb_visits,nb_pageviews', 'visit'],
     ['hour', 'nb_visits', null],
     ['browser', 'nb_uniq_visitors', 'visitor'],
+    ['browser', 'sum_daily_nb_uniq_visitors', 'visitor'],
     ['country', 'nb_conversions', null],
     ['pageUrl', 'nb_conversions', 'visit'],
     ['pageUrl', 'nb_uniq_pageviews', 'visit'],

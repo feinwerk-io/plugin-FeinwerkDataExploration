@@ -36,7 +36,8 @@ final class MetricCatalog
 
     /** unit and aggregation of the fixed metrics */
     private const META = [
-        'nb_visits' => ['count', 'sum'], 'nb_uniq_visitors' => ['count', 'distinct'], 'nb_actions' => ['count', 'sum'],
+        'nb_visits' => ['count', 'sum'], 'nb_uniq_visitors' => ['count', 'distinct'],
+        'sum_daily_nb_uniq_visitors' => ['count', 'distinct'], 'nb_actions' => ['count', 'sum'],
         'bounce_rate' => ['rate', 'ratio'], 'avg_time_on_site' => ['seconds', 'average'],
         'nb_actions_per_visit' => ['number', 'average'], 'max_actions' => ['count', 'max'],
         'sum_visit_length' => ['seconds', 'sum'], 'nb_conversions' => ['count', 'sum'], 'conversion_rate' => ['rate', 'ratio'],
@@ -204,6 +205,7 @@ final class MetricCatalog
     private const DESCRIPTIONS = [
         'nb_visits' => 'General_ColumnNbVisitsDocumentation',
         'nb_uniq_visitors' => 'General_ColumnNbUniqVisitorsDocumentation',
+        'sum_daily_nb_uniq_visitors' => 'FeinwerkDataExploration_MetricDescriptionSumDailyUniqVisitors',
         'nb_actions' => 'General_ColumnNbActionsDocumentation',
         'bounce_rate' => 'General_ColumnBounceRateDocumentation',
         'avg_time_on_site' => 'General_ColumnAvgTimeOnSiteDocumentation',
@@ -263,6 +265,8 @@ final class MetricCatalog
         return [
             ['nb_visits', self::SCOPE_VISIT, 'General_ColumnNbVisits', 'FeinwerkDataExploration_VisitsWithThisAction'],
             ['nb_uniq_visitors', self::SCOPE_VISIT, 'General_ColumnNbUniqVisitors', 'FeinwerkDataExploration_UniqueVisitorsWithThisAction'],
+            ['sum_daily_nb_uniq_visitors', self::SCOPE_VISIT, 'FeinwerkDataExploration_MetricSumDailyUniqVisitors',
+                'FeinwerkDataExploration_SumDailyUniqVisitorsWithThisAction'],
             ['nb_actions', self::SCOPE_VISIT, 'General_ColumnNbActions', 'FeinwerkDataExploration_ActionsOfTheseVisits'],
             ['bounce_rate', self::SCOPE_VISIT, 'General_ColumnBounceRate', 'FeinwerkDataExploration_BounceRateOfTheseVisits'],
             ['avg_time_on_site', self::SCOPE_VISIT, 'General_ColumnAvgTimeOnSite', 'FeinwerkDataExploration_AvgTimeOnSiteOfTheseVisits'],

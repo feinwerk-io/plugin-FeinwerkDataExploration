@@ -2,7 +2,7 @@
   Matomo - free/libre analytics platform
   @license https://www.gnu.org/licenses/gpl-3.0.html GPL v3 or later
 
-  The Feinwerk Plugins logo of the promotion kit (templates/_feinwerkLogo.twig, kit 2c5b91f): the
+  The Feinwerk Plugins logo of the promotion kit (templates/_feinwerkLogo.twig): the
   store's round mark as inline SVG and the word mark as text, nothing loaded, hidden from screen
   readers; colours in stylesheets/feinwerklogo.css. Used by the tip line and the premium banner.
 -->

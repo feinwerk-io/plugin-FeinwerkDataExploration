@@ -23,11 +23,12 @@ Feinwerk Data Exploration answers them directly from the raw data of your websit
 - **Many dimensions:** acquisition (also the AI assistant a visit came from, such as ChatGPT or Claude), location,
   devices and software (also the AI agent that made the visit), time, pages, events, downloads, site search, visitors
   and your Custom Dimensions.
-- **Visit, goal, ecommerce and action metrics:** visits, unique visitors, actions, bounce rate, average and total time
-  on website, actions per visit, maximum actions in one visit; conversions, conversion rate and revenue of all goals
-  and of each goal on its own, side by side; visits with a conversion and revenue per visit; on ecommerce websites
-  orders, order revenue, products sold, average order value, ecommerce conversion rate, abandoned carts and their
-  value; pageviews, unique pageviews, events, sum and average of event values, downloads, outlinks and site searches.
+- **Visit, goal, ecommerce and action metrics:** visits, unique visitors (also as a daily sum), actions, bounce rate,
+  average and total time on website, actions per visit, maximum actions in one visit; conversions, conversion rate and
+  revenue of all goals and of each goal on its own, side by side; visits with a conversion and revenue per visit; on
+  ecommerce websites orders, order revenue, products sold, average order value, ecommerce conversion rate, abandoned
+  carts and their value; pageviews, unique pageviews, events, sum and average of event values, downloads, outlinks and
+  site searches.
 - **Compare segments:** click the compare icon next to a saved segment, and the table shows one column per segment
   for every metric, with a total row and each count's share of its column; the bar chart shows one bar per segment.
 - **Compare periods:** choose "Compare to" in the date picker, for example this month against the last one: one

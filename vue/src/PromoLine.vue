@@ -9,10 +9,10 @@
   rule and only then shows it (data-fwpromo-ready). The message comes from
   Promo\PromoLine::current() as a widget prop: null for users without admin access, in
   embeds and when promotions are switched off. The line starts with the Feinwerk Plugins
-  logo of the kit's templates/_feinwerkLogo.twig (kit 2c5b91f; always shown): inline SVG and
+  logo of the kit's templates/_feinwerkLogo.twig (always shown): inline SVG and
   text, nothing loaded, colours in
   stylesheets/feinwerklogo.css, only the round mark on a narrow line (promo.css, promo.js).
-  promo.linkShort (the connector message, kit f7a8448): the link's short form for a line too
+  promo.linkShort (the connector message): the link's short form for a line too
   narrow for the full one (promo.js 6 sets
   fwpromo-line--short, promo.css shows it), the full text then in the link's title, as in the
   kit's templates/_promo.twig.

@@ -46,17 +46,23 @@ class ApiMetricsTest extends IntegrationTestCase
     {
         $metrics = API::getInstance()->getAvailableMetrics(1);
 
-        $this->assertCount(21, $metrics);
+        $this->assertCount(22, $metrics);
         $this->assertSame([
             'id' => 'nb_visits', 'scope' => 'visit', 'group' => 'visits', 'name' => 'Visits',
             'nameInActionScope' => 'Visits with this action', 'kind' => null, 'unit' => 'count', 'aggregation' => 'sum',
             'idGoal' => null, 'description' => Piwik::translate('General_ColumnNbVisitsDocumentation'),
         ], $metrics[0]);
-        $this->assertSame('nb_searches', $metrics[20]['id']);
+        $this->assertSame('nb_searches', $metrics[21]['id']);
         $names = array_column($metrics, 'name', 'id');
         $this->assertSame('Maximum actions in one visit', $names['max_actions']);
         $this->assertSame('Average event value', $names['avg_event_value']);
         $this->assertSame('Searches', $names['nb_searches']);
+        // unique visitors as a daily sum right after unique visitors, with Matomo's name for that column
+        $this->assertSame(['nb_uniq_visitors', 'sum_daily_nb_uniq_visitors'], array_slice(array_keys($names), 1, 2));
+        $this->assertSame('Unique visitors (daily sum)', $names['sum_daily_nb_uniq_visitors']);
+        $this->assertSame('Unique visitors with this action (daily sum)', $metrics[2]['nameInActionScope']);
+        $this->assertSame(['count', 'distinct'], [$metrics[2]['unit'], $metrics[2]['aggregation']]);
+        $this->assertSame(Piwik::translate('FeinwerkDataExploration_MetricDescriptionSumDailyUniqVisitors'), $metrics[2]['description']);
         foreach ($metrics as $metric) {
             $this->assertNotSame('', $metric['name']);
             $this->assertStringNotContainsString('FeinwerkDataExploration_', $metric['name']);
@@ -89,7 +95,7 @@ class ApiMetricsTest extends IntegrationTestCase
         $this->assertSame(['goal_1_nb_conversions', 'goal_1_conversion_rate', 'goal_1_revenue', 'goal_2_nb_conversions',
             'goal_2_conversion_rate', 'goal_2_revenue', 'goal_ecommerceOrder_nb_conversions', 'goal_ecommerceOrder_revenue',
             'goal_ecommerceOrder_items', 'goal_ecommerceOrder_avg_order_revenue', 'goal_ecommerceOrder_conversion_rate',
-            'goal_ecommerceAbandonedCart_nb_conversions', 'goal_ecommerceAbandonedCart_revenue'], array_slice($ids, 21));
+            'goal_ecommerceAbandonedCart_nb_conversions', 'goal_ecommerceAbandonedCart_revenue'], array_slice($ids, 22));
         $this->assertSame(['id' => 'goal_1_nb_conversions', 'scope' => 'goal', 'group' => 'goals', 'name' => 'Newsletter: Conversions',
             'nameInActionScope' => null, 'kind' => null, 'unit' => 'count', 'aggregation' => 'sum', 'idGoal' => 1,
             'description' => 'The number of conversions of the goal "Newsletter" in these visits.'], $byId['goal_1_nb_conversions']);

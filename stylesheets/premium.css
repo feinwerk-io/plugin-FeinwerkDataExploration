@@ -1,6 +1,6 @@
 /*
  * The premium banner below the result (vue/src/PremiumBanner.vue), with a rotation of paid Feinwerk plugins: the
- * promotion kit's premium.css (Page Filter Report 99c4100) with this
+ * promotion kit's premium.css with this
  * plugin's classes, borderless and as wide as the result card, in one row that wraps on narrow screens. Matomo's CSS
  * variables with fallbacks and a dark variant for [data-theme-mode="dark"] and "auto" (Matomo 5.0 to 6.x).
  */

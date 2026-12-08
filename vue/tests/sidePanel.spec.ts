@@ -28,7 +28,7 @@ const key = (target: Element, name: string, shiftKey = false) => {
   target.dispatchEvent(new KeyboardEvent('keydown', { key: name, shiftKey, bubbles: true }));
 };
 
-describe('side panel (UI item 2, self-contained)', () => {
+describe('side panel (self-contained)', () => {
   afterEach(() => {
     // unmounted, so the count of open panels (module state) starts at 0 in every test
     mounted.splice(0).forEach((wrapper) => {

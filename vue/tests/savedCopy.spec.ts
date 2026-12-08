@@ -69,7 +69,7 @@ describe('copy to other websites (Matomo 5.14+)', () => {
   });
 });
 
-describe('managing shared explorations in the side panel (UI item 3)', () => {
+describe('managing shared explorations in the side panel', () => {
   afterEach(() => {
     while (document.body.firstChild) {
       document.body.removeChild(document.body.firstChild);

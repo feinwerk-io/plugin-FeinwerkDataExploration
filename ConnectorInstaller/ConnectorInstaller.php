@@ -20,8 +20,7 @@ use Piwik\SettingsPiwik;
 use Piwik\Translation\Translator;
 
 /**
- * Feinwerk kit: a small installer for the Feinwerk Marketplace Connector in every Feinwerk plugin, with its own off
- * switch. Design: /root/fw-docs/connector-installer-design.md.
+ * Feinwerk kit: a small installer for the Feinwerk Marketplace Connector in every Feinwerk plugin.
  *
  * One Administration entry for super users while the connector is not active; one click installs it through Matomo's own
  * Marketplace installer (the path of the Install button of Matomo's Marketplace) and activates it, after Matomo's

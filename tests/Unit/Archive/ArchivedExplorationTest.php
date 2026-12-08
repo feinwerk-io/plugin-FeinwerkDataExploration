@@ -90,6 +90,18 @@ class ArchivedExplorationTest extends TestCase
             $this->archived(['fwdeDims' => 'pageUrl', 'fwdeMetrics' => 'nb_pageviews,nb_uniq_pageviews'])->version);
     }
 
+    /** unique visitors as a daily sum add up across days: archived alone and with a condition, kept for long periods */
+    public function testDailyUniqueVisitorsAreNoDistinctMetricOfTheArchive(): void
+    {
+        $both = $this->archived(['fwdeDims' => 'browser', 'fwdeMetrics' => 'nb_visits,sum_daily_nb_uniq_visitors,nb_uniq_visitors']);
+        $this->assertSame(['nb_uniq_visitors'], $both->distinctMetrics());
+        $this->assertNotNull($this->archived(['fwdeDims' => 'browser', 'fwdeMetrics' => 'sum_daily_nb_uniq_visitors']));
+        $filtered = $this->archived(['fwdeDims' => 'browser', 'fwdeMetrics' => 'sum_daily_nb_uniq_visitors',
+            'fwdeFilters' => 'sum_daily_nb_uniq_visitors~gt~1']);
+        $this->assertNotNull($filtered);
+        $this->assertNotNull($filtered->readFilters());
+    }
+
     public function testRecordNamesStartWithThePlugin(): void
     {
         $e = $this->archived(self::BASE);
