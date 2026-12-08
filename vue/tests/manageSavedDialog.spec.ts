@@ -24,10 +24,10 @@ const saved = (fields: Partial<SavedExploration>): SavedExploration => ({
   ...fields,
 });
 
-describe('managing shared explorations (design 2026-11-20)', () => {
+describe('managing shared explorations', () => {
   const remove = vi.fn((id: number) => Promise.resolve({ id }));
 
-  // Peter, 2026-11-24 ("B"): admins may change a shared exploration's menu place
+  // admins may change a shared exploration's menu place
   it('changes the menu place of a shared exploration', async () => {
     const place = vi.fn(() => Promise.resolve({}));
     const wrapper = mount(ManageSavedDialog, {
@@ -68,7 +68,7 @@ describe('managing shared explorations (design 2026-11-20)', () => {
     expect(rows[0].text()).toContain('2026-11-19');
   });
 
-  // UI review 2026-11-24 (F3): a KPI card is named as such and has no menu place
+  // a KPI card is named as such and has no menu place
   it('names a KPI card and offers it no menu place', () => {
     const wrapper = mount(ManageSavedDialog, {
       props: {
@@ -84,7 +84,7 @@ describe('managing shared explorations (design 2026-11-20)', () => {
     expect(row.text()).not.toContain('FeinwerkDataExploration_MenuNone');
   });
 
-  // UI review 2026-11-24 (F4): the confirmation says where else it disappears, except for a funnel
+  // the confirmation says where else it disappears, except for a funnel
   it('says that a delete also takes it from the menu, dashboards and email reports', async () => {
     const wrapper = mount(ManageSavedDialog, {
       props: {
@@ -118,14 +118,16 @@ describe('managing shared explorations (design 2026-11-20)', () => {
     expect(empty.find('.fwde-manage__empty').text()).toBe('FeinwerkDataExploration_ManageEmpty');
   });
 
-  it('Delete moves the focus to its confirmation, and Cancel back to Delete', async () => {
+  it('Delete moves the focus to the safe Cancel of its confirmation, and Cancel back to Delete', async () => {
     const wrapper = mount(ManageSavedDialog, {
       props: { remove, saved: [saved({ id: 7, name: 'Team view' })] },
       attachTo: document.body,
     });
     await wrapper.find('button.fwde-manage__delete').trigger('click');
     await wrapper.vm.$nextTick();
-    expect(document.activeElement).toBe(wrapper.find('button.fwde-manage__confirm-yes').element);
+    expect(document.activeElement).toBe(wrapper.find('button.fwde-manage__confirm-no').element);
+    const confirm = wrapper.findAll('button.fwde-manage__confirm-no, button.fwde-manage__confirm-yes');
+    expect(confirm.map((b) => b.classes().includes('fwde-manage__confirm-no'))).toEqual([true, false]);
     await wrapper.find('button.fwde-manage__confirm-no').trigger('click');
     await wrapper.vm.$nextTick();
     expect(document.activeElement).toBe(wrapper.find('button.fwde-manage__delete').element);
@@ -143,7 +145,7 @@ describe('managing shared explorations (design 2026-11-20)', () => {
   });
 });
 
-// Peter, 2026-11-25: "Das delete über den save button ist so überhaupt nicht praktisch": the panel
+// deleting through the save panel alone was impractical: the manage panel
 // lists the user's own explorations too, private ones included, each with Delete
 describe('managing my own explorations', () => {
   const remove = vi.fn((id: number) => Promise.resolve({ id }));

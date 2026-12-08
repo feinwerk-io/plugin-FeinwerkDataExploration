@@ -53,8 +53,11 @@ segment, the pivot's dimension), its last 6 months are built in the background w
 explorations per hour; renaming it or moving it in the menu changes nothing. Days before Matomo deleted its raw data
 cannot be built; when a change would lose them, the save panel says so and you can save it as a new exploration
 instead. While days are missing, a period of up to 31 days is answered live as before, and a longer one shows how many
-of its days with visits the report holds. Unique visitors and unique pageviews cannot be added up across days: a
-period of up to 31 days counts them live as before, a longer one leaves them out. A condition on a metric (for example "visits greater than 100")
+of its days with visits the report holds. Unique visitors cannot be added up across days: a period of up to 31 days
+counts them live as before, a longer one leaves them out. Unique pageviews of a period read from the archive (complete
+weeks and months, longer periods) are the sum of its days, as in Matomo's own page reports; since Matomo starts a new
+visit after midnight by default, that is the same number as a live count (with `create_new_visit_after_midnight = 0`
+in Matomo's tracker settings a visit across midnight counts on both days). A condition on a metric (for example "visits greater than 100")
 applies to the whole period; the archive keeps at most 1,000 rows per day on the first level and 100 per row below it,
 the rest as "Others". An exploration with many dimensions, metrics or a pivot reads fewer combinations per day (those with
 the most of its first metric) so that its archiving stays within `archive_memory_mb`; what it leaves out is missing from

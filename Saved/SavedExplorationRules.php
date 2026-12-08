@@ -23,21 +23,21 @@ final class SavedExplorationRules
         'fwdeDims', 'fwdeMetrics', 'fwdeGoal', 'fwdeSort', 'fwdeOrder', 'fwdeLimit', 'fwdeFilters', 'fwdeView', 'fwdeChart',
         // the chart type (trend design 3)
         'fwdeChartType',
-        // how the filter groups combine, "all" or "any" (2026-11-20; between the groups since 2026-11-23)
+        // how the filter groups combine, "all" or "any" (before filter groups: how the filters combined)
         'fwdeMatch',
         // a funnel (spec 3): its kind and steps; a state without fwdeKind is a free-form table
         'fwdeKind', 'fwdeSteps',
-        // the menu place of a saved exploration as a report (saved reports, 2026-11-24); never part of the page's link
+        // the menu place of a saved exploration as a report (saved reports); never part of the page's link
         'fwdeMenu',
-        // the pivot dimension and how many of its values become columns (rows and pivot, 2026-11-24)
+        // the pivot dimension and how many of its values become columns (rows and pivot)
         'fwdePivot', 'fwdePivotLimit',
-        // a KPI card (fwdeKind kpi, 2026-11-24): its metric, comparison, line and change (KpiCardSettings)
+        // a KPI card (fwdeKind kpi): its metric, comparison, line and change (KpiCardSettings)
         'fwdeKpiMetric', 'fwdeKpiCompare', 'fwdeKpiLine', 'fwdeKpiChange',
-        // long values shown in full on the exploration page (Peter, 2026-12-01): "1", absent means off
+        // long values shown in full on the exploration page: "1", absent means off
         'fwdeFull',
     ];
     /**
-     * Matomo's reporting sections a saved exploration can have its own menu entry in (Peter, 2026-11-24, "C1"):
+     * Matomo's reporting sections a saved exploration can have its own menu entry in:
      * Visitors, Behaviour, Acquisition, Ecommerce (only on e-commerce websites), Goals, Explorations. No key or an
      * empty value: not in the menu.
      */
@@ -48,12 +48,12 @@ final class SavedExplorationRules
     public const MENU_EXPLORATIONS = 'FeinwerkDataExploration_Explorations';
     public const MENU_ECOMMERCE = 'Goals_Ecommerce';
     public const KIND_FUNNEL = 'funnel';
-    /** a KPI card (2026-11-24): a copy of an exploration's state plus the card's settings */
+    /** a KPI card: a copy of an exploration's state plus the card's settings */
     public const KIND_KPI = 'kpi';
     /**
      * As much of the TEXT column as one value may take: ten conditions of 1,000 Latin characters fit easily; the same
      * in a non-Latin script (URL-encoded by the page at up to 9 bytes per character) may not, and is refused as too
-     * large (filter groups, 2026-11-23; no schema change).
+     * large (filter groups; no schema change).
      */
     private const MAX_STATE_VALUE = 60000;
     /** The whole state fits the TEXT column (65,535 bytes). */

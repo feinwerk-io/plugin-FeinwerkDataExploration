@@ -78,7 +78,7 @@ class ApiPeriodVisitsTest extends IntegrationTestCase
 
     public function testRefusesPeriodsLongerThanAnExploration(): void
     {
-        // without longer periods (2026-11-30) at most 31 days; with them up to 366
+        // without longer periods at most 31 days; with them up to 366
         Piwik::addAction('FeinwerkDataExploration.getLimits', function (Limits &$limits) {
             $limits = new Limits(longPeriodVisits: 0);
         });

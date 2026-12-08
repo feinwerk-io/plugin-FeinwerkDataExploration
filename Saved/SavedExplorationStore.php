@@ -63,7 +63,7 @@ final class SavedExplorationStore
     }
 
     /**
-     * Every saved exploration of the website, whoever owns it (saved reports, 2026-11-24: ReportVisibility decides who
+     * Every saved exploration of the website, whoever owns it (saved reports: ReportVisibility decides who
      * may see which).
      *
      * @return list<array<string, mixed>>
@@ -75,7 +75,7 @@ final class SavedExplorationStore
     }
 
     /**
-     * Every website's saved explorations (archived reports, 2026-11-25: one query for the hourly history task).
+     * Every website's saved explorations (archived reports: one query for the hourly history task).
      *
      * @return array<int, array<string, mixed>>
      */

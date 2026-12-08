@@ -70,7 +70,7 @@ class SettingsAndAccessTest extends IntegrationTestCase
         }
     }
 
-    /** The table page compares with Matomo's own controls (comparison design, Peter: "A, passt"); the funnel does not. */
+    /** The table page compares with Matomo's own controls; the funnel does not. */
     public function testComparisonModeIsOnForTheTableOnly(): void
     {
         $pages = \Piwik\Plugins\API\API::getInstance()->getPagesComparisonsDisabledFor();

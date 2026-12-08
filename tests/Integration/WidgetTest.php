@@ -56,7 +56,7 @@ class WidgetTest extends IntegrationTestCase
         parent::tearDown();
     }
 
-    /** Off by default (Peter, 2026-11-21): no funnel page and no menu entry until funnel = 1 */
+    /** Off by default: no funnel page and no menu entry until funnel = 1 */
     public function testFunnelPageOnlyWithTheSwitch(): void
     {
         $pages = fn () => array_column(\Piwik\Plugins\API\API::getInstance()->getReportPagesMetadata(1), 'uniqueId');
@@ -83,13 +83,13 @@ class WidgetTest extends IntegrationTestCase
         $props = $widget->getClientSideProps();
         $this->assertSame(1, $props['idSite']);
         $this->assertSame(1000, $props['maxRows']);
-        // free limit 4 (Peter, 2026-11-17: "raise limit to 4"): one segment and one period fit together
+        // free limit 4: one segment and one period fit together
         $this->assertSame(4, $props['maxCompareColumns']);
         $this->assertSame(5, $props['maxTrendLines']);
         $this->assertSame(100, $props['defaultRows']);
         $this->assertSame(31, $props['maxDays']);
         $this->assertNull($props['rawDataFrom']);
-        // a change of an archived exploration loses the days before this one (final review 2026-11-26)
+        // a change of an archived exploration loses the days before this one
         $this->assertSame(
             \Piwik\Plugins\FeinwerkDataExploration\Archive\HistoryQueue::monthsBefore(\Piwik\Date::factory('today')->toString(), 6),
             $props['archiveHistoryFrom']
@@ -181,8 +181,8 @@ class WidgetTest extends IntegrationTestCase
     }
 
     /**
-     * The premium banner below the result of both pages (Peter, 2026-11-17: "unter dem Hauptfenster", and "yes" to the
-     * funnel page), in place of the tip line. A super user of the harness gets the kit's fallback list (no connector,
+     * The premium banner below the result of both pages (the table page and the funnel page), in place of the tip line.
+     * A super user of the harness gets the kit's fallback list (no connector,
      * paid plugins not installed).
      */
     public function testBothPagesShowTheBannerInPlaceOfTheTipLine(): void

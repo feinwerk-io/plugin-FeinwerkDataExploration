@@ -372,7 +372,7 @@ describe('compareChartHint', () => {
   });
 });
 
-describe('donut (design 2026-11-20)', () => {
+describe('donut', () => {
   const rows = (n: number): ResultRow[] => Array.from({ length: n }, (_, i) => ({
     label: `row ${i + 1}`, nb_visits: (n - i) * 10,
   }));
@@ -448,7 +448,7 @@ describe('donutNeedsOthers', () => {
   });
 });
 
-describe('lines of a time dimension without gaps from the row limit (Peter, 2026-11-24: "wie empfohlen")', () => {
+describe('lines of a time dimension without gaps from the row limit', () => {
   it('asks for every row when the table with a time dimension is cut, never while comparing', () => {
     const cut = state({ fwdeDims: 'date,browser', fwdeMetrics: 'nb_visits', fwdeLimit: '10' });
     expect(needsFullTimeRows(cut, 10, 1000, false)).toBe(true);
@@ -489,7 +489,7 @@ describe('lines of a time dimension without gaps from the row limit (Peter, 2026
 });
 
 
-describe('rows and pivot (2026-11-24)', () => {
+describe('rows and pivot', () => {
   const values = [
     { label: 'Germany', value: 'de', segment: 'countryCode==de' },
     { label: 'France', value: 'fr', segment: 'countryCode==fr' },

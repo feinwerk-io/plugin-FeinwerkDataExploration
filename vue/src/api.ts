@@ -78,7 +78,7 @@ export interface SavedExploration {
   shared: boolean;
   owner: string;
   canEdit: boolean;
-  /** the owner, super users, and admins of the website for a shared one (design 2026-11-20) */
+  /** the owner, super users, and admins of the website for a shared one */
   canDelete: boolean;
   kind: 'table'|'funnel'|'kpi';
   /** last change, UTC (YYYY-MM-DD HH:MM:SS) */
@@ -86,11 +86,11 @@ export interface SavedExploration {
   /** the page's state parameters (fwdeDims, fwdeMetrics, ...) */
   state: Record<string, string>;
   segment: string;
-  /** its own menu entry's section as a Matomo report, null when not in the menu (2026-11-24) */
+  /** its own menu entry's section as a Matomo report, null when not in the menu */
   menu?: string|null;
   /** whether the user may change the menu place (as canDelete) */
   canPlace?: boolean;
-  /** archived by Matomo, its report covers any period (archived saved explorations, 2026-11-25) */
+  /** archived by Matomo, its report covers any period */
   archived?: boolean;
 }
 
@@ -125,7 +125,7 @@ function saveBody(fields: SaveFields): Record<string, string> {
 
 /**
  * Saved explorations can have menu entries of their own (saved reports), so Matomo's menu is read
- * again after a change succeeded, as Goals does after a goal changed (UI review 2026-11-24). A menu
+ * again after a change succeeded, as Goals does after a goal changed. A menu
  * that cannot be reloaded never fails the change.
  */
 function withMenuReload<T>(change: Promise<T>): Promise<T> {
@@ -204,7 +204,7 @@ export function loadKpiCard(idSaved: number): Promise<KpiCardData> {
 }
 
 /**
- * The exact rest of the cut table ("Others", design 2026-11-20), asked on demand: null when nothing
+ * The exact rest of the cut table ("Others"), asked on demand: null when nothing
  * was cut. Period, date and segment from the URL as for runExploration.
  */
 export function runOthers(state: ExplorationState): Promise<Record<string, number|null>|null> {

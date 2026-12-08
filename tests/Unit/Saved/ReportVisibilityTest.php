@@ -13,7 +13,7 @@ use PHPUnit\Framework\TestCase;
 use Piwik\Plugins\FeinwerkDataExploration\Saved\ReportVisibility;
 
 /**
- * Saved reports (Peter, 2026-11-24, "B"): shared explorations for everyone who may use explorations on the website,
+ * Saved reports: shared explorations for everyone who may use explorations on the website,
  * private ones for their owner only, super users included; Matomo's scheduler run sees every one of the website (each
  * scheduled report is filtered again by its owner); Email Reports Pro's owner narrows for super user callers only.
  *

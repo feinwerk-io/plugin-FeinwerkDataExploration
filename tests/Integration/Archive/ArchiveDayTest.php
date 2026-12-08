@@ -29,7 +29,7 @@ use Piwik\Tests\Framework\Mock\FakeAccess;
 use Piwik\Tests\Framework\TestCase\IntegrationTestCase;
 
 /**
- * One day of an exploration for the archive (design 2026-11-25): the same rows as the live engine, rates stored as
+ * One day of an exploration for the archive: the same rows as the live engine, rates stored as
  * their numerator and denominator, label conditions on coded dimensions resolved in the owner's language.
  *
  * @group FeinwerkDataExploration

@@ -51,7 +51,7 @@ class MemoryBudgetTest extends TestCase
 
     public function testBytesPerRowFollowsPhpsTableSizes(): void
     {
-        // measured 2026-11-29 (PHP 8.3, query rows plus Matomo's rows), with a quarter more for long texts
+        // measured (PHP 8.3, query rows plus Matomo's rows), with a quarter more for long texts
         $this->assertSame(3025, MemoryBudget::bytesPerRow(6));
         $this->assertSame(3025, MemoryBudget::bytesPerRow(8));
         $this->assertSame(3925, MemoryBudget::bytesPerRow(9));
@@ -94,7 +94,7 @@ class MemoryBudgetTest extends TestCase
     }
 
     /**
-     * patch review 2026-11-29: memory PHP keeps after freeing it is free for the day's rows; the budget starts from what
+     * memory PHP keeps after freeing it is free for the day's rows; the budget starts from what
      * is really in use (gc_mem_caches), not from the chunks PHP still holds
      */
     public function testFreedMemoryIsNotCountedAsUsed(): void
@@ -113,7 +113,7 @@ class MemoryBudgetTest extends TestCase
         $this->assertGreaterThan(60 * self::MB, $budget->bytes);
     }
 
-    /** patch review 2026-11-29: before Matomo's rows are built, the rows held so far reserve their share */
+    /** before Matomo's rows are built, the rows held so far reserve their share */
     public function testCheckBuildReservesMatomosRows(): void
     {
         $now = 0;

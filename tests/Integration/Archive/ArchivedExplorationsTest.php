@@ -19,7 +19,7 @@ use Piwik\Tests\Framework\Mock\FakeAccess;
 use Piwik\Tests\Framework\TestCase\IntegrationTestCase;
 
 /**
- * A website's archived explorations (design 2026-11-25, Peter: "1, wie empfohlen"): every saved table, private and
+ * A website's archived explorations: every saved table, private and
  * shared, at most archive_max_explorations_per_site of them, shared ones first, each by most recent change.
  *
  * @group FeinwerkDataExploration
@@ -106,7 +106,7 @@ class ArchivedExplorationsTest extends IntegrationTestCase
         $this->assertSame(2, $calls);
     }
 
-    /** final review 2026-11-26: a flat report asks every sub table; the website's list is read once per request */
+    /** a flat report asks every sub table; the website's list is read once per request */
     public function testCachedPerRequest(): void
     {
         $first = $this->save(1, 'First', true, '2026-11-01 10:00:00');

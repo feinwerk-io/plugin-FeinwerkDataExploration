@@ -12,7 +12,7 @@ namespace Piwik\Plugins\FeinwerkDataExploration\SavedReport;
 use Piwik\Columns\Dimension;
 
 /**
- * A dimension of a saved exploration as Matomo's report metadata names it (saved reports, 2026-11-24): its id and its
+ * A dimension of a saved exploration as Matomo's report metadata names it (saved reports): its id and its
  * name only; the exploration computes the values itself.
  */
 final class SavedReportDimension extends Dimension

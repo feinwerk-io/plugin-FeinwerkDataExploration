@@ -83,8 +83,7 @@ class ApiTrendTest extends IntegrationTestCase
 
     /**
      * Matomo's API adds a totals row by summing every column of a result: the trend's time and label columns hold text
-     * and are skipped. Without that every trend request logged warnings ("Trying to add two strings"; release check L7,
-     * 2026-11-17).
+     * and are skipped. Without that every trend request logged warnings ("Trying to add two strings").
      */
     public function testMatomosTotalsRowLogsNoWarnings(): void
     {

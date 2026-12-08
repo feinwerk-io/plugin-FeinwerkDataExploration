@@ -10,7 +10,7 @@ import { parseSteps, toStepsParam } from './funnelState';
 /** The page's state parameters a saved exploration holds (spec section 13; not the period). */
 export type SavedKind = 'table'|'funnel'|'kpi';
 
-/** A KPI card's settings (2026-11-24; KpiCardSettings in PHP). */
+/** A KPI card's settings (KpiCardSettings in PHP). */
 export interface CardSettings {
   metric: string;
   compare: 'none'|'previous'|'weekday'|'average4';
@@ -27,7 +27,7 @@ const CARD_KEYS = ['fwdeKpiMetric', 'fwdeKpiCompare', 'fwdeKpiLine', 'fwdeKpiCha
 const TABLE_KEYS = [
   'fwdeDims', 'fwdeMetrics', 'fwdeGoal', 'fwdeSort', 'fwdeOrder', 'fwdeLimit', 'fwdeFilters',
   'fwdeView', 'fwdeChart', 'fwdeChartType', 'fwdeMatch', 'fwdePivot', 'fwdePivotLimit',
-  // long values in full (Peter, 2026-12-01)
+  // long values in full
   'fwdeFull',
 ];
 
@@ -74,7 +74,7 @@ export function withCard(
 
 /**
  * The save panel's start for a card: a saved card's settings (a metric the exploration no longer
- * has: its first one), the defaults otherwise (Peter, 2026-11-24: "ja, passt so").
+ * has: its first one), the defaults otherwise.
  */
 export function cardDefaults(
   current: SavedExploration|null,
@@ -179,7 +179,7 @@ export function findSaved(
  * change it; a copy of someone else's exploration starts private, and so does every exploration
  * of a user who may not share (no write access).
  */
-/** where a new saved exploration shows as a report (saved reports, 2026-11-24) */
+/** where a new saved exploration shows as a report */
 export const DEFAULT_MENU = 'FeinwerkDataExploration_Explorations';
 
 export function dialogDefaults(

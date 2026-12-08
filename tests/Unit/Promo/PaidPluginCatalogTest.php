@@ -13,7 +13,7 @@ use PHPUnit\Framework\TestCase;
 use Piwik\Plugins\FeinwerkDataExploration\Promo\PaidPluginCatalog;
 
 /**
- * The fallback list of the paid-plugin recommendations (Peter, 2026-11-16): what the store sells, minus the plugins
+ * The fallback list of the paid-plugin recommendations: what the store sells, minus the plugins
  * present here; texts in the lang files, URLs only in PHP.
  */
 class PaidPluginCatalogTest extends TestCase
@@ -49,7 +49,7 @@ class PaidPluginCatalogTest extends TestCase
     }
 
     /**
-     * Like the connector: only plugins with a stable build for this Matomo (store, 2026-11-24: every paid plugin has one
+     * Like the connector: only plugins with a stable build for this Matomo (store: every paid plugin has one
      * for Matomo 6, betas and release candidates included); on an old Matomo 5 not the plugins with a higher floor.
      */
     public function test_only_plugins_this_matomo_can_install(): void

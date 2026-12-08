@@ -8,7 +8,7 @@
  */
 
 return [
-    // a saved exploration as a Matomo report is fetched by its id (saved reports, 2026-11-24): Matomo passes it on to
+    // a saved exploration as a Matomo report is fetched by its id (saved reports): Matomo passes it on to
     // the sub tables of a two-dimension report (flat=1, expanding rows) and keeps it in API requests
     'entities.idNames' => Piwik\DI::add(['idSaved']),
     // the plugin's entry in the System Check (Administration > Diagnostic > System Check)

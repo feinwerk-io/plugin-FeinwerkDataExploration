@@ -33,7 +33,7 @@ export interface TableLayout {
 
 /**
  * Whether a table with two dimensions shows its first one at its natural width (as wide as its
- * longest value, so the second sits right next to it and takes the free width; Peter, 2026-11-23)
+ * longest value, so the second sits right next to it and takes the free width)
  * or lets long values shrink (the look when room is short). A table that does not fit in natural
  * width shrinks; one that shrank tries the natural width again only when its box gets wider, so
  * the two never alternate.

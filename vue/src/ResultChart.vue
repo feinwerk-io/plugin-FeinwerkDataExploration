@@ -388,7 +388,7 @@ export default defineComponent({
     maxLines: { type: Number, default: 5 },
     /**
      * the row limit of the rows given: the page's own request for every row of a time dimension
-     * (2026-11-24) asks with the largest limit; 0 = the table's
+     * asks with the largest limit; 0 = the table's
      */
     rowLimit: { type: Number, default: 0 },
     /** comparison columns: one line per column (time dimension) or one bar per column and row */
@@ -399,7 +399,7 @@ export default defineComponent({
     othersValue: { type: Number as PropType<number|null>, default: null },
     /** lang key: why the donut's "Others" lacks the cut rows (loading, failed); '' when complete */
     othersNote: { type: String, default: '' },
-    /** the pivot's values (rows and pivot, 2026-11-24): one bar or line per value, bars only */
+    /** the pivot's values: one bar or line per value, bars only */
     pivotValues: { type: Array as PropType<PivotValue[]>, default: () => [] },
   },
   emits: ['metric', 'chart-type'],
@@ -509,7 +509,7 @@ export default defineComponent({
         options.push({
           type: 'trend',
           label: translate('FeinwerkDataExploration_ChartTypeTrend'),
-          // with a pivot the chart offers bars only (rows and pivot, 2026-11-24)
+          // with a pivot the chart offers bars only
           reason: this.pivotValues.length ? 'FeinwerkDataExploration_ReasonNotWithPivot' : null,
         });
       }
@@ -520,7 +520,7 @@ export default defineComponent({
       });
       return options;
     },
-    /** the donut of the chart metric (design 2026-11-20): the largest rows and "Others" */
+    /** the donut of the chart metric: the largest rows and "Others" */
     donut(): DonutModel {
       return donutModel(this.rows, this.metric, this.othersValue, 9);
     },

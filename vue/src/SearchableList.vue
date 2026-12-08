@@ -118,7 +118,7 @@ export default defineComponent({
       return item.reason !== null && !this.selected.includes(item.key);
     },
     /**
-     * Keyboard (design 2026-11-20): the arrow keys move the focus over the items that can be
+     * Keyboard: the arrow keys move the focus over the items that can be
      * chosen (and from the first one back to the search), Enter chooses the focused item or, in
      * the search, the first match, Escape asks the picker to close. Native radios would select
      * on the arrow keys, so those are handled here.

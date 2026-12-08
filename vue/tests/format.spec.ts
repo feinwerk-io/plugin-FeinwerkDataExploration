@@ -84,7 +84,7 @@ describe('rowCountKey', () => {
   });
 });
 
-// UI review 2026-11-26 F1: the save panel names the day in the user's language
+// the save panel names the day in the user's language
 describe('a day in words', () => {
   it('writes the day with its month and year', () => {
     expect(formatLongDate('2026-05-26', 'de')).toBe('26. Mai 2026');

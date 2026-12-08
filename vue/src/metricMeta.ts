@@ -4,7 +4,7 @@
  */
 
 /**
- * Unit and aggregation of a metric by its id (more metrics, 2026-11-24): the same table and
+ * Unit and aggregation of a metric by its id: the same table and
  * patterns as Catalog/MetricCatalog.php (META, GOAL_METRICS); goal and e-commerce ids follow
  * Matomo's naming, so the page needs no catalogue for them. Every rule about shares, bars, whole
  * numbers, gaps and percent input is derived from these two fields.

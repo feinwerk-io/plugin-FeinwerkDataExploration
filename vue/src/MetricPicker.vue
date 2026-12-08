@@ -29,7 +29,7 @@ const GROUP_KEYS: Record<string, string> = {
   actions: 'FeinwerkDataExploration_MetricGroupActions',
 };
 const SCOPE_GROUPS: Record<string, string> = { visit: 'visits', goal: 'goals', action: 'actions' };
-/** the list's order (more metrics, 2026-11-24): each goal's own heading follows "Goals" */
+/** the list's order: each goal's own heading follows "Goals" */
 const GROUP_ORDER = ['visits', 'goals', 'goal', 'ecommerce', 'actions'];
 /** the metrics of all goals together: the list says so */
 const ALL_GOALS_METRICS = ['nb_conversions', 'conversion_rate', 'revenue'];

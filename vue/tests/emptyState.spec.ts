@@ -4,7 +4,7 @@
  */
 import { emptyState } from '../src/emptyState';
 
-describe('the empty result says what to do (UI review 2026-11-23)', () => {
+describe('the empty result says what to do', () => {
   it('with filters: no row matches them, and the filters can be edited right there', () => {
     expect(emptyState(2)).toEqual({ message: 'FeinwerkDataExploration_NoRowsMatchFilters', editFilters: true });
   });

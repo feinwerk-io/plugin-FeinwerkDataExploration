@@ -2,7 +2,7 @@
   Matomo - free/libre analytics platform
   @license https://www.gnu.org/licenses/gpl-3.0.html GPL v3 or later
 
-  Feinwerk feedback kit, one compact line (Peter, 2026-11-11): the question with thumbs up and
+  Feinwerk feedback kit, one compact line: the question with thumbs up and
   down, sent through the plugin's API method sendFeedback (the Matomo server talks to Feinwerk,
   never the browser), and a support link in a new tab. After a vote the thanks takes the place
   of question and thumbs.

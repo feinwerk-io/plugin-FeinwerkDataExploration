@@ -72,7 +72,7 @@ class ComparisonTableTest extends TestCase
         $this->assertSame('2027-01-02', ComparisonTable::shiftDate('2026-12-31', 2));
     }
 
-    /** counts and sums, also a goal's (more metrics, 2026-11-24): their rows add up to the column, so a share makes sense */
+    /** counts and sums, also a goal's (more metrics): their rows add up to the column, so a share makes sense */
     public function testShareMetricsAreCountsAndSums(): void
     {
         foreach (['nb_visits', 'nb_pageviews', 'revenue', 'sum_event_value', 'nb_conversions', 'nb_uniq_visitors', 'goal_3_revenue',

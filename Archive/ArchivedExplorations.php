@@ -18,7 +18,7 @@ use Piwik\Plugins\FeinwerkDataExploration\Saved\SavedExplorationStore;
 use Piwik\Plugins\FeinwerkDataExploration\Saved\SavedStateDefinition;
 
 /**
- * The saved explorations Matomo archives (design 2026-11-25, Peter: "1, wie empfohlen"): every saved table of a website,
+ * The saved explorations Matomo archives: every saved table of a website,
  * private and shared, at most `archive_max_explorations_per_site` of them (shared ones first, then private ones, each by
  * most recent change); none while `archive_reports` is off. The rest stay live reports. One query per call.
  */
@@ -67,7 +67,7 @@ final class ArchivedExplorations
 
     /**
      * The website's archived exploration with this id, from a list read once per request (Matomo's transient cache):
-     * a flat or expanded report asks every sub table, each a request of its own to the API (final review 2026-11-26).
+     * a flat or expanded report asks every sub table, each a request of its own to the API.
      */
     public static function cachedFind(int $idSite, int $idSaved, ArchiveSettings $settings): ?ArchivedExploration
     {

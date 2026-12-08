@@ -30,7 +30,7 @@ describe('filter summary in the left column (UI item 4)', () => {
     ]);
   });
 
-  it('"is empty" and "is not empty" read without a value (2026-11-25)', () => {
+  it('"is empty" and "is not empty" read without a value', () => {
     const state = parseState({
       fwdeDims: 'browser', fwdeMetrics: 'nb_visits', fwdeFilters: 'label~notEmpty~;label~empty~',
     }, CATALOG, LIMITS);
@@ -68,7 +68,7 @@ describe('filter summary in the left column (UI item 4)', () => {
   });
 });
 
-describe('filter summary with groups (2026-11-23)', () => {
+describe('filter summary with groups', () => {
   it('one line per group, the groups joined by a line of their own', () => {
     const state = parseState({
       fwdeDims: 'browser,pageUrl',

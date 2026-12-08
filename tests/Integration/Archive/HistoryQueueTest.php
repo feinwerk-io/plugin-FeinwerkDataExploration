@@ -24,7 +24,7 @@ use Piwik\Tests\Framework\Mock\FakeAccess;
 use Piwik\Tests\Framework\TestCase\IntegrationTestCase;
 
 /**
- * History queued in the background (design 2026-11-25, Peter: "2, wie empfohlen"): a new or changed exploration's days
+ * History queued in the background: a new or changed exploration's days
  * of its own website are invalidated for its own record only, within the plugin's months, the website's creation and
  * the raw data, a few explorations per run; failed days are tried again at most three times.
  *
@@ -86,7 +86,7 @@ class HistoryQueueTest extends IntegrationTestCase
         $this->assertGreaterThan('2026-02-28', $this->days($this->invalidations(2))[0]);
     }
 
-    /** final review 2026-11-26: the save panel names the first day a rebuilt history reaches, null when nothing is lost */
+    /** the save panel names the first day a rebuilt history reaches, null when nothing is lost */
     public function testLostBefore(): void
     {
         $this->assertSame('2025-09-15', $this->queue()->lostBefore(1, 6, self::TODAY));
@@ -184,7 +184,7 @@ class HistoryQueueTest extends IntegrationTestCase
         $this->assertSame([], $this->invalidations());
     }
 
-    /** release review 2026-11-26: uninstalling leaves none of the archive's options behind */
+    /** uninstalling leaves none of the archive's options behind */
     public function testDeleteOptions(): void
     {
         $e = $this->explorations([$this->save(1)])[0];
@@ -218,7 +218,7 @@ class HistoryQueueTest extends IntegrationTestCase
         $this->assertFalse($this->queue()->isPending($id));
     }
 
-    /** a report says while its history is queued (design 2026-11-25) */
+    /** a report says while its history is queued */
     public function testPendingNoteInTheView(): void
     {
         $id = $this->save(1);

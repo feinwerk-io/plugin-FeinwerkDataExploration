@@ -2,8 +2,8 @@
   Matomo - free/libre analytics platform
   @license https://www.gnu.org/licenses/gpl-3.0.html GPL v3 or later
 
-  The horizontal scroller of a result table with a shadow on each side that hides columns (UI
-  review 2026-11-23: a wide table was cut at the card's edge with no cue, a cut number read as a
+  The horizontal scroller of a result table with a shadow on each side that hides columns (without
+  them a wide table was cut at the card's edge with no cue, a cut number read as a
   whole one). The shadows follow the scrolling, the box's size and the table's width. It reports
   whether the table fits and the box's width ("layout", once per change), so the table can choose
   how wide its first dimension is.

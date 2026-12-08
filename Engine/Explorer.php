@@ -65,7 +65,7 @@ final class Explorer
     }
 
     /**
-     * One site-local day of an exploration for the archive (archived reports, design 2026-11-25): every combination of
+     * One site-local day of an exploration for the archive (archived reports): every combination of
      * the row dimensions (fwde_k1, fwde_k2, fwde_k3 raw keys) with the stored columns of each metric (rates and averages
      * as their pair, Archive/StoredMetrics.php), at most the run's maxCombinations, the first stored sum largest
      * first. Only the conditions the archive applies may be in $definition (Archive/FilterSplit.php). No result cache,
@@ -119,7 +119,7 @@ final class Explorer
     }
 
     /**
-     * The exact rest of a cut table ("Others", design 2026-11-20, asked on demand): every metric of the definition
+     * The exact rest of a cut table ("Others", asked on demand): every metric of the definition
      * over everything the table covers but its shown rows; null when nothing was cut (all rows shown and no number
      * filter). Refused for a table whose rows overcount (Additivity): its rest would not be exact.
      *
@@ -203,7 +203,7 @@ final class Explorer
     }
 
     /**
-     * A pivot query (rows and pivot, 2026-11-24), guarded and cached as fetchRows():
+     * A pivot query (rows and pivot), guarded and cached as fetchRows():
      * - "values": the pivot's values with every metric, the first metric's largest first, cut at $limit (null: every
      *   value in the key's order), key column fwde_k{n+1} for n row dimensions;
      * - "cells": the rows $rowKeys (fwde_row) by pivot value among $pivotKeys (fwde_p, the index in $pivotKeys);
@@ -308,7 +308,7 @@ final class Explorer
                 } else {
                     $keys = $ownKeys;
                     if ($kind !== ComparisonTable::KIND_SEGMENT && $dateIndex !== false) {
-                        // "Date" in a period comparison: day against day by position (Peter, 2026-11-14)
+                        // "Date" in a period comparison: day against day by position
                         $shift = ComparisonTable::daysBetween($window->firstDay, $columnWindow->firstDay);
                         foreach ($keys as $index => $rowKeys) {
                             $keys[$index] = self::shiftKeys($rowKeys, (int) $dateIndex, $shift);
@@ -600,7 +600,7 @@ final class Explorer
                 }
                 if (self::hasNoValue($row, count($dimensions))) {
                     // "… not defined": "filter to this value" selects it with "is empty" on the empty columns
-                    // (fwde_empty_labels, 2026-11-25), "is" on the others
+                    // (fwde_empty_labels), "is" on the others
                     $tableRow->setMetadata('fwde_no_value', true);
                     $tableRow->setMetadata('fwde_empty_labels', self::emptyLabels($row, count($dimensions)));
                 }

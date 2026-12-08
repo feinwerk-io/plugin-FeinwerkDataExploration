@@ -18,8 +18,8 @@ use Piwik\Tests\Framework\Mock\FakeAccess;
 use Piwik\Tests\Framework\TestCase\IntegrationTestCase;
 
 /**
- * Suggestions for a filter's value (Peter, 2026-11-25: "felder wo sinnvoll mit autovervollständigen", source "Matomo
- * reports"): Matomo's archived report of the dimension, the typed text literal and case-insensitive, at most 15, as
+ * Suggestions for a filter's value where they help, taken from Matomo's reports:
+ * Matomo's archived report of the dimension, the typed text literal and case-insensitive, at most 15, as
  * the table shows the value; the fixed lists (weekday, hour, ...) from the plugin itself.
  *
  * @group FeinwerkDataExploration
@@ -127,12 +127,12 @@ class ApiFilterSuggestionsTest extends IntegrationTestCase
     {
         $this->assertSame(['Friday'], $this->suggest('weekday', 'fri'));
         $this->assertCount(7, $this->suggest('weekday', ''));
-        // every value of a fixed list, also all 24 hours (release review 2026-11-25)
+        // every value of a fixed list, also all 24 hours
         $this->assertCount(24, $this->suggest('hour', ''));
     }
 
     /**
-     * Release review 2026-11-25: a download keeps its stored form (scheme and "www."), a page URL is found by the form
+     * A download keeps its stored form (scheme and "www."), a page URL is found by the form
      * the table shows, operating systems by the names the table shows (not Matomo's OS families).
      */
     public function testValuesAsTheTableShowsThem(): void
@@ -147,7 +147,7 @@ class ApiFilterSuggestionsTest extends IntegrationTestCase
         $this->assertSame(['Ubuntu'], $this->suggest('operatingSystem', 'ubu'));
     }
 
-    /** the period is checked as for the exploration (release review 2026-11-25) */
+    /** the period is checked as for the exploration */
     public function testThePeriodIsChecked(): void
     {
         try {

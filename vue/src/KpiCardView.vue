@@ -113,7 +113,7 @@ function dayText(day: string): string {
 }
 
 /**
- * A KPI card (2026-11-24): its title, the number for the dashboard's period ("so far" when it
+ * A KPI card: its title, the number for the dashboard's period ("so far" when it
  * includes today), the change against its comparison, the line of the last days with the
  * comparison days marked, and the footer (Open in exploration, the feedback thumbs; no support
  * link, the dashboard widget rule).
@@ -123,7 +123,7 @@ export default defineComponent({
   props: {
     card: { type: Object as PropType<KpiCardData>, required: true },
     idSite: { type: Number, required: true },
-    /** "Open in exploration"; empty in an embed, which shows no footer (UI review 2026-11-24) */
+    /** "Open in exploration"; empty in an embed, which shows no footer */
     exploreUrl: { type: String, required: true },
     /** the website's currency symbol */
     currencySymbol: { type: String, default: '' },
@@ -139,15 +139,15 @@ export default defineComponent({
     };
   },
   mounted() {
-    // on a dashboard Matomo's widget header names the card (Peter, 2026-11-25: the widget looked
-    // crowded with the name twice); an embed of the card alone has no header and keeps the name
+    // on a dashboard Matomo's widget header names the card (the widget would look crowded with
+    // the name twice); an embed of the card alone has no header and keeps the name
     const widget = (this.$el as HTMLElement).closest ? (this.$el as HTMLElement).closest('.widget') : null;
     this.hasHeader = !!(widget && widget.querySelector('.widgetTop'));
   },
   computed: {
     /**
      * the metric above the number, unless the card's name (in the card or in the dashboard's
-     * header) already is its name (UI review 2026-11-24)
+     * header) already is its name
      */
     showMetric(): boolean {
       const fold = (text: string) => text.trim().toLocaleLowerCase();

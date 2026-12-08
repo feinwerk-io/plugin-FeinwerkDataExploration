@@ -50,7 +50,7 @@ function table(columnErrors: Record<number, string> = {}) {
 }
 
 describe('comparison table', () => {
-  it('shows a long value in full when the full values switch is on (2026-12-01)', async () => {
+  it('shows a long value in full when the full values switch is on', async () => {
     const longRows = rows.map((row) => (row.fwde_total ? row : { ...row, label: 'outdoor-shop-demo.example/wandern/zelte/ultraleicht/' }));
     const props = {
       rows: longRows, catalog: CATALOG, columns, columnErrors: {}, actionScope: false, currencySymbol: '$',

@@ -335,10 +335,10 @@ describe('ResultChart, grouped bars while comparing', () => {
   });
 });
 
-describe('donut chart (design 2026-11-20)', () => {
+describe('donut chart', () => {
   const donutState = parseState({ fwdeDims: 'browser', fwdeMetrics: 'nb_visits', fwdeChartType: 'donut' }, CATALOG, LIMITS);
 
-  it('names the metric under the total in the middle (UI review 2026-11-23)', () => {
+  it('names the metric under the total in the middle', () => {
     const wrapper = chart({ state: donutState, chartType: 'donut' });
     expect(wrapper.find('.fwde-chart__donut-metric').text()).toBe('Visits');
   });
@@ -375,7 +375,7 @@ describe('donut chart (design 2026-11-20)', () => {
   });
 });
 
-describe('ResultChart, lines of a time dimension (2026-11-24)', () => {
+describe('ResultChart, lines of a time dimension', () => {
   const days = ['2026-03-27', '2026-03-28', '2026-03-29'];
   const timeChart = (state10: ReturnType<typeof parseState>, timeRows: ResultRow[], extra: Record<string, unknown> = {}) => mount(ResultChart, {
     props: {

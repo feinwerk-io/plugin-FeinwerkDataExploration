@@ -31,7 +31,7 @@ use Piwik\Tests\Framework\TestCase\IntegrationTestCase;
 
 /**
  * Weeks, months and years that Matomo builds for all plugins (the current ones on every core:archive run) add up the
- * newest day of each exploration's record (release check 2026-11-26, Matomo's shared archive, matomo#25501): the history
+ * newest day of each exploration's record (Matomo's shared archive, matomo#25501): the history
  * builds the days for this plugin only, after Matomo's full archives of those days, which hold no record of a new
  * exploration. A day whose visits were deleted afterwards adds nothing.
  *
@@ -101,7 +101,7 @@ class NewestSubperiodTest extends IntegrationTestCase
     }
 
     /**
-     * PluginLead's check of the load test (2026-11-26): days whose record sits in Matomo's full archive (archived after the
+     * The load test's case: days whose record sits in Matomo's full archive (archived after the
      * exploration was saved) next to a day whose record is only in a newer archive of this plugin
      */
     public function testMixedDaysAddUp(): void

@@ -18,8 +18,8 @@ use Piwik\Tests\Framework\Mock\FakeAccess;
 use Piwik\Tests\Framework\TestCase\IntegrationTestCase;
 
 /**
- * A second or third dimension about actions may be empty (Peter, 2026-12-01: "Es werden keine Page urls dargestellt,
- * die keinen referrer haben", Page URL x an action custom dimension x Page title; also events without a name under
+ * A second or third dimension about actions may be empty (Page URL x an action custom dimension x Page title listed
+ * no page without a value of the custom dimension; also events without a name under
  * their event action): the action shows with "<Dimension> not defined" instead of dropping out. The first dimension
  * keeps only actions with a value of it, as a table of that dimension alone.
  *
@@ -123,7 +123,7 @@ class ApiEmptyDeeperDimensionsTest extends IntegrationTestCase
     }
 
     /**
-     * A pivot about actions under a first dimension of the visit (release review 2026-12-01): the pivot's values and
+     * A pivot about actions under a first dimension of the visit: the pivot's values and
      * the total row count the same actions as the rows (here events only), so every column adds up from its rows.
      */
     public function testAnActionPivotCountsTheActionsOfTheRows(): void

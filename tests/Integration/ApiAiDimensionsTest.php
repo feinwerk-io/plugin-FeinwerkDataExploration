@@ -19,7 +19,7 @@ use Piwik\Tests\Framework\Mock\FakeAccess;
 use Piwik\Tests\Framework\TestCase\IntegrationTestCase;
 
 /**
- * The AI dimensions (Peter, 2026-11-30: "die KI Dimensionen fehlen"): the AI assistant a visit came from (Matomo's
+ * The AI dimensions: the AI assistant a visit came from (Matomo's
  * referrer channel "AI Assistant") and the AI agent that made the visit (Matomo's AIAgents plugin). Each row's segment
  * selects its visits in Matomo, and the assistant's rows match Matomo's own report.
  *

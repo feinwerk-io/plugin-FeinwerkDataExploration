@@ -35,7 +35,7 @@ export interface MetricInfo {
   kind: string|null;
   /** what the metric counts (Matomo's description), for the tooltip */
   description?: string;
-  /** the metric list's heading (more metrics, 2026-11-24); from scope when missing */
+  /** the metric list's heading; from scope when missing */
   group?: 'visits'|'goals'|'ecommerce'|'actions';
   /** the goal of a per-goal metric */
   idGoal?: number|null;
@@ -56,7 +56,7 @@ export interface RowFilter {
   target: string;
   operator: FilterOperator;
   value: string;
-  /** the index of its group (filter groups, 2026-11-23) */
+  /** the index of its group */
   group: number;
 }
 
@@ -69,7 +69,7 @@ export type ChartType = 'bar'|'trend'|'donut';
 /** The exact rest of a cut table ("Others", on demand): not asked, running, failed, calculated. */
 export type OthersState = 'idle'|'loading'|'failed'|'done';
 
-/** How conditions or groups combine: "all" with AND, "any" with OR (2026-11-20). */
+/** How conditions or groups combine: "all" with AND, "any" with OR. */
 export type FilterMatch = 'all'|'any';
 
 export interface ExplorationState {
@@ -84,16 +84,16 @@ export interface ExplorationState {
   chartMetric: string|null;
   /** bars or the trend (trend design 3), null: bars */
   chartType: ChartType|null;
-  /** how the filter groups combine (2026-11-23; before: how the filters combine) */
+  /** how the filter groups combine (before filter groups: how the filters combine) */
   match: FilterMatch;
   /** how the conditions of each group combine, by group index */
   groupMatch: FilterMatch[];
-  /** the pivot dimension (rows and pivot, 2026-11-24), null: none */
+  /** the pivot dimension, null: none */
   pivot: string|null;
   /** how many of the pivot's values become columns: 3, 5 or 10 */
   pivotLimit: number;
   /**
-   * long dimension values in full instead of shortened in the middle (Peter, 2026-12-01); a
+   * long dimension values in full instead of shortened in the middle; a
    * display choice, never part of the request
    */
   fullValues: boolean;

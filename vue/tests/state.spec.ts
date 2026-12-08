@@ -43,7 +43,7 @@ describe('parseState', () => {
     expect(parseState(toHashParams(state), CATALOG, LIMITS)).toEqual(state);
   });
 
-  // rows and pivot (2026-11-24)
+  // rows and pivot
   it('round-trips three dimensions and a pivot', () => {
     const state = {
       dimensions: ['browser', 'country', 'pageTitle'],
@@ -270,7 +270,7 @@ describe('toHashParams', () => {
     });
   });
 
-  // Peter, 2026-12-01: long values such as URLs in full on demand; a display choice, so no new request
+  // long values such as URLs in full on demand; a display choice, so no new request
   it('keeps the full values switch in the hash and the saved state, off by default', () => {
     expect(parseState({}, CATALOG, LIMITS).fullValues).toBe(false);
     const on = parseState({ fwdeDims: 'pageUrl', fwdeFull: '1' }, CATALOG, LIMITS);

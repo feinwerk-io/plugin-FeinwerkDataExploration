@@ -2,9 +2,9 @@
   Matomo - free/libre analytics platform
   @license https://www.gnu.org/licenses/gpl-3.0.html GPL v3 or later
 
-  The row filters in groups (filter groups, 2026-11-23; Peter chose two levels with a switch on
-  each): one group looks like the plain list it was before; from two groups on every group has a
-  frame, a title and its own "all | any" switch, and a switch above joins the groups.
+  The row filters in groups (two levels, a switch on each): one group looks like the plain list it
+  was before; from two groups on every group has a frame, a title and its own "all | any" switch,
+  and a switch above joins the groups.
 -->
 <template>
   <div class="fwde-filters">
@@ -91,7 +91,7 @@
             @input="setValue(index, $event)"
             @focus="suggest(row)"
           />
-          <!-- Matomo's values of the dimension for the typed text (2026-11-25) -->
+          <!-- Matomo's values of the dimension for the typed text -->
           <datalist
             v-if="listId(row)"
             :id="listId(row)"
@@ -239,7 +239,7 @@ export default defineComponent({
       timer: 0 as number,
       OPERATOR_KEYS,
       VALUELESS_OPERATORS,
-      /** suggestions for each row's value, by row id (2026-11-25) */
+      /** suggestions for each row's value, by row id */
       suggestions: {} as Record<number, string[]>,
       source: null as SuggestionSource|null,
       MAX_FILTERS,
@@ -426,7 +426,7 @@ export default defineComponent({
     setOperator(index: number, event: Event) {
       this.rows[index].operator = (event.target as HTMLSelectElement).value as FilterOperator;
       if (VALUELESS_OPERATORS.includes(this.rows[index].operator)) {
-        // "is empty" and "is not empty" have no value field (2026-11-25)
+        // "is empty" and "is not empty" have no value field
         this.rows[index].value = '';
       }
       this.suggest(this.rows[index]);
@@ -436,7 +436,7 @@ export default defineComponent({
     },
     /**
      * the datalist of a row whose condition compares a text on a dimension: one id from the start,
-     * so the browser opens the list as soon as its options arrive (UI review 2026-11-25, W1)
+     * so the browser opens the list as soon as its options arrive
      */
     listId(row: Row): string|undefined {
       const onDimension = labelColumns(this.state.dimensions.length).includes(row.target);
@@ -475,10 +475,10 @@ export default defineComponent({
     },
     /**
      * Marks every row the user changed but left without a usable value, says what is missing and
-     * moves the focus there (the panel's Apply, UI review 2026-11-23). An untouched empty row (the
+     * moves the focus there (the panel's Apply). An untouched empty row (the
      * starter row, or one just added) is no filter yet and passes. A regular expression is checked
-     * for its length only: its syntax is the database's, the server checks it (final review,
-     * 2026-11-24). Returns true when nothing is missing.
+     * for its length only: its syntax is the database's, the server checks it. Returns
+     * true when nothing is missing.
      */
     checkComplete(): boolean {
       this.rows.forEach((row) => {

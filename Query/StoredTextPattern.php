@@ -12,7 +12,7 @@ namespace Piwik\Plugins\FeinwerkDataExploration\Query;
 /**
  * A regular expression for a dimension Matomo stores HTML-escaped (titles, event names, site search keywords, custom
  * dimensions: htmlspecialchars with ENT_QUOTES): each of the five escaped characters outside a character class matches
- * itself or its escaped form, so "^l'été" finds the stored "l&#039;été" (final review of filter groups, 2026-11-24).
+ * itself or its escaped form, so "^l'été" finds the stored "l&#039;été".
  * The alternations are plain groups, which every dialect knows (MySQL 8 ICU, MariaDB PCRE, MySQL 5.7 POSIX). Inside a
  * character class a character matches its plain form only.
  */

@@ -14,7 +14,7 @@ use Piwik\Plugins\FeinwerkDataExploration\SavedReport\SavedReports;
 
 /**
  * The website of a report list request (saved reports): idSite, or a single idSites. Matomo 6 no longer trims request
- * values (release check 2026-11-25).
+ * values.
  *
  * @group FeinwerkDataExploration
  */

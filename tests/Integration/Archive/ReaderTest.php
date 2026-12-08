@@ -25,7 +25,7 @@ use Piwik\Tests\Framework\Mock\FakeAccess;
 use Piwik\Tests\Framework\TestCase\IntegrationTestCase;
 
 /**
- * Reading an archived exploration for any period (design 2026-11-25): days added up by Matomo, rates from their pairs,
+ * Reading an archived exploration for any period: days added up by Matomo, rates from their pairs,
  * distinct counts only for a day, the coverage of a period, labels formatted, the saved sort and row limit.
  *
  * @group FeinwerkDataExploration
@@ -78,7 +78,7 @@ class ReaderTest extends IntegrationTestCase
         $table = $this->reader()->read($e, 'year', '2026-03-27', '', 0, null);
         $this->assertEquals(4, $this->row($table, 'Firefox')->getColumn('nb_visits'));
         $this->assertEquals(1, $this->row($table, 'Chrome')->getColumn('nb_visits'));
-        // the sandbox check (2026-11-26): no internal metadata in the API's output
+        // no internal metadata in the API's output
         $this->assertFalse($this->row($table, 'Chrome')->getMetadata('fwde_level'));
         $this->assertFalse($this->row($table, 'Chrome')->getMetadata('fwde_raw'));
     }
@@ -114,7 +114,7 @@ class ReaderTest extends IntegrationTestCase
     }
 
     /**
-     * release review 2026-11-26: a day Matomo has not archived yet (cron archiving, before its first run of the day, or
+     * a day Matomo has not archived yet (cron archiving, before its first run of the day, or
      * imported logs) is not a day without visits: it needs the record, so a short period is answered live, not empty
      */
     public function testDayNotArchivedYetIsNeeded(): void
@@ -129,7 +129,7 @@ class ReaderTest extends IntegrationTestCase
         }
     }
 
-    /** final review 2026-11-26: a report's source is chosen once per request (each sub table asks it again) */
+    /** a report's source is chosen once per request (each sub table asks it again) */
     public function testSourceCachedPerRequest(): void
     {
         $e = $this->exploration($this->save(['fwdeDims' => 'browser', 'fwdeMetrics' => 'nb_visits']));

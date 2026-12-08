@@ -30,12 +30,12 @@ final class Limits
         public readonly int $maxTrendLines = 5,
         /**
          * Seconds a call waits for a free slot (ConcurrencyGate) before it answers "busy": 0 for the page, which shows
-         * the message at once; saved reports wait (2026-11-24: a dashboard loads its widgets in parallel, Matomo's
+         * the message at once; saved reports wait (a dashboard loads its widgets in parallel, Matomo's
          * e-mail drops a report that fails).
          */
         public readonly int $slotWait = 0,
         /**
-         * Longer periods (2026-11-30): over maxDays and up to longPeriodDays an exploration runs when the period has at
+         * Longer periods: over maxDays and up to longPeriodDays an exploration runs when the period has at
          * most this many visits (never more than maxVisits); 0 keeps every exploration within maxDays.
          */
         public readonly int $longPeriodVisits = 200000,
@@ -44,8 +44,8 @@ final class Limits
     }
 
     /**
-     * The same limits without longer periods: KPI cards stay within maxDays (release review 2026-11-30: a card is a saved
-     * exploration answered live, which the design keeps as it was).
+     * The same limits without longer periods: KPI cards stay within maxDays (a card is a saved
+     * exploration answered live, and it keeps the limits it had before).
      */
     public function withoutLongPeriods(): self
     {
@@ -69,7 +69,7 @@ final class Limits
         return $long ? min($this->longPeriodVisits, $this->maxVisits) : $this->maxVisits;
     }
 
-    /** The same limits with another statement time limit (archived reports, 2026-11-25: archive_query_seconds). */
+    /** The same limits with another statement time limit (archived reports: archive_query_seconds). */
     public function withTimeoutSeconds(int $seconds): self
     {
         $values = get_object_vars($this);

@@ -47,7 +47,7 @@ class DimensionCatalogTest extends TestCase
         $this->assertSame(self::POSITIVE_LIST, $scopes);
     }
 
-    /** the core action dimensions as the archive version knows them, and every custom dimension (2026-12-01) */
+    /** the core action dimensions as the archive version knows them, and every custom dimension */
     public function testMayBeAboutActionsMatchesTheCatalog(): void
     {
         foreach ($this->catalog()->availableFor(1) as $id => $dimension) {
@@ -292,7 +292,7 @@ class DimensionCatalogTest extends TestCase
         $this->assertSame("NULLIF(log_visit.channel_grouping, '')", $dimension->keySql($this->context('visit'), 'fwde_k1'));
     }
 
-    /** Peter, 2026-11-30: "die KI Dimensionen fehlen"; the AI assistant is the referrer name of AI assistant visits (type 8) */
+    /** the AI assistant is the referrer name of AI assistant visits (type 8) */
     public function testAiAssistantIsTheReferrerNameOfAiVisits(): void
     {
         $dimension = $this->catalog()->get(1, 'aiAssistant');
@@ -358,7 +358,7 @@ class DimensionCatalogTest extends TestCase
             'Events.getCategory' => 'eventCategory',
             'Events.getAction' => 'eventAction',
             'Events.getName' => 'eventName',
-            // reports of the dimensions of iteration 2 and further reports of existing dimensions (Peter, 2026-10-20)
+            // reports of the dimensions of iteration 2 and further reports of existing dimensions
             'Referrers.getWebsites' => 'referrerName',
             'Referrers.getSearchEngines' => 'referrerName',
             'Referrers.getSocials' => 'referrerName',

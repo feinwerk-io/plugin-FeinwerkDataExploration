@@ -30,7 +30,7 @@ import { KpiCardData } from './kpi';
 import { errorText, loadKpiCard } from './api';
 
 /**
- * A KPI card's dashboard widget (2026-11-24): asks FeinwerkDataExploration.getKpiCard for the
+ * A KPI card's dashboard widget: asks FeinwerkDataExploration.getKpiCard for the
  * dashboard's period and segment and shows the card, or why it cannot.
  */
 export default defineComponent({

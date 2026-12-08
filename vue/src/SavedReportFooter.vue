@@ -29,7 +29,7 @@ import { FeedbackSettings } from './feedback';
 import { embeddedPage } from './embed';
 
 /**
- * The footer under a saved exploration's report (saved reports, 2026-11-24), on its menu page and
+ * The footer under a saved exploration's report, on its menu page and
  * in its dashboard widget: "Open in exploration" and the feedback line; nothing in an embed.
  */
 export default defineComponent({

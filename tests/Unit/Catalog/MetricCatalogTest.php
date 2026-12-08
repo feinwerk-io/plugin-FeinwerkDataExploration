@@ -52,7 +52,7 @@ class MetricCatalogTest extends TestCase
         $this->assertSame($expected, $scopes);
     }
 
-    /** More metrics (2026-11-24): every metric carries its unit and how it aggregates */
+    /** More metrics: every metric carries its unit and how it aggregates */
     public function testFixedMetricsCarryUnitAndAggregation(): void
     {
         $expected = [
@@ -220,7 +220,7 @@ class MetricCatalogTest extends TestCase
         }
     }
 
-    /** KPI card colours (2026-11-24): less is better only for the bounce rate and abandoned carts */
+    /** KPI card colours: less is better only for the bounce rate and abandoned carts */
     public function testLowerIsBetter(): void
     {
         foreach (['bounce_rate', 'goal_ecommerceAbandonedCart_nb_conversions', 'goal_ecommerceAbandonedCart_revenue'] as $id) {

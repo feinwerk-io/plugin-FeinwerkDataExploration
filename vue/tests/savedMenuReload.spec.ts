@@ -22,7 +22,7 @@ const fields = {
   name: 'Team view', state: { fwdeDims: 'browser' }, segment: '', shared: true,
 };
 
-// UI review 2026-11-24 (F2): saved explorations have menu entries of their own, so Matomo's menu is
+// saved explorations have menu entries of their own, so Matomo's menu is
 // read again after each change, as Goals does after a goal changes
 describe('Matomo\'s menu after a change to a saved exploration', () => {
   beforeEach(() => {

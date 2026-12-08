@@ -2,9 +2,9 @@
   Matomo - free/libre analytics platform
   @license https://www.gnu.org/licenses/gpl-3.0.html GPL v3 or later
 
-  Managing saved explorations: the user's own ones, private and shared (Peter, 2026-11-25: "Das
-  delete über den save button ist so überhaupt nicht praktisch"), and, for admins of the website,
-  every one shared by others with its owner (design 2026-11-20). Each with its kind, last change,
+  Managing saved explorations: the user's own ones, private and shared (deleting from the save
+  panel alone was impractical), and, for admins of the website, every one shared by others with
+  its owner. Each with its kind, last change,
   menu place and Delete after confirming ("for everyone" when shared). Others' private explorations
   never appear here (the API never lists them), nor shared ones the user may not change. The server
   checks every delete (API::deleteSavedExploration). The delete call comes in as a prop (SavedPicker
@@ -81,18 +81,19 @@
                     class="fwde-manage__deletehint"
                   >{{ translate('FeinwerkDataExploration_DeleteAlsoRemoves') }}</span>
                 </span>
-                <button
-                  type="button"
-                  class="fwde-button fwde-manage__confirm-yes"
-                  :disabled="busy"
-                  @click="confirmDelete(item)"
-                >{{ translate('General_Delete') }}</button>
+                <!-- the safe choice first and focused, so Enter never deletes by accident -->
                 <button
                   type="button"
                   class="fwde-button fwde-manage__confirm-no"
                   :disabled="busy"
                   @click="ask(null, item.id)"
                 >{{ translate('General_Cancel') }}</button>
+                <button
+                  type="button"
+                  class="fwde-button fwde-manage__confirm-yes"
+                  :disabled="busy"
+                  @click="confirmDelete(item)"
+                >{{ translate('General_Delete') }}</button>
               </template>
               <button
                 v-else-if="item.canDelete"
@@ -129,7 +130,7 @@ export default defineComponent({
     saved: { type: Array as PropType<SavedExploration[]>, required: true },
     /** deletes one exploration; rejects with an Error whose message the dialog shows */
     remove: { type: Function as PropType<(id: number) => Promise<unknown>>, required: true },
-    /** changes a shared exploration's menu place (Peter, 2026-11-24: admins may) */
+    /** changes a shared exploration's menu place (admins of the website may as well) */
     place: {
       type: Function as PropType<(id: number, menu: string) => Promise<unknown>>,
       default: null,
@@ -177,8 +178,9 @@ export default defineComponent({
         : 'FeinwerkDataExploration_FreeFormTable';
     },
     /**
-     * Shows or hides the confirmation of one row; the focus goes along (to "Delete" in the
-     * confirmation, or back to the row's "Delete"), so it never falls out of the panel.
+     * Shows or hides the confirmation of one row; the focus goes along (to the confirmation's
+     * Cancel, so Enter never deletes by accident, or back to the row's "Delete"), so it never
+     * falls out of the panel.
      */
     ask(confirming: number|null, id: number) {
       this.confirming = confirming;
@@ -186,7 +188,7 @@ export default defineComponent({
         const row = (this.$el as HTMLElement).querySelector(`tr[data-id="${id}"]`);
         const target = row ? row.querySelector<HTMLElement>(confirming === null
           ? '.fwde-manage__delete'
-          : '.fwde-manage__confirm-yes') : null;
+          : '.fwde-manage__confirm-no') : null;
         if (target) {
           target.focus();
         }

@@ -30,7 +30,7 @@ describe('rowFilterState', () => {
     expect(rowFilterState(state, two)).toEqual({ filters: rowGroup(0), groupMatch: ['all'], match: 'all' });
   });
 
-  it('adds the row as a new group to an "any" group: (A or B) and the row (filter groups, 2026-11-23)', () => {
+  it('adds the row as a new group to an "any" group: (A or B) and the row (filter groups)', () => {
     const state = parseState({
       fwdeDims: 'browser,country', fwdeMetrics: 'nb_visits', fwdeFilters: filters, fwdeMatch: 'any',
     }, CATALOG, LIMITS);
@@ -81,7 +81,7 @@ describe('rowFilterState', () => {
   });
 });
 
-describe('three dimensions (rows and pivot, 2026-11-24)', () => {
+describe('three dimensions (rows and pivot)', () => {
   it('filters to all three values of the row, the third by its stored value', () => {
     const state = parseState({ fwdeDims: 'browser,country,pageTitle', fwdeMetrics: 'nb_visits' }, CATALOG, LIMITS);
     const row = {
@@ -159,7 +159,7 @@ describe('canFilterTo', () => {
     expect(MAX_FILTER_TEXT).toBe(1000);
   });
 
-  // UI review 2026-11-25 (F4): "is empty" selects a row without a value ("… not defined")
+  // "is empty" selects a row without a value ("… not defined")
   it('filters to a row without a value with "is empty" on its empty columns', () => {
     expect(canFilterTo({ label: 'Firefox', nb_visits: 3 })).toBe(true);
     // the API sends the marker as JSON true and the empty label columns as a list

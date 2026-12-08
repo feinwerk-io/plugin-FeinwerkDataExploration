@@ -10,7 +10,7 @@
 namespace Piwik\Plugins\FeinwerkDataExploration;
 
 /**
- * Lets Matomo archive the plugin (archived reports, design 2026-11-25). Its record builders take an exploration each, so
+ * Lets Matomo archive the plugin (archived reports). Its record builders take an exploration each, so
  * Matomo cannot find them by their class; FeinwerkDataExploration::addRecordBuilders adds them per website.
  */
 class Archiver extends \Piwik\Plugin\Archiver

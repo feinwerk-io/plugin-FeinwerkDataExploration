@@ -28,7 +28,7 @@ use Piwik\Tests\Framework\TestCase\IntegrationTestCase;
 use Piwik\Tracker\Cache as TrackerCache;
 
 /**
- * The KPI card's number, comparison and line (design 2026-11-24). Website 1 runs in New York time, created
+ * The KPI card's number, comparison and line. Website 1 runs in New York time, created
  * 2026-09-01; website 2 was created 2026-11-01. Visits (local times, pages: one page bounces):
  * Wednesdays 10-21: 2 (one bounce), 10-28: 4 (two bounces), 11-04: none, 11-11: 3 (08:00 and 12:00), 11-18: 5 (two of
  * them after 10:00); Tuesday 11-17: 1; Thursday 11-12: 2.
@@ -274,7 +274,7 @@ class ApiKpiCardTest extends IntegrationTestCase
     public function testRefusedComparisonIsMissing(): void
     {
         // with at most 30 days October (31 days) is refused; November and September have 30
-        // a card stays within maxDays, also while longer periods are on for explorations (release review 2026-11-30)
+        // a card stays within maxDays, also while longer periods are on for explorations
         $limits = new Limits(maxDays: 30);
         $card = $this->card(1, 'month', '2026-11-18', ['nb_visits'], 'average4', 0, 'percent', '2026-12-02 12:00:00', $limits);
         $this->assertSame(11, $card['value']);

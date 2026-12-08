@@ -209,8 +209,8 @@ export default defineComponent({
     },
     /**
      * The clipboard first; without it (Matomo over http) or when the browser refuses, the older
-     * copy command; when that fails too, the link selected in a field to copy by hand (UI review
-     * 2026-11-23: never a silent failure, the user would paste an old clipboard).
+     * copy command; when that fails too, the link selected in a field to copy by hand
+     * (never a silent failure, the user would paste an old clipboard).
      */
     copyLink() {
       const url = window.location.href;

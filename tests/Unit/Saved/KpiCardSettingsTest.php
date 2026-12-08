@@ -14,7 +14,7 @@ use Piwik\Plugins\FeinwerkDataExploration\Saved\KpiCardSettings;
 use Piwik\Plugins\FeinwerkDataExploration\Saved\SavedReportUnavailable;
 
 /**
- * The settings of a KPI card (2026-11-24, Peter: "ja, passt so"): metric, comparison, line and change, with defaults.
+ * The settings of a KPI card: metric, comparison, line and change, with defaults.
  *
  * @group FeinwerkDataExploration
  */
@@ -45,7 +45,7 @@ class KpiCardSettingsTest extends TestCase
     }
 
     /**
-     * Release review 2026-11-25: a card whose metric is gone (a deleted goal) is refused naming it, never another
+     * A card whose metric is gone (a deleted goal) is refused naming it, never another
      * metric under the card's name.
      */
     public function testAGoneMetricIsRefusedNamingIt(): void

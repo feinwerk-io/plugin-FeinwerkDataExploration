@@ -30,13 +30,13 @@ class FeinwerkDataExploration extends \Piwik\Plugin
             'Db.getTablesInstalled' => 'getTablesInstalled',
             'UsersManager.deleteUser' => 'deleteUser',
             'SitesManager.deleteSite.end' => 'deleteSite',
-            // saved explorations as Matomo reports (2026-11-24)
+            // saved explorations as Matomo reports
             'Report.addReports' => 'addSavedReports',
             'Category.addSubcategories' => 'addSavedSubcategories',
             'ScheduledReports.processReports' => 'filterSavedReports',
-            // KPI cards (2026-11-24): no graph over runs of weeks or months, which a card does not answer
+            // KPI cards: no graph over runs of weeks or months, which a card does not answer
             'API.getReportMetadata.end' => ['function' => 'graphsOnlyForDays', 'after' => true],
-            // archived saved explorations (2026-11-25): one record builder per exploration of the archived website
+            // archived saved explorations: one record builder per exploration of the archived website
             'Archiver.addRecordBuilders' => 'addRecordBuilders',
         ];
     }
@@ -153,7 +153,7 @@ class FeinwerkDataExploration extends \Piwik\Plugin
     }
 
     /**
-     * One record builder per archived saved exploration of the website being archived (design 2026-11-25). Matomo names
+     * One record builder per archived saved exploration of the website being archived. Matomo names
      * the website in the request, as for its own plugins (CustomDimensions does the same). A failure here archives none
      * of them but never stops Matomo's archiving.
      *

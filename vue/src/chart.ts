@@ -30,7 +30,7 @@ export interface ChartOptions {
   tickCount?: number;
   maxBars?: number;
   maxSeries?: number;
-  /** the pivot's values (rows and pivot, 2026-11-24): one bar or line per value */
+  /** the pivot's values: one bar or line per value */
   pivotValues?: PivotValue[];
 }
 
@@ -328,7 +328,7 @@ function lineModel(
 }
 
 /**
- * The bar chart of a pivot (rows and pivot, 2026-11-24): the largest rows by the metric's total,
+ * The bar chart of a pivot: the largest rows by the metric's total,
  * one bar per pivot value (no bars for Others and Total).
  */
 function pivotBarModel(
@@ -545,7 +545,7 @@ export function truncateLabel(label: string, maxChars: number): string {
   return `${label.slice(0, keep - tail)}…${tail > 0 ? label.slice(-tail) : ''}`;
 }
 
-/** A slice of the donut (design 2026-11-20); "Others" carries Matomo's key as its label. */
+/** A slice of the donut; "Others" carries Matomo's key as its label. */
 export interface DonutSlice {
   label: string;
   value: number;
@@ -601,7 +601,7 @@ export function donutBlocker(
     return 'FeinwerkDataExploration_DonutNotWhileComparing';
   }
   if (state.pivot) {
-    // with a pivot the chart offers bars only (rows and pivot, 2026-11-24)
+    // with a pivot the chart offers bars only
     return 'FeinwerkDataExploration_ReasonNotWithPivot';
   }
   if (!hasShare(metric)) {
@@ -627,7 +627,7 @@ export function effectiveChartType(
   if (state.chartType === 'donut' && rowCount >= 2 && donutReason === null && canTrend(state)) {
     return 'donut';
   }
-  // with a pivot the chart offers bars only (rows and pivot, 2026-11-24)
+  // with a pivot the chart offers bars only
   if (!canTrend(state) || pivoting) {
     return 'bar';
   }
@@ -661,7 +661,7 @@ export function donutArc(
 }
 
 /**
- * Whether the page asks for the exact rest because of the donut (design 2026-11-20, on demand):
+ * Whether the page asks for the exact rest because of the donut (on demand):
  * only while a donut of a cut table is on screen (not in the table view) and nothing runs.
  */
 export function donutNeedsOthers(page: {
@@ -686,9 +686,9 @@ export function othersAnswered(
 }
 
 /**
- * Whether the lines of a time dimension need the exploration's every row (Peter, 2026-11-24, to
- * the proposal "the chart fetches its lines separately, with every day"): the table reached its
- * row limit, which is below the largest one; not while comparing (the lines show column totals).
+ * Whether the lines of a time dimension need the exploration's every row, which the chart then
+ * fetches separately with every day: the table reached its row limit, which is below the largest
+ * one; not while comparing (the lines show column totals).
  */
 export function needsFullTimeRows(
   state: ExplorationState,

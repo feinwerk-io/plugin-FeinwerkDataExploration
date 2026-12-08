@@ -14,8 +14,8 @@ use Piwik\Plugins\FeinwerkDataExploration\Promo\PaidPluginCatalog;
 use Piwik\Plugins\FeinwerkDataExploration\Promo\PremiumPromo;
 
 /**
- * The banner below the result (Peter, 2026-11-17: "ein randloses Banner unter dem Hauptfenster mit Premium-Plugin
- * Rotation"): paid Feinwerk plugins not installed, from the connector or the kit's fallback list, in today's order.
+ * The borderless banner below the result, with a rotation of premium plugins: paid Feinwerk plugins not installed,
+ * from the connector or the kit's fallback list, in today's order.
  * The rotation and promotion kit parts as in Page Filter Report (99c4100); the markup is checked in the Vue spec.
  */
 class PremiumPromoTest extends TestCase
@@ -93,7 +93,7 @@ class PremiumPromoTest extends TestCase
     }
 
     /**
-     * Peter, 2026-11-16: admins too. The connector's newer helper gives super users its plugin window (installUrl) and
+     * Admins too. The connector's newer helper gives super users its plugin window (installUrl) and
      * admins the public store page; the store page gets the house campaign parameters and opens in a new tab.
      * (View-only users and anonymous never get here: PromoLine::visibleTo(), PromoLineTest.)
      */
@@ -228,8 +228,8 @@ class PremiumPromoTest extends TestCase
     }
 
     /**
-     * What the page gets: nothing without plugins; a pausable place (Peter, 2026-11-24: "Ein × blendet alles 30 Tage
-     * aus"): any x empties it for PAUSE_DAYS, the closed plugin stays away for ITEM_DAYS; demo mode keeps the plain
+     * What the page gets: nothing without plugins; a pausable place:
+     * any x empties it for PAUSE_DAYS, the closed plugin stays away for ITEM_DAYS; demo mode keeps the plain
      * rotation for the browser session (days 0, no pause); the note only for admins, a whole sentence without a value.
      */
     public function test_the_banner_props(): void

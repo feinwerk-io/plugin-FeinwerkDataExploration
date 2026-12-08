@@ -10,7 +10,7 @@
 namespace Piwik\Plugins\FeinwerkDataExploration\Saved;
 
 /**
- * What a KPI card shows (2026-11-24, Peter: "ja, passt so"): one metric of its exploration, a comparison, a line of the
+ * What a KPI card shows: one metric of its exploration, a comparison, a line of the
  * last days and the change as percent or absolute. A card is a saved exploration with fwdeKind "kpi"; its settings are
  * the state keys fwdeKpiMetric, fwdeKpiCompare, fwdeKpiLine and fwdeKpiChange. Values outside their choices read as the
  * defaults (the save checks them, SavedExplorationRules::state()); a metric the exploration no longer has (a deleted
@@ -45,7 +45,7 @@ final class KpiCardSettings
     {
         $metric = (string) ($state['fwdeKpiMetric'] ?? '');
         if ($metric !== '' && !in_array($metric, $metricIds, true)) {
-            // its metric is gone (a deleted goal): never another metric under the card's name (release review 2026-11-25)
+            // its metric is gone (a deleted goal): never another metric under the card's name
             throw new SavedReportUnavailable('FeinwerkDataExploration_ErrorSavedKpiMetricGone', [$metric]);
         }
         $compare = (string) ($state['fwdeKpiCompare'] ?? '');

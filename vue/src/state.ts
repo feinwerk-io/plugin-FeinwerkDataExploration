@@ -11,7 +11,7 @@ import {
 import { labelColumns } from './labels';
 import { parsePivot } from './pivot';
 
-// the filter rules live in filterGroups.ts (filter groups, 2026-11-23); the page imports them here
+// the filter rules live in filterGroups.ts; the page imports them here
 export {
   isValidFilter, MAX_FILTERS, MAX_FILTER_TEXT, MAX_GROUPS, MAX_PATTERN, NUMBER_OPERATORS,
   TEXT_OPERATORS,
@@ -20,7 +20,7 @@ export {
 export const DEFAULT_DIMENSIONS = ['channelType'];
 export const DEFAULT_METRICS = ['nb_visits', 'bounce_rate', 'nb_conversions'];
 export const LIMIT_OPTIONS = [10, 25, 50, 100, 250, 500, 1000];
-/** ExplorationDefinition::MAX_METRICS (more metrics, 2026-11-24) */
+/** ExplorationDefinition::MAX_METRICS */
 export const MAX_METRICS = 10;
 /** row dimensions (ExplorationDefinition::MAX_DIMENSIONS; three since rows and pivot) */
 export const MAX_DIMENSIONS = 3;
@@ -46,7 +46,7 @@ function knownIds(value: unknown, known: string[], max: number): string[] {
 const ALL_GOALS_METRICS = ['nb_conversions', 'conversion_rate', 'revenue'];
 
 /**
- * The hash of a link from before more metrics (2026-11-24) with a goal chosen (fwdeGoal=N): the
+ * The hash of a link from before the per-goal metrics with a goal chosen (fwdeGoal=N): the
  * all-goals metrics become goal N's own metrics wherever the hash names metrics (list, sorting,
  * chart, row filter targets), the same numbers. Unchanged when the website no longer has goal N:
  * then the metrics stay "all goals".

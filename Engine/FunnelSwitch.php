@@ -12,10 +12,9 @@ namespace Piwik\Plugins\FeinwerkDataExploration\Engine;
 use Piwik\Config;
 
 /**
- * Funnels are off until `[FeinwerkDataExploration] funnel = 1` turns them on (Peter, 2026-11-21: "Funnel erstmal raus.
- * das ist noch nicht ausreichend, um es zu veröffentlichen"; hidden behind a switch, not deleted). While off there is
- * no funnel page and no menu entry, getFunnel is refused, saved funnels stay stored but out of the saved list, and no
- * funnel is saved, changed into or copied.
+ * Funnels are off until `[FeinwerkDataExploration] funnel = 1` turns them on (not ready to be published yet; hidden
+ * behind a switch, not deleted). While off there is no funnel page and no menu entry, getFunnel is refused, saved
+ * funnels stay stored but out of the saved list, and no funnel is saved, changed into or copied.
  */
 final class FunnelSwitch
 {

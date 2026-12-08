@@ -65,7 +65,7 @@ describe('result table', () => {
     expect(full.find('table').classes()).toContain('fwde-table__table--full');
   });
 
-  // Peter, 2026-12-01: "ein unauffälligerer button eher am Fuß des Reports"
+  // full values: a quiet link at the foot of the table, not a button in its header
   it('offers full values at the foot of the table, only when a value is cut', async () => {
     const restore = pretendValuesCut();
     const shown = table();
@@ -86,14 +86,14 @@ describe('result table', () => {
     restore();
   });
 
-  // UI review 2026-12-01 (F2): a link that changes nothing is not offered
+  // a link that changes nothing is not offered
   it('offers no link while every long value fits its column', async () => {
     const fits = table();
     await fits.vm.$nextTick();
     expect(fits.find('.fwde-table__full').exists()).toBe(false);
   });
 
-  // UI review 2026-12-01 (W1): a whole URL breaks after its slashes and before ? and &, not inside a word
+  // a whole URL breaks after its slashes and before ? and &, not inside a word
   it('lets a whole long value break after slashes and before query parts', () => {
     const full = mount(ResultTable, {
       props: {
@@ -124,7 +124,7 @@ describe('result table', () => {
     expect(full.emitted('full-values')).toEqual([[false]]);
   });
 
-  // release review 2026-12-01 (M5): the link keeps the keyboard focus after shortening again
+  // the link keeps the keyboard focus after shortening again
   it('keeps the link after shortening again until the rows or the width change', async () => {
     const full = mount(ResultTable, {
       props: {
@@ -168,8 +168,8 @@ describe('result table', () => {
         currencySymbol: '$',
       },
     });
-    // while the table has room, a long first dimension is as wide as its longest value too (Peter, 2026-11-23:
-    // "secondary dimension immer noch ganz rechts drüben, wenn nur wenige Metriken angezeigt werden")
+    // while the table has room, a long first dimension is as wide as its longest value too, so
+    // the second dimension does not sit far right when only a few metrics show
     expect(longFirst.find('thead th').classes()).toContain('fwde-table__dimension--fit');
     expect(longFirst.find('table').classes()).toContain('fwde-table__table--natural');
   });
@@ -268,7 +268,7 @@ describe('Others row (exact rest, on demand)', () => {
   });
   const othersRow = (wrapper: ReturnType<typeof mountOthers>) => wrapper.find('tr.fwde-table__others');
 
-  it('"Calculate" is the plugin\'s secondary button (readable on the row\'s tint, UI review 2026-11-23)', () => {
+  it('"Calculate" is the plugin\'s secondary button (readable on the row\'s tint)', () => {
     const row = othersRow(mountOthers({ cut: true, othersState: 'idle', others: null }));
     expect(row.find('button.fwde-table__others-calculate').classes()).toContain('fwde-button');
   });
@@ -294,7 +294,7 @@ describe('Others row (exact rest, on demand)', () => {
     expect(wrapper.emitted('others-calculate')).toHaveLength(1);
   });
 
-  it('keeps the two dimensions together when the Others row shows (UI review 2026-11-23, F2)', () => {
+  it('keeps the two dimensions together when the Others row shows', () => {
     // without the class Matomo's `td.label { width: 100% }` made both dimension cells of the row ask for all the width
     const twoDims = parseState({
       fwdeDims: 'channelType,country', fwdeMetrics: 'nb_visits,bounce_rate', fwdeFilters: 'nb_visits~gt~1',

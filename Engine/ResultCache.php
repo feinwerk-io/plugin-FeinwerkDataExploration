@@ -36,7 +36,7 @@ final class ResultCache
     }
 
     /**
-     * The rest of a cut table ("Others", design 2026-11-20), keyed by the rows the table showed: a recomputed table that
+     * The rest of a cut table ("Others"), keyed by the rows the table showed: a recomputed table that
      * moved a row across the cut never pairs with an older rest.
      *
      * @param list<array{0: ?string, 1: ?string}> $shownKeys
@@ -47,7 +47,7 @@ final class ResultCache
     }
 
     /**
-     * The first level of a two-dimension report (saved reports, 2026-11-24), keyed by the first values it was asked for.
+     * The first level of a two-dimension report (saved reports), keyed by the first values it was asked for.
      *
      * @param list<?string> $firstKeys
      */
@@ -63,7 +63,7 @@ final class ResultCache
     }
 
     /**
-     * A pivot query (rows and pivot, 2026-11-24): its kind, the definition with its pivot and what restricts it (shown
+     * A pivot query (rows and pivot): its kind, the definition with its pivot and what restricts it (shown
      * rows, pivot values, limit).
      */
     public function pivotKey(string $kind, int $idSite, string $startUtc, string $endUtc, string $segment, ExplorationDefinition $definition, array $restriction, string $pluginVersion): string

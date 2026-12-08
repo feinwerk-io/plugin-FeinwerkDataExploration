@@ -20,7 +20,7 @@ use Piwik\Plugins\FeinwerkDataExploration\Saved\SavedReportUnavailable;
 use Piwik\Plugins\FeinwerkDataExploration\Saved\SavedStateDefinition;
 
 /**
- * Saved reports (2026-11-24): a saved state becomes the definition the page would send (vue/src/state.ts parseState,
+ * Saved reports: a saved state becomes the definition the page would send (vue/src/state.ts parseState,
  * withGoalMetrics, filterGroups.ts), so a report shows the table its page shows.
  *
  * @group FeinwerkDataExploration
@@ -90,7 +90,7 @@ class SavedStateDefinitionTest extends TestCase
     }
 
     /**
-     * Release review 2026-11-25: a pattern the server cannot compile and a number that is not finite are dropped like
+     * A pattern the server cannot compile and a number that is not finite are dropped like
      * any broken condition, so the saved state always gives a definition the API takes.
      */
     public function testUnusablePatternsAndNumbersAreDropped(): void
@@ -102,7 +102,7 @@ class SavedStateDefinitionTest extends TestCase
         $this->assertNotFalse(json_encode($definition));
     }
 
-    /** "is empty" and "is not empty" (2026-11-25) have no value; one sent with them is ignored */
+    /** "is empty" and "is not empty" have no value; one sent with them is ignored */
     public function testValuelessConditions(): void
     {
         $definition = $this->definition(['fwdeDims' => 'campaignName', 'fwdeMetrics' => 'nb_visits',
@@ -141,7 +141,7 @@ class SavedStateDefinitionTest extends TestCase
             ['fwdeDims' => 'browser', 'fwdeMetrics' => 'goal_9_revenue']);
     }
 
-    /** rows and pivot (2026-11-24): three row dimensions and a pivot with its limit */
+    /** rows and pivot: three row dimensions and a pivot with its limit */
     public function testThreeDimensionsAndAPivot(): void
     {
         $this->assertSame([

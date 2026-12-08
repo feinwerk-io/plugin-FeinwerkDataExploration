@@ -14,7 +14,7 @@ use Piwik\Plugin\Metric;
 use Piwik\Plugins\FeinwerkDataExploration\Catalog\MetricCatalog;
 
 /**
- * A column of a saved exploration's report as Matomo formats it (saved reports, 2026-11-24): Matomo's widgets and
+ * A column of a saved exploration's report as Matomo formats it (saved reports): Matomo's widgets and
  * format_metrics=1 format only metric objects, so each column comes with one that formats by the metric's unit, as the
  * exploration page shows it (money in the website's currency, rates from fractions as percent, durations as time).
  */

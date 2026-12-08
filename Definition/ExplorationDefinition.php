@@ -20,7 +20,7 @@ use Piwik\Plugins\FeinwerkDataExploration\Engine\Limits;
  */
 final class ExplorationDefinition
 {
-    /** row dimensions (rows and pivot, 2026-11-24: up to three) */
+    /** row dimensions (rows and pivot: up to three) */
     public const MAX_DIMENSIONS = 3;
     /** the label column of each row dimension, in order */
     public const LABEL_COLUMNS = ['label', 'secondary_label', 'tertiary_label'];
@@ -36,7 +36,7 @@ final class ExplorationDefinition
     public const SORT_LABEL = 'label';
     public const SORT_SECONDARY_LABEL = 'secondary_label';
     public const SORT_TERTIARY_LABEL = 'tertiary_label';
-    /** conditions in all groups together (filter groups, 2026-11-23) */
+    /** conditions in all groups together (filter groups) */
     public const MAX_FILTERS = 10;
     public const MAX_GROUPS = 5;
     public const MATCH_ALL = 'all';
@@ -50,7 +50,7 @@ final class ExplorationDefinition
         'empty', 'notEmpty',
     ];
     /**
-     * Conditions without a value (Peter, 2026-11-25): empty is what the table shows as "... not defined" or "Unknown",
+     * Conditions without a value: empty is what the table shows as "... not defined" or "Unknown",
      * a missing or empty value and, for a coded dimension, a code with the same label.
      */
     public const VALUELESS_OPERATORS = ['empty', 'notEmpty'];
@@ -71,7 +71,7 @@ final class ExplorationDefinition
         public readonly string $sortOrder,
         public readonly int $limit,
         public readonly array $filters = [],
-        /** how the groups combine: "all" with AND, "any" with OR (filter groups, 2026-11-23) */
+        /** how the groups combine: "all" with AND, "any" with OR (filter groups) */
         public readonly string $match = self::MATCH_ALL,
         public readonly array $groupMatches = [],
         /** @var array{dimension: string, limit: int}|null the pivot dimension and how many of its values become columns */
@@ -169,7 +169,7 @@ final class ExplorationDefinition
     }
 
     /**
-     * The pivot (rows and pivot, 2026-11-24): {"dimension": id, "limit": 3|5|10}; another dimension than the rows, not
+     * The pivot (rows and pivot): {"dimension": id, "limit": 3|5|10}; another dimension than the rows, not
      * Date or Hour; values times metrics at most MAX_PIVOT_CELLS (Weekday: its seven days).
      *
      * @return array{dimension: string, limit: int}|null
@@ -297,7 +297,7 @@ final class ExplorationDefinition
     }
 
     /**
-     * The same exploration without its pivot: its rows and their totals (rows and pivot, 2026-11-24), cached as the
+     * The same exploration without its pivot: its rows and their totals (rows and pivot), cached as the
      * plain exploration's.
      */
     public function withoutPivot(): self
@@ -307,7 +307,7 @@ final class ExplorationDefinition
     }
 
     /**
-     * The same exploration as an archive's day query asks it (archived reports, 2026-11-25): every combination up to
+     * The same exploration as an archive's day query asks it (archived reports): every combination up to
      * $limit, largest $sortColumn first (a stored column of Archive/StoredMetrics.php); the saved sort and row limit are
      * applied when reading.
      */
@@ -318,7 +318,7 @@ final class ExplorationDefinition
     }
 
     /**
-     * The same exploration with other conditions (archived reports, 2026-11-25: the archive applies only some of them).
+     * The same exploration with other conditions (archived reports: the archive applies only some of them).
      * The conditions keep their shape; their `group` indexes $groupMatches.
      *
      * @param list<array{target: string, operator: string, value: string|float, group: int}> $filters

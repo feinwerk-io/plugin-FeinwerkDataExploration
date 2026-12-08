@@ -35,7 +35,7 @@ function emptyLabels(row: ResultRow): string[] {
 
 /**
  * The row's dimension values as "equals" conditions of the given group; a column without a value
- * as "is empty" (2026-11-25).
+ * as "is empty".
  */
 function rowConditions(state: ExplorationState, row: ResultRow, group: number): RowFilter[] {
   const empty = emptyLabels(row);
@@ -65,7 +65,7 @@ export function filtersForRow(state: ExplorationState, row: ResultRow): RowFilte
 }
 
 /**
- * The filters after "filter to this value" or "break down" (filter groups, 2026-11-23): one "all"
+ * The filters after "filter to this value" or "break down": one "all"
  * list (or one condition) takes the row in (filtersForRow); with groups joined by "all", or one
  * "any" group, the row becomes a group of its own: "(A or B) and the row"; with groups joined by
  * "any", or when a new group would pass the limits, the row's conditions replace the filters
@@ -97,7 +97,7 @@ export function rowFilterState(
 
 /**
  * Whether "filter to this value" can select the row: not a value longer than a filter takes. A row
- * without a value ("… not defined") is selected by "is empty" on its empty columns (2026-11-25);
+ * without a value ("… not defined") is selected by "is empty" on its empty columns;
  * without the API's list of those columns (an older answer) it cannot.
  */
 export function canFilterTo(row: ResultRow): boolean {

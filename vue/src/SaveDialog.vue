@@ -186,18 +186,19 @@
               v-if="current && savedKind(current) !== 'funnel'"
               class="fwde-savedialog__deletehint"
             >{{ translate('FeinwerkDataExploration_DeleteAlsoRemoves') }}</span>
+            <!-- the safe choice first and focused, so Enter never deletes by accident -->
             <button
-              ref="deleteYes"
+              ref="deleteNo"
+              type="button"
+              class="fwde-button fwde-savedialog__deleteno"
+              @click="askDelete(false)"
+            >{{ translate('General_Cancel') }}</button>
+            <button
               type="button"
               class="fwde-button fwde-savedialog__deleteyes"
               :disabled="busy"
               @click="$emit('delete')"
             >{{ translate('General_Delete') }}</button>
-            <button
-              type="button"
-              class="fwde-button fwde-savedialog__deleteno"
-              @click="askDelete(false)"
-            >{{ translate('General_Cancel') }}</button>
           </template>
         </div>
         <div
@@ -209,16 +210,15 @@
       <template #footer>
         <button
           type="button"
-          class="fwde-button fwde-savedialog__cancel"
+          class="btn btn-outline fwde-savedialog__cancel"
           @click="close()"
         >{{ translate('General_Cancel') }}</button>
         <template v-if="canChange">
-          <!-- a change that restarts the history: "Save as new" is the default
-               (UI review 2026-11-26 F1) -->
+          <!-- a change that restarts the history: "Save as new" is the default -->
           <button
             :type="historyLostFrom ? 'submit' : 'button'"
             :form="historyLostFrom ? 'fwde-savedialog-form' : undefined"
-            :class="historyLostFrom ? 'btn' : 'fwde-button'"
+            :class="historyLostFrom ? 'btn' : 'btn btn-outline'"
             class="fwde-savedialog__asnew"
             :disabled="busy"
             @click="historyLostFrom ? undefined : save(true)"
@@ -226,7 +226,7 @@
           <button
             :type="historyLostFrom ? 'button' : 'submit'"
             :form="historyLostFrom ? undefined : 'fwde-savedialog-form'"
-            :class="historyLostFrom ? 'fwde-button' : 'btn'"
+            :class="historyLostFrom ? 'btn btn-outline' : 'btn'"
             class="fwde-savedialog__changes"
             :disabled="busy"
             @click="historyLostFrom ? save(false) : undefined"
@@ -270,7 +270,7 @@ export default defineComponent({
     metrics: { type: Array as PropType<{ id: string, name: string }[]>, default: () => [] },
     /**
      * an archived exploration whose change starts its history again, where raw data is deleted:
-     * the first day that can be rebuilt (archived saved explorations, 2026-11-25); empty otherwise
+     * the first day that can be rebuilt; empty otherwise
      */
     historyLostFrom: { type: String, default: '' },
   },
@@ -282,7 +282,7 @@ export default defineComponent({
       shared: false,
       menu: '',
       confirmDelete: false,
-      /** an exploration or a KPI card (2026-11-24) */
+      /** an exploration or a KPI card */
       saveAs: 'table' as 'table'|'kpi',
       card: {
         metric: '', compare: 'average4', line: 30, change: 'percent',
@@ -334,7 +334,7 @@ export default defineComponent({
     },
   },
   watch: {
-    // UI review 2026-11-24 (F6): a new card is named after its metric, a name the user typed stays
+    // a new card is named after its metric, a name the user typed stays
     saveAs() {
       this.suggestName();
     },
@@ -398,11 +398,14 @@ export default defineComponent({
         toggle.focus();
       }
     },
-    /** Delete swaps for its confirmation and back; the focus goes along (it stays in the panel) */
+    /**
+     * Delete swaps for its confirmation and back; the focus goes along (it stays in the panel), to
+     * the confirmation's Cancel, so Enter never deletes by accident
+     */
     askDelete(ask: boolean) {
       this.confirmDelete = ask;
       this.$nextTick(() => {
-        const target = this.$refs[ask ? 'deleteYes' : 'deleteAsk'] as HTMLElement|undefined;
+        const target = this.$refs[ask ? 'deleteNo' : 'deleteAsk'] as HTMLElement|undefined;
         if (target) {
           target.focus();
         }

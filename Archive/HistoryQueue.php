@@ -19,7 +19,7 @@ use Piwik\Segment;
 use Piwik\Site;
 
 /**
- * The history of archived explorations, filled in the background (design 2026-11-25, Peter: "2, wie empfohlen"). The
+ * The history of archived explorations, filled in the background. The
  * hourly task reconciles: an exploration whose version is new (saved, copied, its data changed, or every one once
  * after the update) gets a queue entry; the run then marks, for at most `archive_history_batch` entries, the days of
  * the exploration's own website from the latest of today minus `archive_history_months` months, the website's creation
@@ -31,7 +31,7 @@ final class HistoryQueue
 {
     private const VERSION = 'fw_dataexploration.archive_version.';
     private const QUEUE = 'fw_dataexploration.archive_history.';
-    /** the websites that had archived explorations: the weekly cleanup scans only these (release review 2026-11-26) */
+    /** the websites that had archived explorations: the weekly cleanup scans only these */
     private const SITES = 'fw_dataexploration.archive_sites';
 
     /** @var callable(int): ?string */
@@ -162,7 +162,7 @@ final class HistoryQueue
         Option::set(self::SITES, (string) json_encode($left));
     }
 
-    /** every option of the archive (versions, queue, retry list): the plugin's uninstall (release review 2026-11-26) */
+    /** every option of the archive (versions, queue, retry list): the plugin's uninstall */
     public static function deleteOptions(): void
     {
         Option::deleteLike('fw_dataexploration.archive%');

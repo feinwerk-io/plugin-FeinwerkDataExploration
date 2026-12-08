@@ -14,33 +14,31 @@ use Piwik\Plugin\Manager as PluginManager;
 use Piwik\Version;
 
 /**
- * This plugin's primary placement (Peter, 2026-11-17: "Das Plugin ist so super, dafür müssen wir noch einen besseren
- * Werbeplatz einbauen. Bitte ein randloses Banner unter dem Hauptfenster mit Premium-Plugin Rotation"; design approved
- * "2. yes", docs/superpowers/specs/2026-11-17-premium-banner-design.md): paid Feinwerk plugins this Matomo does not have
- * yet, as a borderless banner below the result card, in place of the tip line under the result (WidgetProps). The
+ * This plugin's primary placement: paid Feinwerk plugins this Matomo does not have yet, in rotation, as a borderless
+ * banner below the result card, in place of the tip line under the result (WidgetProps). The
  * kit's rotation and fallback list (Page Filter Report main 99c4100); the page renders it (vue/src/PremiumBanner.vue).
  *
- * Who and from where (Peter, 2026-11-16, docs/promotions.md: admins too, and without a store connection):
+ * Who and from where (docs/promotions.md: admins too, and without a store connection):
  * - the connector's live list first: Promotions::paidPluginRecommendations() (connector 5.5.0+; admins and super
  *   users; super users get its install link, admins the public store page), else Promotions::paidPluginsNotInstalled()
  *   (connector 5.4.0, super users only);
  * - otherwise this plugin's fallback list (PaidPluginCatalog): the plugins the store sells, minus the ones present here;
  * - nothing when promotions are switched off, here (`promotions = 0`) or in the connector (PromoLine::enabled()).
- * Not inside Matomo for WordPress (Peter, 2026-11-17: "Dort nicht werben"): paid plugins cannot be installed there
+ * Not inside Matomo for WordPress: paid plugins cannot be installed there
  * yet (store ZIPs are no WordPress plugins), so the tile and the card stay empty, in demo too.
  * Demo mode (PromoLine::demo(), test instances): the connector's list topped up from the whole fallback list,
  * installed plugins and build floors ignored, every entry in the rotation, × keeps one away for the session.
  * Store links open in a new tab with the house campaign parameters; admins read one line that their super user can
  * install it. The order turns by one plugin each day; in the browser the first one not hidden shows. Its x empties
  * the place (the banner below the result, place `fwde-banner`) for PAUSE_DAYS and keeps that plugin away for
- * ITEM_DAYS, so the next one shows after the pause (Peter, 2026-11-24: "Ein × blendet alles 30 Tage aus"; kit
+ * ITEM_DAYS, so the next one shows after the pause (kit
  * PageFilterReport d4ce520, javascripts/promocard.js version 5). Demo mode keeps the plain rotation.
  */
 final class PremiumPromo
 {
     /** how many candidates a placement carries for the rotation */
     public const MAX = 3;
-    /** days the place stays empty after any x on the banner (Peter, 2026-11-24) */
+    /** days the place stays empty after any x on the banner */
     public const PAUSE_DAYS = 30;
     /** days the closed plugin stays away: longer than the pause, so the next plugin shows after it */
     public const ITEM_DAYS = 90;
@@ -139,7 +137,7 @@ final class PremiumPromo
     /**
      * The connector's shared helper, guarded: paidPluginRecommendations() when the connector has it (admins and super
      * users), else paidPluginsNotInstalled() (super users). [] when the connector is not active, too old for both
-     * helpers (before its 2026-11-13 release), not connected, or a helper fails. Never the connector's internals.
+     * helpers, not connected, or a helper fails. Never the connector's internals.
      *
      * @param callable|null $isActive test seam: whether the connector is activated (default: Matomo's plugin manager)
      * @param string        $helper   test seam: the helper class

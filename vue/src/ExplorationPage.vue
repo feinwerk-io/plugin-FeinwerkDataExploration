@@ -207,8 +207,8 @@
                 >{{ suggestedPeriodLabel }}</button>
               </template>
               <template v-else>{{ translate(noSmallerPeriodKey) }}</template>
-              <!-- archived saved explorations (2026-11-25): their report covers any
-                   period; on its own line (UI review 2026-11-26 F3) -->
+              <!-- archived saved explorations: their report covers any
+                   period; on its own line -->
               <div
                 v-if="archivedHint"
                 class="fwde-archived-hint"
@@ -500,7 +500,7 @@ interface Data {
   trendAbort: AbortController|null;
   /**
    * every row of an exploration with a time dimension, for the chart's lines when the table is cut
-   * at its row limit (Peter, 2026-11-24); null until loaded
+   * at its row limit; null until loaded
    */
   fullRows: ResultRow[]|null;
   /** the definition fullRows belong to ('' none) */
@@ -537,7 +537,7 @@ export default defineComponent({
     canCopy: { type: Boolean, default: false },
     /** admin access to the website: manage its shared explorations */
     canManage: { type: Boolean, default: false },
-    /** Matomo's sections a saved exploration can show in as a report (saved reports, 2026-11-24) */
+    /** Matomo's sections a saved exploration can show in as a report */
     menuSections: { type: Array as PropType<MenuSection[]>, default: () => [] },
     archiveHistoryFrom: { type: String, default: null },
     promo: {
@@ -628,7 +628,7 @@ export default defineComponent({
     }
   },
   computed: {
-    /** "n of 10" (more metrics, 2026-11-24) */
+    /** "n of 10" chosen metrics */
     metricsCount(): string {
       const chosen = this.state ? this.state.metrics.length : 0;
       return translate('FeinwerkDataExploration_MetricsCount', String(chosen), String(MAX_METRICS));
@@ -658,7 +658,7 @@ export default defineComponent({
     comparing(): boolean {
       return isComparing(this.comparison.columns);
     },
-    /** a pivot applies (rows and pivot, 2026-11-24): chosen and Matomo does not compare */
+    /** a pivot applies: chosen and Matomo does not compare */
     pivoting(): boolean {
       return !!this.state && !!this.state.pivot && !this.comparing;
     },
@@ -695,7 +695,7 @@ export default defineComponent({
       return catalog.dimensions.some((d) => state.dimensions.includes(d.id) && d.scope === 'action')
         || catalog.metrics.some((m) => state.metrics.includes(m.id) && m.scope === 'action');
     },
-    /** an empty result says what to do: with filters set, edit them (UI review 2026-11-23) */
+    /** an empty result says what to do: with filters set, edit them */
     empty(): { message: string, editFilters: boolean } {
       return emptyState(this.state ? this.state.filters.length : 0);
     },
@@ -707,7 +707,7 @@ export default defineComponent({
         translate('General_Unknown'),
       );
     },
-    /** the applied filters for the left column (UI item 4; groups 2026-11-23) */
+    /** the applied filters for the left column (UI item 4, with filter groups) */
     filterLines(): SummaryLine[] {
       if (!this.state || !this.catalog) {
         return [];
@@ -738,7 +738,7 @@ export default defineComponent({
     showTypeSwitch(): boolean {
       return !!this.state && canTrend(this.state) && !!this.ownRows && this.ownRows.length >= 2;
     },
-    /** why the donut cannot show the chart metric (a lang key), null when it can (2026-11-20) */
+    /** why the donut cannot show the chart metric (a lang key), null when it can */
     donutReason(): string|null {
       return this.state && this.catalog
         ? donutBlocker(this.state, this.catalog, this.chartMetric, this.comparing)
@@ -827,7 +827,7 @@ export default defineComponent({
       return this.catalog && this.state ? resultTitle(this.state, this.catalog) : '';
     },
     currentSaved(): SavedExploration|null {
-      // a KPI card opens as its exploration on this page (2026-11-24)
+      // a KPI card opens as its exploration on this page
       return findSaved(this.saved, String(MatomoUrl.parsed.value.fwdeSaved || ''), ['table', 'kpi']);
     },
     /** The page shows another setup than the open saved exploration (changed, or an older link). */
@@ -1022,7 +1022,7 @@ export default defineComponent({
       const fields = {
         name: event.name,
         // the menu place goes into the saved state, never into the link (saved reports); a KPI card
-        // keeps its settings instead and has no menu place (2026-11-24)
+        // keeps its settings instead and has no menu place
         state: event.card ? withCard(explored, event.card) : withMenu(explored, event.menu),
         segment: String(MatomoUrl.parsed.value.segment || ''),
         shared: event.shared,
@@ -1238,7 +1238,7 @@ export default defineComponent({
     compareExportUrl(format: 'CSV'|'TSV'): string {
       return this.state ? exportUrl(this.state, format, this.comparison.columns) : '';
     },
-    /** the exact rest of the shown table, asked by "Calculate" (design 2026-11-20: on demand) */
+    /** the exact rest of the shown table, asked by "Calculate" (on demand) */
     calculateOthers() {
       if (!this.state) {
         return;

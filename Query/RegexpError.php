@@ -10,7 +10,7 @@
 namespace Piwik\Plugins\FeinwerkDataExploration\Query;
 
 /**
- * A regular expression the database rejected (the "matches" filter, 2026-11-23): PHP's check before the query accepts
+ * A regular expression the database rejected (the "matches" filter): PHP's check before the query accepts
  * PCRE, while MySQL 8 uses ICU, MariaDB PCRE and MySQL 5.7 an older POSIX dialect.
  */
 final class RegexpError

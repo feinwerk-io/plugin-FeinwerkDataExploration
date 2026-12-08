@@ -64,7 +64,7 @@ final class ExplorationQueryBuilder
     private $prefixTable;
     private MetricCatalog $metrics;
 
-    /** archive mode (design 2026-11-25): rates and averages selected as their numerator and denominator */
+    /** archive mode: rates and averages selected as their numerator and denominator */
     private bool $archiveColumns = false;
 
     public function __construct(callable $segmentedSelect, callable $prefixTable, ?MetricCatalog $metrics = null)
@@ -148,7 +148,7 @@ final class ExplorationQueryBuilder
     }
 
     /**
-     * The exact rest of a cut table (design 2026-11-20): the definition's metrics over everything the table covers (as
+     * The exact rest of a cut table: the definition's metrics over everything the table covers (as
      * build(): its filters in stage A, the dimensions' kind of action) except the shown rows, one row. Stage A keeps the
      * keys, so the shown key tuples are compared on the grouped units, null-safe (a "not defined" row has a NULL key).
      * Exact only when the table adds up (Engine\Additivity); the caller checks that.
@@ -221,7 +221,7 @@ final class ExplorationQueryBuilder
     }
 
     /**
-     * An upper level of a report (saved reports, 2026-11-24; any depth since rows and pivot): each prefix of the first
+     * An upper level of a report (saved reports; any depth since rows and pivot): each prefix of the first
      * k dimensions in $prefixKeys (k = the length of its tuples) with its totals over what the text filters let through
      * (filters on the deeper dimensions included), as buildTotals() does for the whole table; stage A grouped by visit
      * and the k keys, so a visit counts once per prefix. No number filters, no sorting, no limit.
@@ -230,7 +230,7 @@ final class ExplorationQueryBuilder
      * @return array{sql: string, bind: array} result columns fwde_row (the index into $prefixKeys) and the metric ids
      */
     /**
-     * One level of an archived day (archived reports, 2026-11-25): grouped by the first $level keys while every
+     * One level of an archived day (archived reports): grouped by the first $level keys while every
      * dimension's conditions still apply (as the saved reports' upper levels), the definition's sort and limit
      * (ExplorationDefinition::forArchive). The archive's definition holds no number condition (Archive/FilterSplit.php).
      *
@@ -258,7 +258,7 @@ final class ExplorationQueryBuilder
     }
 
     /**
-     * The pivot's values (rows and pivot, 2026-11-24) with every metric of the definition: grouped by the pivot key
+     * The pivot's values (rows and pivot) with every metric of the definition: grouped by the pivot key
      * alone over what the text filters let through (the row dimensions' filters and kind of action included), the
      * first metric's largest first, cut at $limit; with a null limit every value in the key's own order (Weekday). The
      * pivot key follows the row keys (fwde_k{n+1}); in action scope stage A has one row per visit and pivot value.
@@ -532,11 +532,10 @@ final class ExplorationQueryBuilder
         $where = $dateColumn . ' >= ? AND ' . $dateColumn . ' <= ? AND ' . $base . '.idsite = ?';
         if ($isAction) {
             // an action without a value of the first dimension is not about it (as in a table of that dimension alone),
-            // nor one without a value of the pivot; a second or third dimension may be empty: "... not defined" (Peter,
-            // 2026-12-01: "Es werden keine Page urls dargestellt, die keinen referrer haben"). Under a first dimension
-            // of the visit an action counts when one of the action dimensions has a value, so a download is no
-            // "Page URL not defined" row
-            // (the rule follows the row dimensions only; an appended pivot is required on its own, release review)
+            // nor one without a value of the pivot; a second or third dimension may be empty: "... not defined" (so a
+            // page URL without a referrer still shows). Under a first dimension of the visit an action counts when one
+            // of the action dimensions has a value, so a download is no "Page URL not defined" row
+            // (the rule follows the row dimensions only; an appended pivot is required on its own)
             $all = array_values($dimensions);
             $rows = $lastIsPivot ? array_slice($all, 0, -1) : $all;
             $isActionDimension = static fn (DimensionDefinition $d): bool => $d->scope === DimensionCatalog::SCOPE_ACTION;
@@ -644,7 +643,7 @@ final class ExplorationQueryBuilder
      */
     private static function textFilterSql(string $key, string $operator, string $value, array &$bind): string
     {
-        // "is empty" and "is not empty" (2026-11-25): no value or an empty one; as text, so a DATE or a number key is
+        // "is empty" and "is not empty": no value or an empty one; as text, so a DATE or a number key is
         // never compared with '' (MySQL 8 refuses an invalid DATE literal, a number would read '' as 0)
         if ($operator === 'empty') {
             return "((" . $key . ") IS NULL OR CAST((" . $key . ") AS CHAR) = '')";
@@ -737,7 +736,7 @@ final class ExplorationQueryBuilder
     }
 
     /**
-     * The numerator and denominator of a rate or average (design 2026-11-25), the same parts as its live expression in
+     * The numerator and denominator of a rate or average, the same parts as its live expression in
      * metricSql() without the division and rounding; null for every other metric.
      *
      * @return array{0: string, 1: string}|null
@@ -845,7 +844,7 @@ final class ExplorationQueryBuilder
 
     /**
      * Per visit the conversions and revenue the requested metrics need, each as a conditional sum over one pass of the
-     * visits' conversions (more metrics, 2026-11-24): all goals (idGoal narrows only these), any goal or order for the
+     * visits' conversions: all goals (idGoal narrows only these), any goal or order for the
      * visit metrics, each requested goal, e-commerce orders with their items, abandoned carts. Ecommerce orders (0) count
      * as conversions, abandoned carts (-1) do not, as in Matomo's goal reports; the idgoal condition widens to the
      * carts only when a cart metric asks for them. Goal ids are integers from the catalogue, written into the SQL.

@@ -1,11 +1,20 @@
 # Changelog
 
+## 6.7.0
+
+- Saved explorations now show unique pageviews also for complete weeks and months and for periods longer than 31 days:
+  they are the sum of the period's days, as in Matomo's own page reports. Explorations with only unique pageviews, or
+  with a condition on them, are now archived too. Saved explorations with unique pageviews build their archived history
+  again after the update, through Matomo's core:archive and as far back as Matomo still keeps the raw data; until then
+  a period longer than 31 days shows how many of its days the report holds.
+- The "None" choice in the dimension and column pickers is a clearly recognisable button now.
+
 ## 6.6.0
 
 - Tables with two or three dimensions no longer leave out actions without a value of the second or third dimension:
   pageviews without a value of a custom dimension, events without a name and pages without events now show under their
-  first dimension as "<Dimension> not defined"; KPI cards made from such tables count them too. Saved explorations with
-  such a dimension build their archived history again once after the update.
+  first dimension as not defined (for example "Event Category not defined"); KPI cards made from such tables count them
+  too. Saved explorations with such a dimension build their archived history again once after the update.
 - Long values such as URLs can be shown in full: "Show full values" at the foot of the table shows every dimension value
   whole instead of shortened in the middle, "Shorten long values" goes back. The choice is kept in the link and in saved
   explorations.

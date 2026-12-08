@@ -13,7 +13,7 @@ use PHPUnit\Framework\TestCase;
 use Piwik\Plugins\FeinwerkDataExploration\Query\RegexpError;
 
 /**
- * A regular expression the database rejects (filter groups, 2026-11-23): its dialect differs from PHP's check.
+ * A regular expression the database rejects (filter groups): its dialect differs from PHP's check.
  *
  * @group FeinwerkDataExploration
  */

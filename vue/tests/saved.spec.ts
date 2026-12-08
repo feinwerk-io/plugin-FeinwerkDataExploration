@@ -31,7 +31,7 @@ describe('savedHashParams, chart type', () => {
   });
 });
 
-// full values (Peter, 2026-12-01): kept with the exploration like the view
+// full values: kept with the exploration like the view
 describe('full values in saved explorations', () => {
   it('saves the switch when it is on and leaves it out when it is off', () => {
     expect(stateToSave({ fwdeDims: 'pageUrl', fwdeFull: '1' }).fwdeFull).toBe('1');
@@ -152,14 +152,14 @@ describe('dialogDefaults', () => {
       .toEqual({ name: 'Exploration 3', shared: false, menu: '' });
   });
 
-  // saved reports (2026-11-24): new saves go into Explorations, an own one keeps its place
+  // saved reports: new saves go into Explorations, an own one keeps its place
   it('keeps the menu place of an own exploration', () => {
     expect(dialogDefaults({ ...saved(3, 'anna'), menu: 'Goals_Goals' }, 'Browser', true).menu)
       .toBe('Goals_Goals');
   });
 });
 
-describe('menu place in the saved state (saved reports, 2026-11-24)', () => {
+describe('menu place in the saved state (saved reports)', () => {
   it('goes into the saved state, never into the link', () => {
     expect(withMenu({ fwdeDims: 'browser' }, 'Goals_Goals'))
       .toEqual({ fwdeDims: 'browser', fwdeMenu: 'Goals_Goals' });

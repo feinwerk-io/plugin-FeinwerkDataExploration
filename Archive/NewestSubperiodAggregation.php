@@ -20,8 +20,8 @@ use Piwik\DataTable\DataTableInterface;
 use Piwik\DataTable\Manager;
 
 /**
- * Weeks, months, years and ranges add up the NEWEST archive of each sub-period (release check 2026-11-26; the house
- * pattern for Matomo's shared archive, matomo#25501, open on Matomo 5 and 6).
+ * Weeks, months, years and ranges add up the NEWEST archive of each sub-period (the workaround
+ * for Matomo's shared archive, matomo#25501, open on Matomo 5 and 6).
  *
  * The history builds an exploration's days for this plugin only, after Matomo's full archives of those days, which hold
  * no record of a new exploration; Matomo's own aggregation for a full archive (the current week, month and year on every

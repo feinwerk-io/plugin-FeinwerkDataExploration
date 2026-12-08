@@ -22,7 +22,7 @@ use Piwik\SettingsServer;
 use Psr\Log\LoggerInterface;
 
 /**
- * One saved exploration's record per website and day (design 2026-11-25): the day's rows with a sub table per level
+ * One saved exploration's record per website and day: the day's rows with a sub table per level
  * (Archive/DayTree.php) and a numeric marker (1) that the day is archived; Matomo adds up weeks, months, years and
  * ranges with the stored columns' operations (Archive/StoredMetrics.php). It never throws: a failing or refused day is
  * logged, gets no marker and goes on the retry list, and the website's other records are still written.
@@ -117,7 +117,7 @@ final class ExplorationRecordBuilder extends RecordBuilder
             $catalog = new DimensionCatalog();
             $explorer = new Explorer($catalog, new MetricCatalog(), $run->limits);
             $count = count($definition->dimensionIds);
-            // a pivot (Peter: "2a"): every value under each row as the last level, and the totals per value
+            // a pivot: every value under each row as the last level, and the totals per value
             $pivot = $exploration->definition->pivot !== null ? $catalog->get($exploration->idSite, (string) $exploration->definition->pivot['dimension']) : null;
             $columns = [];
             foreach ($definition->metricIds as $metricId) {

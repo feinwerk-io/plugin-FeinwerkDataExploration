@@ -20,7 +20,7 @@ use Piwik\Plugins\FeinwerkDataExploration\Engine\Additivity;
 use Piwik\Plugins\FeinwerkDataExploration\Engine\Limits;
 
 /**
- * When the rows of a table add up to its total (design 2026-11-20): every counted unit of every metric in exactly one
+ * When the rows of a table add up to its total: every counted unit of every metric in exactly one
  * row. The same cases as vue/tests/additivity.spec.ts.
  */
 class AdditivityTest extends TestCase

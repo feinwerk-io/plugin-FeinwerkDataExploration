@@ -12,7 +12,7 @@ namespace Piwik\Plugins\FeinwerkDataExploration\Archive;
 use Piwik\Plugins\FeinwerkDataExploration\Definition\ExplorationDefinition;
 
 /**
- * The conditions an archived report applies to the added-up table of a period (design 2026-11-25): metric conditions
+ * The conditions an archived report applies to the added-up table of a period: metric conditions
  * hold for the period's total, and the text conditions of the same groups behave as the live SQL does
  * (Query/ExplorationQueryBuilder::textFilterSql): case-insensitive, % and _ literal, a missing value fails a positive
  * condition and passes a negated one, "matches" with the case-insensitive pattern of ExplorationDefinition::pcre().

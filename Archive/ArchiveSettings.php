@@ -12,11 +12,10 @@ namespace Piwik\Plugins\FeinwerkDataExploration\Archive;
 use Piwik\Config;
 
 /**
- * How saved explorations are archived (design 2026-11-25), from the plugin's own section `[FeinwerkDataExploration]` of
- * config.ini.php (Peter, 2026-11-25: "bitte eigene Config-Parameter für das Plugin anlegen, da diese von den matomo
- * standardeinstellungen abweichen können"). Matomo's own `rearchive_reports_in_past_last_n_months` and row limits do
- * not apply. An invalid value falls back to its default. `archive_memory_mb` (patch 6.3.1 / 5.7.1): the memory one
- * exploration may use for one day while Matomo archives it (Archive/MemoryBudget.php).
+ * How saved explorations are archived, from the plugin's own section `[FeinwerkDataExploration]` of config.ini.php, so
+ * they can differ from Matomo's own archiving settings. Matomo's own `rearchive_reports_in_past_last_n_months` and row
+ * limits do not apply. An invalid value falls back to its default. `archive_memory_mb` (patch 6.3.1 / 5.7.1): the
+ * memory one exploration may use for one day while Matomo archives it (Archive/MemoryBudget.php).
  */
 final class ArchiveSettings
 {

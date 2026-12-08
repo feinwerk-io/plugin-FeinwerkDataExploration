@@ -27,7 +27,7 @@ use Piwik\Tests\Framework\Mock\FakeAccess;
 use Piwik\Tests\Framework\TestCase\IntegrationTestCase;
 
 /**
- * Old records removed in small chunks (design 2026-11-25): the records of an older version or of a deleted exploration,
+ * Old records removed in small chunks: the records of an older version or of a deleted exploration,
  * never a current one, never another plugin's.
  *
  * @group FeinwerkDataExploration
@@ -86,7 +86,7 @@ class RecordCleanupTest extends IntegrationTestCase
         $this->assertSame($visitsBefore, $this->rowsLike('VisitsSummary%') + $this->rowsLike('done%'), 'other records untouched');
     }
 
-    /** security review 2026-11-26: Matomo keeps sub tables in "<record>_chunk_X_Y" rows; a current one's stay */
+    /** Matomo keeps sub tables in "<record>_chunk_X_Y" rows; a current one's stay */
     public function testCurrentSubTablesKept(): void
     {
         $store = new SavedExplorationStore();
@@ -101,7 +101,7 @@ class RecordCleanupTest extends IntegrationTestCase
     }
 
     /**
-     * final review 2026-11-26: history that cannot be rebuilt stays: an exploration over the cap, one that does not
+     * history that cannot be rebuilt stays: an exploration over the cap, one that does not
      * resolve for a while, and everything while archiving is off
      */
     public function testExistingExplorationsKept(): void
@@ -146,7 +146,7 @@ class RecordCleanupTest extends IntegrationTestCase
     }
 
     /**
-     * release review 2026-11-26: the weekly task scans only websites that had archived explorations (none: no query per
+     * the weekly task scans only websites that had archived explorations (none: no query per
      * archive table and website) and forgets a website without explorations once it is clean
      */
     public function testTaskScansOnlyArchivedSites(): void

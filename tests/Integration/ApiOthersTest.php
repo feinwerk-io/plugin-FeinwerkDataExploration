@@ -18,7 +18,7 @@ use Piwik\Tests\Framework\Mock\FakeAccess;
 use Piwik\Tests\Framework\TestCase\IntegrationTestCase;
 
 /**
- * The exact rest of a cut table, on demand (design 2026-11-20, approach A): every metric over everything the table
+ * The exact rest of a cut table, on demand: every metric over everything the table
  * covers but its shown rows.
  *
  * @group FeinwerkDataExploration

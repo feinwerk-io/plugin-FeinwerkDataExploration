@@ -23,7 +23,7 @@ export function formatHour(label: string): string {
 
 /**
  * A day (YYYY-MM-DD) in words with its month and year, in the user's language ("May 26, 2026",
- * "26. Mai 2026"); anything else stays (UI review 2026-11-26 F1).
+ * "26. Mai 2026"); anything else stays.
  */
 export function formatLongDate(value: string, language: string): string {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) {

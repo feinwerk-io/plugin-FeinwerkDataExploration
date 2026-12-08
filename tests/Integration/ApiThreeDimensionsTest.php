@@ -19,7 +19,7 @@ use Piwik\Tests\Framework\Mock\FakeAccess;
 use Piwik\Tests\Framework\TestCase\IntegrationTestCase;
 
 /**
- * Three row dimensions (rows and pivot, 2026-11-24): everything that works with two works with three. The
+ * Three row dimensions (rows and pivot): everything that works with two works with three. The
  * two-dimension exploration is the oracle (it is parity-tested against Matomo's reports).
  *
  * @group FeinwerkDataExploration

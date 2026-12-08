@@ -20,7 +20,7 @@ use Piwik\Plugins\FeinwerkDataExploration\Definition\ExplorationDefinition;
 use Piwik\Plugins\FeinwerkDataExploration\Engine\Limits;
 
 /**
- * Which conditions an archive applies and which wait for the added-up period (design 2026-11-25): a condition on a
+ * Which conditions an archive applies and which wait for the added-up period: a condition on a
  * dimension holds per row on every day, a condition on a metric only for the period's total.
  */
 class FilterSplitTest extends TestCase
@@ -50,7 +50,7 @@ class FilterSplitTest extends TestCase
         $this->assertCount(2, $read['groups'][0]['filters']);
     }
 
-    /** final review 2026-11-26: the usual filter, one "all" group, keeps its dimension conditions in the archive */
+    /** the usual filter, one "all" group, keeps its dimension conditions in the archive */
     public function testAllGroupSplitsItsConditions(): void
     {
         [$archive, $read] = $this->split(['match' => 'all', 'groups' => [

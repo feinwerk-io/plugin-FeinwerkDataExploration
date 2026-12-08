@@ -12,7 +12,7 @@ namespace Piwik\Plugins\FeinwerkDataExploration\Query;
 use Piwik\Plugins\FeinwerkDataExploration\Definition\ExplorationDefinition;
 
 /**
- * The row filters as the clauses of the top-level AND (filter groups, 2026-11-23). Outer "all" (or a single group): a
+ * The row filters as the clauses of the top-level AND (filter groups). Outer "all" (or a single group): a
  * group on "all" gives one clause per condition, a group on "any" one clause; outer "any" with two groups or more is
  * one clause. A clause with only text conditions runs before the grouping (stage A), one with a number condition on
  * the grouped rows (HAVING). Totals, "Others", comparison rows and trend lines use the stage A part only.

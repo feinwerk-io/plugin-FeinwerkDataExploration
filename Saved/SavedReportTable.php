@@ -28,7 +28,7 @@ use Piwik\Plugins\FeinwerkDataExploration\Engine\ReportLevels;
 use Piwik\Plugins\FeinwerkDataExploration\SavedReport\SavedReportMetric;
 
 /**
- * The table of a saved exploration as a Matomo report (saved reports, 2026-11-24). One dimension without a pivot: the
+ * The table of a saved exploration as a Matomo report (saved reports). One dimension without a pivot: the
  * explored table. Otherwise one level per row dimension and one for the pivot (ReportLevels, up to four): the first
  * level's values with their totals over what the text filters let through, in the order of the explored combinations,
  * each with a sub table id from its value path (subtableId()); idSubtable returns that value's next level from the
@@ -67,13 +67,13 @@ final class SavedReportTable
             return $this->card($idSite, $period, $date, $definition->withoutPivot(), $segment, $card->metric);
         }
         // a distinct metric (unique visitors) cannot be added up across days: periods of several days up to maxDays stay
-        // live as before (final review 2026-11-26)
+        // live as before
         if ($archived !== null && $archived->distinctMetrics() !== [] && $period !== 'day' && !Period::isMultiplePeriod($date, $period)
             && self::periodDays($idSite, $period, $date) <= $this->limits->maxDays) {
             $archived = null;
         }
         if ($archived !== null && !Period::isMultiplePeriod($date, $period)) {
-            // archived (design 2026-11-25): complete periods and long ones from the archive (a long incomplete one with its
+            // archived: complete periods and long ones from the archive (a long incomplete one with its
             // coverage), an incomplete one of up to maxDays days live as before, so nothing is emptier than before
             $reader ??= new ArchivedReportReader($this->dimensions);
             // the period's own archive, or a range of its days when that covers more (Matomo 5, see source())
@@ -100,14 +100,14 @@ final class SavedReportTable
     }
 
     /**
-     * A KPI card as a report (2026-11-24): one row with its metric over the period (the exploration's total row), or
+     * A KPI card as a report: one row with its metric over the period (the exploration's total row), or
      * for period day with a date range or lastN one such table per day from one query (Matomo's e-mail graph and Email
      * Reports Pro's line ask runs of days). Runs of other periods are refused, as for every report.
      */
     private function card(int $idSite, string $period, string $date, ExplorationDefinition $definition, string $segment, string $metric): DataTable\DataTableInterface
     {
         $dimensions = array_map(fn (string $id) => $this->dimensions->get($idSite, $id), $definition->dimensionIds);
-        // a card stays within maxDays, also while longer periods are on for explorations (release review 2026-11-30)
+        // a card stays within maxDays, also while longer periods are on for explorations
         $limits = $this->limits->withoutLongPeriods();
         $slot = new LazySlot($limits);
         try {
@@ -143,7 +143,7 @@ final class SavedReportTable
      * period and website), how each column may be combined, and a metric object for each money, rate and duration
      * column (format_metrics=1 formats metric objects only, by the metric's unit). Counts and plain numbers stay raw
      * numbers, as in Matomo's own reports: Matomo's table formats every cell with its number filter, which would read an
-     * already formatted "1.234" (German) as 1.234 and show "1,23" (Peter, 2026-11-30: "14,46" visits for 14.459).
+     * already formatted "1.234" (German) as 1.234 and show "1,23" ("14,46" visits for 14.459).
      *
      * @param list<string> $metricIds
      */

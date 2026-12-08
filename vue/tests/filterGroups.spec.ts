@@ -10,7 +10,7 @@ import { CATALOG, LIMITS } from './fixtures';
 
 const METRICS = ['nb_visits', 'bounce_rate'];
 
-describe('filter groups in the link (2026-11-23)', () => {
+describe('filter groups in the link', () => {
   it('writes and reads "(A and B) or C"', () => {
     const filters = [
       { target: 'label', operator: 'contains' as const, value: 'chr', group: 0 },
@@ -63,7 +63,7 @@ describe('filter groups in the link (2026-11-23)', () => {
     expect(parseFilterParam(twelve, '', 1, METRICS).filters).toHaveLength(10);
   });
 
-  it('takes the third label as a target only with three dimensions (rows and pivot, 2026-11-24)', () => {
+  it('takes the third label as a target only with three dimensions (rows and pivot)', () => {
     const param = 'tertiary_label~contains~shop';
     expect(parseFilterParam(param, '', 3, METRICS).filters).toHaveLength(1);
     expect(parseFilterParam(param, '', 2, METRICS).filters).toHaveLength(0);
@@ -81,7 +81,7 @@ describe('filter groups in the link (2026-11-23)', () => {
     expect(parsed.filters[2].value).toBe('^x(y|z)');
   });
 
-  // Peter, 2026-11-25: "Es muss auch eine Bedingung 'nicht leer' geben" (2A)
+  // "is empty" and "is not empty" as conditions without a value
   it('reads and writes "is empty" and "is not empty" without a value', () => {
     const parsed = parseFilterParam('label~notEmpty~;label~empty~x;nb_visits~notEmpty~', '', 1, METRICS);
     expect(parsed.filters.map((f) => [f.target, f.operator, f.value])).toEqual([
