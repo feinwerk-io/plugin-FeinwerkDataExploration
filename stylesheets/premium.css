@@ -1,6 +1,6 @@
 /*
- * The premium banner below the result (vue/src/PremiumBanner.vue; Peter, 2026-11-17: "ein randloses Banner unter dem
- * Hauptfenster mit Premium-Plugin Rotation"): the promotion kit's premium.css (Page Filter Report 99c4100) with this
+ * The premium banner below the result (vue/src/PremiumBanner.vue), with a rotation of paid Feinwerk plugins: the
+ * promotion kit's premium.css (Page Filter Report 99c4100) with this
  * plugin's classes, borderless and as wide as the result card, in one row that wraps on narrow screens. Matomo's CSS
  * variables with fallbacks and a dark variant for [data-theme-mode="dark"] and "auto" (Matomo 5.0 to 6.x).
  */
@@ -44,7 +44,7 @@
     display: none;
 }
 
-/* borderless (Peter: "randlos"): a tinted band as wide as the result card, no frame, no corners, no shadow; one row
+/* borderless: a tinted band as wide as the result card, no frame, no corners, no shadow; one row
    (picture and name, sentence, button and logo) that wraps on narrow screens */
 .fwde-premium__item[data-fwpromo-ready] {
     position: relative;
@@ -143,7 +143,7 @@
     -webkit-line-clamp: 3;
 }
 
-/* under a store link, for admins: who can install the plugin (Peter, 2026-11-16); its own line at the end */
+/* under a store link, for admins: who can install the plugin; its own line at the end */
 .fwde-premium .fwde-premium__note {
     flex: 1 1 100%;
     order: 1;

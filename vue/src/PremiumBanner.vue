@@ -2,14 +2,14 @@
   Matomo - free/libre analytics platform
   @license https://www.gnu.org/licenses/gpl-3.0.html GPL v3 or later
 
-  The premium banner below the result (Peter, 2026-11-17: "ein randloses Banner unter dem
-  Hauptfenster mit Premium-Plugin Rotation"): paid Feinwerk plugins this Matomo does not have, one
+  The borderless premium banner below the result, a rotation of paid plugins: paid Feinwerk
+  plugins this Matomo does not have, one
   at a time, in the markup of the promotion kit's templates/_premiumBanner.twig (Page Filter
   Report d4ce520) with this plugin's classes. The list comes from
   Promo\PremiumPromo::bannerProps() as the widget prop `premium` (null for users without admin
   access, in embeds, with promotions off). The kit's javascripts/promocard.js does the rest: it
-  shows the first plugin not hidden. The banner is a pausable place (promocard.js 5; Peter,
-  2026-11-24: "Ein × blendet alles 30 Tage aus"): any x empties the place `fwde-banner` for
+  shows the first plugin not hidden. The banner is a pausable place (promocard.js 5): any x
+  empties the place `fwde-banner` for
   `pauseDays` and keeps the closed plugin away for `days`, so the next one shows after the pause;
   older kit copies never see the group (no data-fwpromo-rotation until version 5 has checked the
   pause). Demo mode (pauseDays 0) keeps the plain rotation: the x hides a plugin for this session

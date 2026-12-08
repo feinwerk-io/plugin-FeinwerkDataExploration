@@ -23,7 +23,7 @@ const state = (hash: Record<string, string>) => parseState({
   fwdeDims: 'browser', fwdeMetrics: 'nb_visits', ...hash,
 }, CATALOG, LIMITS);
 
-describe('pivot picker (rows and pivot, 2026-11-24)', () => {
+describe('pivot picker (rows and pivot)', () => {
   it('lists the dimensions with the reasons that rule one out and emits the choice', async () => {
     const wrapper = mount(PivotPicker, { props: { catalog: CATALOG, state: state({}) } });
     await wrapper.find('button.fwde-picker__current').trigger('click');
@@ -33,6 +33,13 @@ describe('pivot picker (rows and pivot, 2026-11-24)', () => {
     expect(wrapper.text()).toContain('FeinwerkDataExploration_ReasonAlreadyChosen');
     (wrapper.vm as unknown as { choose: (id: string|null) => void }).choose('country');
     expect(wrapper.emitted('change')?.[0]).toEqual([{ pivot: 'country', pivotLimit: 5 }]);
+  });
+
+  it('offers "None" as the outlined button of Matomo while a pivot is chosen', async () => {
+    const wrapper = mount(PivotPicker, { props: { catalog: CATALOG, state: state({ fwdePivot: 'country' }) } });
+    await wrapper.find('button.fwde-picker__current').trigger('click');
+    expect(wrapper.find('.fwde-picker__none').classes()).toEqual(expect.arrayContaining(['btn', 'btn-outline']));
+    expect(wrapper.find('.fwde-picker__none').classes()).not.toContain('btn-flat');
   });
 
   it('offers 3, 5 and 10 values, greying out what passes 60 cells', () => {
@@ -66,6 +73,9 @@ describe('dimension picker with three slots', () => {
     expect(two.findAll('.fwde-picker__slot')).toHaveLength(3);
     expect(two.text()).toContain('FeinwerkDataExploration_ThirdDimension');
     await two.findAll('button.fwde-picker__current')[1].trigger('click');
+    // a recognisable secondary button: Matomo's outlined button, never a flat one
+    expect(two.find('.fwde-picker__none').classes()).toEqual(expect.arrayContaining(['btn', 'btn-outline']));
+    expect(two.find('.fwde-picker__none').classes()).not.toContain('btn-flat');
     await two.find('.fwde-picker__none').trigger('click');
     expect(two.emitted('change')?.[0]).toEqual([['browser']]);
   });

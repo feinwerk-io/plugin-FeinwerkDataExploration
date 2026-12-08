@@ -27,7 +27,7 @@ use Piwik\Translation\Translator;
 final class WidgetProps
 {
     /**
-     * Both pages show the premium banner below their result (Peter, 2026-11-17).
+     * Both pages show the premium banner below their result.
      *
      * @return array{idSite: int, maxDays: int, rawDataFrom: ?string, canShare: bool, canCopy: bool, canManage: bool, feedback: array, premium: ?array, promo: ?array}
      */
@@ -39,7 +39,7 @@ final class WidgetProps
             'rawDataFrom' => RawDataRetention::earliestCompleteDay($idSite),
             'canShare' => AccessPolicy::canShare($idSite),
             'canCopy' => AccessPolicy::canCopy(),
-            // admins of the website manage its shared explorations (design 2026-11-20)
+            // admins of the website manage its shared explorations
             'canManage' => Piwik::isUserHasAdminAccess($idSite),
             'feedback' => PluginFeedback::clientProps(
                 StaticContainer::get(PluginFeedback::class)->isEnabled(),
@@ -53,7 +53,7 @@ final class WidgetProps
 
     /**
      * The Feinwerk notices of the page (promotion kit, docs/promotions.md), one at a time: the premium banner below the
-     * result (Promo\PremiumPromo, Peter 2026-11-17) and, while it has no plugin, the tip line under the result
+     * result (Promo\PremiumPromo) and, while it has no plugin, the tip line under the result
      * (Promo\PromoLine). Each is null for users without admin access and when promotions are off; both are null in
      * embeds. A failing promotion empties only its own prop and never breaks the page.
      *

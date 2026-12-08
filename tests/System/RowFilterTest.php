@@ -36,7 +36,7 @@ class RowFilterTest extends SystemTestCase
 
         $empty = 0;
         foreach ($rows->getRows() as $row) {
-            // a row without a value ("... not defined") is found by "is empty" on its empty columns (2026-11-25)
+            // a row without a value ("... not defined") is found by "is empty" on its empty columns
             $emptyLabels = (array) ($row->getMetadata('fwde_empty_labels') ?: []);
             $empty += $emptyLabels === [] ? 0 : 1;
             $filters = [in_array('label', $emptyLabels, true)

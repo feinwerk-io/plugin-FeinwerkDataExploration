@@ -15,7 +15,7 @@ use Piwik\Plugins\FeinwerkDataExploration\Definition\ExplorationDefinition;
 use Piwik\Plugins\FeinwerkDataExploration\Engine\Limits;
 
 /**
- * A saved state (the page's link parameters) as the definition the page would send for it (saved reports, 2026-11-24):
+ * A saved state (the page's link parameters) as the definition the page would send for it (saved reports):
  * the server's twin of vue/src/state.ts (parseState, withGoalMetrics, toDefinition) and vue/src/filterGroups.ts
  * (parseFilterParam, filterGroupsDefinition), so a report shows the table its page shows. Unlike the page, which falls
  * back to defaults, a dimension the website no longer offers or no metric left refuses the report: it never shows a
@@ -87,7 +87,7 @@ final class SavedStateDefinition
     }
 
     /**
-     * The pivot (rows and pivot, 2026-11-24) as the page reads it from a link (vue/src/pivot.ts): dropped when its
+     * The pivot (rows and pivot) as the page reads it from a link (vue/src/pivot.ts): dropped when its
      * dimension is gone, a row dimension, Date or Hour, or (Weekday) when its seven days pass the cell limit; a limit
      * other than 3, 5 or 10 is 5, then the largest that keeps the cells within the limit.
      *
@@ -201,7 +201,7 @@ final class SavedStateDefinition
         }
         [$target, $operator, $encoded] = $parts;
         if (in_array($operator, ExplorationDefinition::VALUELESS_OPERATORS, true)) {
-            // "is empty" and "is not empty" (2026-11-25): no value, one given is ignored
+            // "is empty" and "is not empty": no value, one given is ignored
             return in_array($target, $labels, true) ? ['target' => $target, 'operator' => $operator, 'value' => ''] : null;
         }
         $value = trim(rawurldecode($encoded));
@@ -210,7 +210,7 @@ final class SavedStateDefinition
             if (!in_array($target, $labels, true) || $value === '' || mb_strlen($value) > $max) {
                 return null;
             }
-            // a pattern the server cannot compile is broken as well (release review 2026-11-25)
+            // a pattern the server cannot compile is broken as well
             if ($operator === 'matches' && !ExplorationDefinition::isPattern($value)) {
                 return null;
             }

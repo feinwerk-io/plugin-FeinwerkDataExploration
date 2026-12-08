@@ -14,7 +14,7 @@ use Piwik\DataTable\Row;
 use Piwik\Plugins\FeinwerkDataExploration\Engine\ReportLevels;
 
 /**
- * An archived day as Matomo stores it (design 2026-11-25): first-level rows per value of the first dimension, a sub
+ * An archived day as Matomo stores it: first-level rows per value of the first dimension, a sub
  * table per row for the next level. Labels are the stored values folded as the database compares them (case and
  * accents), so Matomo adds up "Newsletter" and "newsletter" of different days into one row as the live report groups
  * them; the spelling shown is kept as row metadata (RAW) and formatted when reading, stable across languages. A value

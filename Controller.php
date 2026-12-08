@@ -41,7 +41,7 @@ use Piwik\View;
 class Controller extends \Piwik\Plugin\Controller
 {
     /**
-     * The footer under a saved exploration's report (saved reports, 2026-11-24): "Open in exploration" (the free-form
+     * The footer under a saved exploration's report (saved reports): "Open in exploration" (the free-form
      * table with the saved exploration, same website and period) and the feedback line. Empty when the user may not see
      * the exploration and in an embed (WidgetProps::isEmbedded()).
      */
@@ -57,7 +57,7 @@ class Controller extends \Piwik\Plugin\Controller
             return '';
         }
         if (WidgetProps::isEmbedded()) {
-            // the website's own viewers see an embed: no feedback line, no link into Matomo (UI review 2026-11-24)
+            // the website's own viewers see an embed: no feedback line, no link into Matomo
             return '';
         }
         [$period, $date] = self::explorablePeriod($idSite, Common::getRequestVar('period', 'day', 'string'),
@@ -80,7 +80,7 @@ class Controller extends \Piwik\Plugin\Controller
     }
 
     /**
-     * A KPI card's dashboard widget (2026-11-24): the card for the dashboard's period and segment, asked by the page
+     * A KPI card's dashboard widget: the card for the dashboard's period and segment, asked by the page
      * through getKpiCard, with the footer (Open in exploration, the feedback thumbs; no support link in a dashboard
      * widget; neither in an embed, WidgetProps::isEmbedded()). Empty for a card the user may not see.
      */
@@ -109,7 +109,7 @@ class Controller extends \Piwik\Plugin\Controller
         $view->idSite = $idSite;
         $view->idSaved = $idSaved;
         $embedded = WidgetProps::isEmbedded();
-        // in an embed the website's own viewers see the card: no link into Matomo, no feedback (UI review 2026-11-24)
+        // in an embed the website's own viewers see the card: no link into Matomo, no feedback
         $view->exploreUrl = $embedded ? '' : 'index.php?' . Url::getQueryStringFromParameters(['module' => 'CoreHome', 'action' => 'index'] + $params)
             . '#?' . Url::getQueryStringFromParameters($hash);
         $view->currencySymbol = Site::getCurrencySymbolFor($idSite);
@@ -118,10 +118,10 @@ class Controller extends \Piwik\Plugin\Controller
     }
 
     /**
-     * The period "Open in exploration" opens (UI review 2026-11-26 F2): a report's period, or for one longer than an
+     * The period "Open in exploration" opens: a report's period, or for one longer than an
      * exploration covers (archived reports answer any period) its last days as a range, ending with the period or today;
      * several periods (a KPI card's line) and anything Matomo cannot read stay as they are. A period over maxDays that an
-     * exploration covers as a longer period (2026-11-30: up to longPeriodDays and within its visit threshold) stays too.
+     * exploration covers as a longer period (up to longPeriodDays and within its visit threshold) stays too.
      *
      * @return array{0: string, 1: string} period and date
      */

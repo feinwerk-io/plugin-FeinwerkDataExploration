@@ -4,8 +4,8 @@
  */
 
 // The premium banner together with the kit's javascripts/promocard.js (version 5, kit PageFilterReport d4ce520): the
-// Vue group is a pausable place, so one x empties it for 30 days (Peter, 2026-11-24: "Ein × blendet alles 30 Tage
-// aus"); demo mode keeps the plain rotation. In its own file: the script stays loaded in this page (its version guard
+// Vue group is a pausable place, so one x empties it for 30 days; demo mode keeps the plain
+// rotation. In its own file: the script stays loaded in this page (its version guard
 // and its listeners), so the other banner specs do not see it.
 import * as fs from 'fs';
 import * as path from 'path';

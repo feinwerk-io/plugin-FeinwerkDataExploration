@@ -45,7 +45,7 @@ final class SavedExplorationCopier
 
     /** a segment condition on a custom dimension: "dimension<id>" before its operator */
     private const SEGMENT_DIMENSION = '/(^|[;,])dimension(\d+)(?=[=!<>])/';
-    /** a goal's metric (more metrics, 2026-11-24): goal_<idgoal>_<metric> */
+    /** a goal's metric (more metrics): goal_<idgoal>_<metric> */
     private const METRIC_GOAL = '/^goal_(\d+)_([a-z_]+)$/';
     /** state keys that name one metric or a comma list of metrics */
     private const METRIC_KEYS = ['fwdeMetrics', 'fwdeSort', 'fwdeChart', 'fwdeKpiMetric'];
@@ -114,7 +114,7 @@ final class SavedExplorationCopier
                 $messages[] = self::skippedText($reason, $idSite);
                 continue;
             }
-            // a menu place in Ecommerce needs an e-commerce website (saved reports, 2026-11-24)
+            // a menu place in Ecommerce needs an e-commerce website (saved reports)
             if (($state['fwdeMenu'] ?? '') === SavedExplorationRules::MENU_ECOMMERCE && !($this->ecommerceOf)($idSite)) {
                 $state['fwdeMenu'] = SavedExplorationRules::MENU_EXPLORATIONS;
             }

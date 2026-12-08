@@ -62,7 +62,7 @@ function view(extra: Partial<KpiCardData> = {}) {
   });
 }
 
-describe('KPI card (2026-11-24)', () => {
+describe('KPI card', () => {
   it('shows the title, the number so far, the change and its baseline', () => {
     const wrapper = view();
     expect(wrapper.find('.fwde-kpi__title').text()).toBe('Newsletter visits');
@@ -98,7 +98,7 @@ describe('KPI card (2026-11-24)', () => {
     expect(wrapper.find('.fwde-feedback__support').exists()).toBe(false);
   });
 
-  // UI review 2026-11-24 (F1): in an embed the server sends no link and no feedback
+  // in an embed the server sends no link and no feedback
   it('shows no footer in an embed', () => {
     const wrapper = mount(KpiCardView, {
       props: {
@@ -113,15 +113,14 @@ describe('KPI card (2026-11-24)', () => {
     expect(wrapper.find('.fwde-kpi__footer').exists()).toBe(false);
   });
 
-  // UI review 2026-11-24 (F6): the card says which metric it counts, unless its name already does
+  // the card says which metric it counts, unless its name already does
   it('names the metric under a title that does not', () => {
     expect(view().find('.fwde-kpi__metric').text()).toBe('Visits');
     expect(view({ title: 'visits' }).find('.fwde-kpi__metric').exists()).toBe(false);
     expect(view({ title: ' Visits ' }).find('.fwde-kpi__metric').exists()).toBe(false);
   });
 
-  // Peter, 2026-11-25: "Auch das Dashboard Widget sieht noch nicht so gut aus": the dashboard's widget
-  // header names the card, so the card names its metric only (UI review D1)
+  // the dashboard's widget header names the card, so the card names its metric only (UI review D1)
   it('on a dashboard shows the metric under the widget header, not the name again', async () => {
     const widget = document.createElement('div');
     widget.className = 'widget';
@@ -161,7 +160,7 @@ describe('KPI card (2026-11-24)', () => {
     expect(days[0].attributes('title')).toMatch(/Nov.*4.*: 3$/);
     expect(days[0].attributes('title')).not.toContain('2026-11-04');
     expect(wrapper.find('.fwde-kpi__baseline').attributes('title')).not.toMatch(/2026-/);
-    // also the line's label for screen readers (UI review 2026-11-25, W4)
+    // also the line's label for screen readers
     expect(wrapper.find('.fwde-kpi__spark svg').attributes('aria-label')).toMatch(/^Visits: .*Nov.*1.*Nov.*30/);
     expect(wrapper.find('.fwde-kpi__spark svg').attributes('aria-label')).not.toMatch(/2026-/);
   });

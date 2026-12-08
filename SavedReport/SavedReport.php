@@ -36,7 +36,7 @@ use Piwik\Plugins\FeinwerkDataExploration\Saved\SavedExplorationRules;
 use Piwik\Plugins\FeinwerkDataExploration\Saved\SavedReportTable;
 
 /**
- * One saved exploration as a Matomo report (saved reports, 2026-11-24), never auto-loaded (it lives outside Reports/).
+ * One saved exploration as a Matomo report (saved reports), never auto-loaded (it lives outside Reports/).
  * The event Report.addReports adds one unconfigured instance, the lister: Matomo's report lists name the website only
  * to configureReportMetadata() (not in the request during a scheduler run or a direct API call), so the lister builds
  * the metadata of every saved exploration the request may see there; its widgets come from the request's website.
@@ -151,7 +151,7 @@ class SavedReport extends Report
      * The metrics that add up across rows (aggregation "sum"). Matomo's table relates each metric of getMetrics() to the
      * report's and the website's total (HtmlTable::setRowPercentagesRecursively): a rate or an average has no such
      * share, and the website's conversion_rate comes from Goals as a formatted string ("11.85%"), which made the table
-     * fail next to revenue (gallery shots, 2026-11-25). The report metadata lists every metric in the saved order
+     * fail next to revenue. The report metadata lists every metric in the saved order
      * (configureReportMetadata()), getAllMetrics() too.
      */
     public function getMetrics()
@@ -220,7 +220,7 @@ class SavedReport extends Report
         }
     }
 
-    /** while the exploration's history is queued (design 2026-11-25) */
+    /** while the exploration's history is queued */
     private function pendingNote(ArchivedExploration $archived): string
     {
         try {
@@ -232,7 +232,7 @@ class SavedReport extends Report
 
     /**
      * Under a long period the archive answers alone; when it does not hold every day with visits yet the report says how
-     * many (design 2026-11-25). Empty otherwise.
+     * many. Empty otherwise.
      */
     private function coverageNote(ArchivedExploration $archived): string
     {
@@ -294,7 +294,7 @@ class SavedReport extends Report
         return $this->saved !== null && KpiCardSettings::isCard($this->saved['state']);
     }
 
-    /** A KPI card's widget (2026-11-24): the card with its footer, in the dashboard's widget list only. */
+    /** A KPI card's widget: the card with its footer, in the dashboard's widget list only. */
     public function cardWidget(): WidgetConfig
     {
         $idSaved = (int) $this->saved['idsaved'];
@@ -311,7 +311,7 @@ class SavedReport extends Report
 
     /**
      * Matomo's e-mail draws a graph of a report without a dimension over runs of the e-mail's period; a card answers runs
-     * of days only (2026-11-24), so its graph goes for weeks, months and years (API.getReportMetadata.end, after
+     * of days only, so its graph goes for weeks, months and years (API.getReportMetadata.end, after
      * ImageGraph). A day or a range keeps its graph of days.
      */
     public static function graphsOnlyForDays(array &$reports, array $info): void
@@ -380,8 +380,8 @@ class SavedReport extends Report
         $idSaved = (int) $this->saved['idsaved'];
         $view->requestConfig->request_parameters_to_modify['idSaved'] = $idSaved;
         $view->requestConfig->request_parameters_to_modify['reportUniqueId'] = 'FeinwerkDataExploration_getSavedReport_idSaved--' . $idSaved;
-        // row evolution asks several periods at once, which a saved report does not answer (archived or not; final
-        // review 2026-11-26); the goals view would ask Matomo's goal archives, which an exploration has not
+        // row evolution asks several periods at once, which a saved report does not answer (archived or not);
+        // the goals view would ask Matomo's goal archives, which an exploration has not
         $archived = $this->archived();
         // only the HTML table declares (and offers) row evolution; on a chart the property would be a dynamic one, which
         // PHP 8.2 reports as deprecated (Matomo 5.14.3 showed that warning for another plugin's saved report)
@@ -393,10 +393,9 @@ class SavedReport extends Report
         if ($note !== '') {
             $view->config->show_footer_message = $note;
         }
-        // a dashboard widget (widget=1) has a header with the name: no second title (Peter, 2026-11-25: the widget did
-        // not look good yet); the report's own menu page keeps its title and Matomo's card, and so does Matomo 6's
-        // Widgetize embed of the container, whose child draws its own header (own_report_header=1, the only place
-        // for the name there)
+        // a dashboard widget (widget=1) has a header with the name: no second title; the report's own menu page keeps
+        // its title and Matomo's card, and so does Matomo 6's Widgetize embed of the container, whose child draws its
+        // own header (own_report_header=1, the only place for the name there)
         if (Common::getRequestVar('widget', 0, 'int') === 1 && Common::getRequestVar('own_report_header', 0, 'int') !== 1) {
             $view->config->show_title = false;
         }
@@ -404,9 +403,8 @@ class SavedReport extends Report
         if ($this->dimension !== null) {
             $view->config->addTranslation('label', $this->dimension->getName());
         }
-        // an expanded row: Matomo loads its sub table from this same report and shows it as a table with a header of its
-        // own, which named the first dimension on every level (Peter, 2026-11-30: "die Überschrift der zweiten
-        // Dimension ... die gleiche wie für die erste"); the API's table says its level
+        // an expanded row: Matomo loads its sub table from this same report and shows it as a table with a header of
+        // its own, which named the first dimension on every level; the API's table says its level
         $view->config->filters[] = function (DataTable\DataTableInterface $table) use ($view): void {
             $level = $table instanceof DataTable ? (int) $table->getMetadata(SavedReportTable::LEVEL) : 0;
             $dimension = $level > 1 ? ($this->levels[$level - 2] ?? null) : null;
@@ -415,8 +413,7 @@ class SavedReport extends Report
             }
         };
         // Matomo's flat view puts each level in a column named by its dimension (FeinwerkDataExploration_<id>) and titles
-        // only Matomo's own registered dimensions; without these, the levels' titles stayed empty or alike (Peter,
-        // 2026-11-25: "dimension1 und dimension2 namen sind immer noch gleich")
+        // only Matomo's own registered dimensions; without these, the levels' titles stayed empty or alike
         foreach (array_filter(array_merge([$this->dimension], $this->levels)) as $dimension) {
             $view->config->addTranslation(str_replace('.', '_', $dimension->getId()), $dimension->getName());
         }

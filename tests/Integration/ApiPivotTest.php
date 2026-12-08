@@ -20,7 +20,7 @@ use Piwik\Tests\Framework\Mock\FakeAccess;
 use Piwik\Tests\Framework\TestCase\IntegrationTestCase;
 
 /**
- * A pivot dimension (rows and pivot, 2026-11-24): its top values become column groups, followed by Others and Total.
+ * A pivot dimension (rows and pivot): its top values become column groups, followed by Others and Total.
  * The plain explorations are the oracle: a cell is the row of an exploration with the pivot dimension as one more row
  * dimension, Total the row of the exploration without the pivot.
  *

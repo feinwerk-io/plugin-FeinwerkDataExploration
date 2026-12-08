@@ -14,7 +14,7 @@ use Piwik\Plugins\FeinwerkDataExploration\Query\StoredTextPattern;
 
 /**
  * Matomo stores titles, event names and keywords HTML-escaped (ENT_QUOTES): a regular expression on them matches the
- * five escaped characters in both forms (final review of filter groups, 2026-11-24).
+ * five escaped characters in both forms (filter groups).
  *
  * @group FeinwerkDataExploration
  */

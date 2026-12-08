@@ -32,7 +32,7 @@ class GetExploration extends Widget
     private const MENU_NAMES = ['General_Actions' => 'Actions_Behaviour', 'Referrers_Referrers' => 'Referrers_Acquisition'];
 
     /**
-     * Matomo's sections a saved exploration can show in as a report (saved reports, 2026-11-24), by Matomo's names;
+     * Matomo's sections a saved exploration can show in as a report (saved reports), by Matomo's names;
      * Ecommerce only on an e-commerce website.
      *
      * @return list<array{id: string, name: string}>
@@ -80,7 +80,7 @@ class GetExploration extends Widget
     }
 
     /**
-     * The first day a changed archived exploration's history reaches again (final review 2026-11-26): the save panel
+     * The first day a changed archived exploration's history reaches again: the save panel
      * names it before a change starts the history again; null while archiving is off or when nothing is lost.
      */
     private static function archiveHistoryFrom(int $idSite): ?string

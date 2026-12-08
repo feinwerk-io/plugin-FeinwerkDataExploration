@@ -26,8 +26,8 @@ use Piwik\Plugins\FeinwerkDataExploration\Saved\SavedStateDefinition;
 use Piwik\Site;
 
 /**
- * The saved explorations of a website as Matomo reports and menu entries for the current request (saved reports,
- * 2026-11-24): who sees which is ReportVisibility's rule; the menu section is the saved place (Ecommerce falls back to
+ * The saved explorations of a website as Matomo reports and menu entries for the current request (saved reports):
+ * who sees which is ReportVisibility's rule; the menu section is the saved place (Ecommerce falls back to
  * Explorations on a website without e-commerce), "Explorations" when it has none; equal names in one section get the
  * exploration's number. Scheduled e-mails drop reports their owner may no longer see (filterForOwner()).
  */
@@ -155,7 +155,7 @@ final class SavedReports
         $ecommerce = null;
         $entries = [];
         foreach ($this->visibility->rows($idSite) as $position => $row) {
-            // a KPI card is a dashboard widget and an e-mail report, never a menu entry (2026-11-24)
+            // a KPI card is a dashboard widget and an e-mail report, never a menu entry
             $menu = KpiCardSettings::isCard($row['state']) ? null : SavedExplorationRules::menuOf($row['state']);
             if ($menu === SavedExplorationRules::MENU_ECOMMERCE && !($ecommerce ??= ($this->ecommerceOf)($idSite))) {
                 $menu = SavedExplorationRules::MENU_EXPLORATIONS;
@@ -205,10 +205,10 @@ final class SavedReports
             $card = KpiCardSettings::isCard($entry['row']['state'])
                 ? KpiCardSettings::fromState($entry['row']['state'], $definition->metricIds)
                 : null;
-            // a KPI card is a report without a dimension: its one metric for the period (2026-11-24)
+            // a KPI card is a report without a dimension: its one metric for the period
             $levelIds = $card !== null ? [] : $definition->dimensionIds;
             if ($card === null && $definition->pivot !== null) {
-                // the pivot is the last level of the report (P2)
+                // the pivot is the last level of the report (as rows, not columns)
                 $levelIds[] = $definition->pivot['dimension'];
             }
             foreach ($levelIds as $id) {
@@ -227,7 +227,7 @@ final class SavedReports
         } catch (ExplorationException $e) {
             // still a report: the API method answers with the reason (Email Reports Pro shows it); any other refusal of
             // the saved state (also SavedReportUnavailable) never breaks Matomo's report and widget lists for the
-            // website (release review 2026-11-25)
+            // website
             $dimensions = null;
             $metrics = [];
         }

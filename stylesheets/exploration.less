@@ -161,8 +161,8 @@
   background: @theme-color-background-tinyContrast;
 }
 
-// Matomo's btn-flat writes its text in capitals; "None" reads like the entries below it
-.fwde-page .fwde-picker__none.btn-flat {
+// "None" as Matomo's outlined button (recognisable as a button), in normal letters like the entries below it
+.fwde-page .fwde-picker__none.btn {
   margin-bottom: 6px;
   text-transform: none;
 }
@@ -210,7 +210,7 @@
 
 // Matomo's form styles draw the checkbox or radio button on the span after the (hidden) input. That input is
 // position: absolute; without a positioned label it did not scroll with the list, sat far below it and its focus
-// scrolled the page to the end (Peter, 2026-11-30: "bei Auswahl einer Metrik springt der Bildschirm ans Ende der Seite")
+// scrolled the page to the end when a metric was chosen
 .fwde-list__item {
   position: relative;
   display: block;
@@ -277,7 +277,7 @@
 
 .fwde-select,
 .fwde-input,
-// Matomo's own input rules beat a single class: the value field was 30 px next to 34 px selects (UI review 2026-11-23)
+// Matomo's own input rules beat a single class: the value field was 30 px next to 34 px selects
 .fwde-page input.fwde-input {
   box-sizing: border-box;
   width: 100%;
@@ -359,7 +359,7 @@
   max-width: 100%;
 }
 
-// narrow screens (UI review 2026-11-24): condition and value each on a full row, so the longest
+// narrow screens: condition and value each on a full row, so the longest
 // condition of fr, es and it still leaves the value field its width
 @media (max-width: 480px) {
   .fwde-filters__row {
@@ -385,12 +385,12 @@
   }
 }
 
-// "Match all | Match any" above the filters (2026-11-20)
+// "Match all | Match any" above the filters
 .fwde-filters__match {
   margin-bottom: 8px;
 }
 
-// managing the website's shared explorations (2026-11-20)
+// managing the website's shared explorations
 .fwde-saved__manage {
   margin-top: 6px;
   padding: 0;
@@ -453,7 +453,7 @@
   }
 }
 
-// phones: one block per exploration, the menu place at full width (UI review 2026-11-26 F4)
+// phones: one block per exploration, the menu place at full width
 @media (max-width: 600px) {
   .fwde-manage__table {
     thead {
@@ -501,7 +501,7 @@
   });
 }
 
-// the exact rest of a cut table ("Others", on demand, 2026-11-20): after the rows, tinted like the total row
+// the exact rest of a cut table ("Others", on demand): after the rows, tinted like the total row
 .fwde-table .fwde-table__others td {
   border-top: 1px solid var(--fwde-cell-line);
   background-color: var(--fwde-total) !important;
@@ -518,7 +518,7 @@
 }
 
 
-// why the rows of a table can add up to more than its total (2026-11-20)
+// why the rows of a table can add up to more than its total
 .fwde-table__overcount {
   margin: 8px 0 0;
   color: @theme-color-text-light;
@@ -529,7 +529,7 @@
   width: 100%;
 }
 
-// Filter groups (2026-11-23): one group looks like the plain list; from two groups on each has a frame, a title and its
+// Filter groups: one group looks like the plain list; from two groups on each has a frame, a title and its
 // own switch, the switch between the groups above them. "Add group" and the count of conditions below the groups.
 .fwde-page fieldset.fwde-filters__group {
   min-width: 0;
@@ -611,7 +611,7 @@
   position: relative;
 }
 
-// the link to copy by hand when the browser refuses to copy (UI review 2026-11-23): below the copy button
+// the link to copy by hand when the browser refuses to copy: below the copy button
 .fwde-page .fwde-menu__list.fwde-copylink {
   width: 340px;
   max-width: ~"calc(100vw - 32px)";
@@ -772,7 +772,7 @@
   border-top: 1px solid @theme-color-widget-border;
 }
 
-// what else goes with a deleted exploration (UI review 2026-11-24): a line of its own
+// what else goes with a deleted exploration: a line of its own
 .fwde-savedialog__deletehint,
 .fwde-manage__deletehint {
   flex-basis: 100%;
@@ -792,7 +792,7 @@
   border-radius: 4px;
 }
 
-// A wide table shows a shadow on each side that hides columns (TableScroller.vue; UI review 2026-11-23: numbers were
+// A wide table shows a shadow on each side that hides columns (TableScroller.vue; without it numbers were
 // cut at the card's edge with no cue and read as whole ones). Over the frame, not inside the scroller, so it stays put.
 .fwde-table__frame {
   position: relative;
@@ -896,7 +896,6 @@
 }
 
 // Matomo's report cells have no padding on the right: a right-aligned number would touch the next column's line
-// (Peter, 2026-11-17: "die zahlen brauchen einen ganz kleinen abstand zum rand")
 .fwde-table table.fwde-table__table td.fwde-table__number,
 .fwde-table table.fwde-table__table th.fwde-table__number {
   padding-right: 10px;
@@ -908,7 +907,7 @@
   padding-right: 12px;
 }
 
-// narrow screens: tighter dimension cells, so the first metric shows next to two short dimensions (UI review 2026-11-23)
+// narrow screens: tighter dimension cells, so the first metric shows next to two short dimensions
 @media (max-width: 600px) {
   .fwde-table table.fwde-table__table td.fwde-table__dimension,
   .fwde-table table.fwde-table__table th.fwde-table__dimension {
@@ -938,7 +937,7 @@
 // 12em for head and tail together (a nowrap text would keep the column as wide as the value and push the table
 // sideways), and shows only its first line with an ellipsis: the table gives the column the value's full width when
 // there is room and shortens it only when there is none. The minimum sits on the whole value, not on the head: a head
-// shorter than its own minimum left a gap before the kept end ("Referrer Na me not defined", Peter, 2026-11-17).
+// shorter than its own minimum left a gap before the kept end ("Referrer Na me not defined").
 .fwde-ellipsis__head {
   flex: 0 0 auto;
   white-space: nowrap;
@@ -957,7 +956,7 @@
   overflow: hidden;
   white-space: normal;
   // any character may end the one shown line, so it runs up to the kept end; with overflow-wrap: anywhere it ended at
-  // the last hyphen, dot or slash and left a gap ("outdoor-…   ple/warenkorb/", Peter, 2026-11-20)
+  // the last hyphen, dot or slash and left a gap ("outdoor-…   ple/warenkorb/")
   word-break: break-all;
 }
 
@@ -966,7 +965,7 @@
   white-space: nowrap;
 }
 
-// Full values (Peter, 2026-12-01: long URLs were "sehr stark verkürzt und unlesbar"): with the switch on, every
+// Full values (long URLs were shortened until they could not be read): with the switch on, every
 // dimension value shows whole. A short one stays on one line, as when shortened (wrapping it let the table squeeze its
 // column below a word: "Samsun g"); a long one wraps anywhere and keeps at least 12em, so it never runs letter by
 // letter down a narrow column, and at most 48em, so one value does not take the whole table.
@@ -982,19 +981,19 @@
   overflow-wrap: anywhere;
 }
 
-// the switch at the foot of the table (Peter, 2026-12-01: "unauffälliger ... eher am Fuß des Reports"): a quiet text
+// the switch at the foot of the table: a quiet text
 // link after the row count, in the footer's own size; Matomo 5's Materialize gives a focused button a teal background
 .fwde-table__footer .fwde-table__full,
 .fwde-table__footer .fwde-table__full:focus:not(:hover),
 .fwde-table__footer .fwde-table__full:hover {
   margin: 0 0 0 12px;
-  // a taller target on phones without a bigger look (UI review 2026-12-01)
+  // a taller target on phones without a bigger look
   padding: 4px 0;
   border: 0;
   background: none;
   color: @theme-color-link;
   font: inherit;
-  // underlined like every link: the colour alone is too close to the row count's (UI review 2026-12-01, F3)
+  // underlined like every link: the colour alone is too close to the row count's
   text-decoration: underline;
   cursor: pointer;
 }
@@ -1004,7 +1003,7 @@
   outline-offset: 2px;
 }
 
-// Table look (Peter, 2026-11-17): dimensions left, metrics as narrow as their numbers, a line between both blocks, bars
+// Table look: dimensions left, metrics as narrow as their numbers, a line between both blocks, bars
 // behind counts and sums, header levels apart. Own shades with a dark variant: Matomo's tinyContrast and lowContrast are
 // almost the same in dark mode.
 .fwde-table {
@@ -1035,7 +1034,7 @@
 }
 
 // The first of two dimensions is only as wide as its values, the second takes the free width: short values always,
-// long ones while the table has room (Peter, 2026-11-23: the second dimension sat far right next to few metrics). Long
+// long ones while the table has room (otherwise the second dimension sits far right next to few metrics). Long
 // values then stay on one line up to the usual 32em with an ellipsis, so the column knows their real width; when the
 // table no longer fits, the table drops the class and they shrink as before (TableScroller, scrollEdges.ts roomyAfter).
 .fwde-table table.fwde-table__table .fwde-table__dimension--fit {
@@ -1065,8 +1064,7 @@
   border-left-color: var(--fwde-divider) !important;
 }
 
-// a light line between neighbouring metric columns, so the bars behind their values stay apart (Peter, 2026-11-17:
-// "leichte trennlinien zwischen den spalten, sonst kann man die barcharts im hintergrund nicht mehr auseinanderhalten");
+// a light line between neighbouring metric columns, so the bars behind their values stay apart;
 // the stronger lines after the dimensions and between metric groups stay as they are
 .fwde-table table.fwde-table__table .fwde-table__metric + .fwde-table__metric,
 .fwde-table table.fwde-compare__table .fwde-compare__column:not(.fwde-compare__group-start),
@@ -1146,7 +1144,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: flex-end;
-  // the switch stays next to the metric when a note appears (UI review 2026-11-23: it jumped 345 px)
+  // the switch stays next to the metric when a note appears (without this it jumped 345 px)
   justify-content: flex-start;
   gap: 8px 16px;
   margin-bottom: 8px;
@@ -1294,7 +1292,7 @@
 .fwde-chart__series(9);
 .fwde-chart__series(10);
 
-// the donut (design 2026-11-20): ring and legend side by side, under each other on narrow screens
+// the donut: ring and legend side by side, under each other on narrow screens
 .fwde-chart__donut {
   display: flex;
   flex-wrap: wrap;
@@ -1374,7 +1372,7 @@
   }
 }
 
-// the archived report's hint on its own line under the period link (UI review 2026-11-26 F3)
+// the archived report's hint on its own line under the period link
 .fwde-archived-hint {
   margin-top: 6px;
 
@@ -1434,7 +1432,7 @@
   white-space: normal;
 }
 
-// Feedback row under the result, footer variant A (Peter, 2026-11-13; PageFilterReport docs/footer.md): one line,
+// Feedback row under the result, footer variant A (PageFilterReport docs/footer.md): one line,
 // question (ellipsis), thumbs, and a quiet "Support" with a help icon at the right end; after a vote the thanks takes the
 // place of question and thumbs.
 .fwde-feedback {
@@ -1814,8 +1812,7 @@
   font-weight: 600;
 }
 
-// the filters use the side panel's whole width (Peter, 2026-11-25: "filter im flyout auf die ganze breite
-// verbreitern")
+// the filters use the side panel's whole width
 .fwde-filterpanel__form {
   max-width: none;
 }
@@ -1849,7 +1846,7 @@
   }
 }
 
-// UI review 2026-11-23: "Calculate" as the plugin's secondary button (the link colour on the row tint was below 4.5:1),
+// "Calculate" as the plugin's secondary button (the link colour on the row tint was below 4.5:1),
 // the limit hint on its own line, the metric under the donut's total, an empty result that says what to do
 .fwde-page .fwde-table__others-calculate {
   padding: 2px 10px;
@@ -1872,9 +1869,9 @@
   margin: 0 0 10px;
 }
 
-// the footer under a saved exploration's report, on its menu page and in its dashboard widget (saved reports, 2026-11-24)
+// the footer under a saved exploration's report, on its menu page and in its dashboard widget
 .fwde-saved-footer {
-  // under the report's table, at the inset of its footer icons (Peter, 2026-11-25)
+  // under the report's table, at the inset of its footer icons
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -1886,7 +1883,7 @@
   font-size: 13px;
 }
 
-// rows and pivot (2026-11-24): the pivot picker under the dimensions and the pivot's column groups
+// rows and pivot: the pivot picker under the dimensions and the pivot's column groups
 .fwde-pivot-picker {
   margin-top: 12px;
 }
@@ -1910,7 +1907,7 @@
   white-space: nowrap;
 }
 
-// with full values on, a long pivot value wraps within its group instead (2026-12-01), at least 10em wide so a URL
+// with full values on, a long pivot value wraps within its group instead, at least 10em wide so a URL
 // keeps whole path parts on a line (it breaks after its slashes)
 .fwde-table table.fwde-compare__table.fwde-table__table--full thead th.fwde-pivot__group {
   overflow: visible;
@@ -1932,9 +1929,9 @@
   vertical-align: middle;
 }
 
-// KPI card (2026-11-24): a number checked daily on the dashboard; works down to a 280 px wide column
+// KPI card: a number checked daily on the dashboard; works down to a 280 px wide column
 .fwde-kpi {
-  // dark enough for 4.5:1 on their own tint (UI review 2026-11-25, F3)
+  // dark enough for 4.5:1 on their own tint
   --fwde-good: #1b5e20;
   --fwde-bad: #b71c1c;
   --fwde-spark: #4a90d9;
@@ -1947,7 +1944,7 @@
     --fwde-spark-mark: #9aa8b4;
   });
 
-  // the inset of Matomo's widget header, so the card lines up with its name (Peter, 2026-11-25)
+  // the inset of Matomo's widget header, so the card lines up with its name
   padding: 12px 16px 14px;
 }
 
@@ -1972,7 +1969,7 @@
   white-space: nowrap;
 }
 
-// the metric the card counts, under a title that does not name it (UI review 2026-11-24)
+// the metric the card counts, under a title that does not name it
 .fwde-kpi__metric {
   overflow: hidden;
   color: @theme-color-text-light;
@@ -2016,7 +2013,7 @@
 }
 
 .fwde-kpi__change {
-  // a tinted label (UI review D1): the change reads at a glance, also in a narrow column
+  // a tinted label: the change reads at a glance, also in a narrow column
   padding: 1px 8px;
   border-radius: 10px;
   background: ~"color-mix(in srgb, currentColor 12%, transparent)";
@@ -2068,7 +2065,7 @@
 
 .fwde-kpi__dot--day {
   border: 2px solid var(--fwde-spark-mark);
-  // the card's surface, so the dot reads hollow (UI review 2026-11-25, W3)
+  // the card's surface, so the dot reads hollow
   background: @theme-color-background-contrast;
 }
 
@@ -2090,7 +2087,7 @@
   font-size: 12px;
 }
 
-// the save panel's choice of an exploration or a KPI card, and the card's settings (2026-11-24)
+// the save panel's choice of an exploration or a KPI card, and the card's settings
 .fwde-page .fwde-savedialog__kind,
 .fwde-page .fwde-savedialog__card {
   margin-top: 16px;

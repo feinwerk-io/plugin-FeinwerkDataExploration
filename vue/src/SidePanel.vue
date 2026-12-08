@@ -3,7 +3,7 @@
   @link    https://matomo.org
   @license https://www.gnu.org/licenses/gpl-3.0.html GPL v3 or later
 
-  A side panel that slides in from the right (UI item 2, 2026-11-21): a modal dialog with a title,
+  A side panel that slides in from the right (UI item 2): a modal dialog with a title,
   a close button, a scrolling body and a footer that stays at the bottom; about two thirds of the
   page wide, the full width on a phone. Focus stays inside (Tab and Shift+Tab wrap), Escape, the
   dimmed page and the close button ask to close, the focus goes back to where it was, the page
@@ -89,7 +89,7 @@ export default defineComponent({
     scopeClass: { type: String, default: '' },
     /**
      * where the focus goes when it opens: its first control ("first"), or the dialog itself
-     * ("panel") when that control acts on change (UI review 2026-11-26 F5)
+     * ("panel") when that control acts on change
      */
     initialFocus: { type: String as PropType<'first'|'panel'>, default: 'first' },
   },

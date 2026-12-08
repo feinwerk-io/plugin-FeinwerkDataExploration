@@ -16,7 +16,7 @@ use Piwik\Plugins\FeinwerkDataExploration\Engine\AccessPolicy;
 use Piwik\Scheduler\Scheduler;
 
 /**
- * Which saved explorations are Matomo reports for whom (saved reports, Peter 2026-11-24 "B"): the website's shared
+ * Which saved explorations are Matomo reports for whom (saved reports): the website's shared
  * ones for everyone who may use explorations there, private ones for their owner only, super users included. Inside
  * Matomo's scheduler run every one of the website, because scheduled e-mails are built there as super user without
  * naming the owner (each scheduled report is filtered again by its owner: visibleTo()). Email Reports Pro names the

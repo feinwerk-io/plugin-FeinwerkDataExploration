@@ -5,8 +5,8 @@
 import { AjaxHelper } from 'CoreHome';
 
 /**
- * Suggestions for a filter's value (Peter, 2026-11-25: "felder wo sinnvoll mit
- * autovervollständigen", from Matomo's reports): the server asks the dimension's archived Matomo
+ * Suggestions for a filter's value where they help, from Matomo's reports: the server asks the
+ * dimension's archived Matomo
  * report (FeinwerkDataExploration.getFilterSuggestions), never the raw data. Here: after a typing
  * pause, from two characters on (the fixed lists from the first, also for an empty field), one
  * request at a time (an outdated one is cancelled), each answer cached for the page. A failing

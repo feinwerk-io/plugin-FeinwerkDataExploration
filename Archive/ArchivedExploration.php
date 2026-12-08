@@ -10,16 +10,14 @@
 namespace Piwik\Plugins\FeinwerkDataExploration\Archive;
 
 use Piwik\Plugins\FeinwerkDataExploration\Catalog\DimensionCatalog;
-use Piwik\Plugins\FeinwerkDataExploration\Catalog\MetricCatalog;
-use Piwik\Plugins\FeinwerkDataExploration\Catalog\MetricDefinition;
 use Piwik\Plugins\FeinwerkDataExploration\Definition\ExplorationDefinition;
 use Piwik\Plugins\FeinwerkDataExploration\Saved\KpiCardSettings;
 use Piwik\Plugins\FeinwerkDataExploration\Saved\SavedExplorationRules;
 
 /**
- * A saved exploration that Matomo archives (design 2026-11-25): a table (no KPI card, no funnel) whose metrics are not
- * only distinct counts and whose filters do not compare a distinct count (they cannot be added up across days; such
- * explorations stay live reports). Its version is a short hash of what shapes the stored data, so a change of the data
+ * A saved exploration that Matomo archives: a table (no KPI card, no funnel) whose metrics are not only unique visitors
+ * and whose filters do not compare unique visitors (they cannot be added up across days; such explorations stay live
+ * reports; unique pageviews add up across days and count like any other metric). Its version is a short hash of what shapes the stored data, so a change of the data
  * writes new records and no period mixes two definitions; how it is shown (name, menu, view, chart, sort, row limit,
  * pivot limit) is applied when reading and keeps the version.
  */
@@ -75,11 +73,11 @@ final class ArchivedExploration
         );
     }
 
-    /** @return list<string> its distinct metrics (unique visitors, unique pageviews): days cannot be added up for them */
+    /** @return list<string> its distinct metrics whose days cannot be added up (unique visitors) */
     public function distinctMetrics(): array
     {
         return array_values(array_filter($this->definition->metricIds,
-            static fn (string $id): bool => (MetricCatalog::meta($id)['aggregation'] ?? '') === MetricDefinition::AGG_DISTINCT));
+            static fn (string $id): bool => !StoredMetrics::addsUpAcrossDays($id)));
     }
 
     public function recordName(): string
@@ -131,7 +129,7 @@ final class ArchivedExploration
         foreach ($definition->metricIds as $metricId) {
             $stored = array_merge($stored, StoredMetrics::columns($metricId));
         }
-        // since 6.6.0 / 5.10.0 an action dimension below the first may be empty ("... not defined", Peter, 2026-12-01):
+        // since 6.6.0 / 5.10.0 an action dimension below the first may be empty ("... not defined"):
         // only explorations whose rows can change get a new version, and so their history again. Under a first
         // dimension about actions that is any deeper one about actions; under a first dimension of the visit one deeper
         // action dimension is required as before, two make an "either" (ExplorationQueryBuilder::stageA). The pivot
@@ -152,12 +150,16 @@ final class ArchivedExploration
         if ($emptyDeeper) {
             $shape[] = 'emptyDeeper';
         }
+        // a distinct count that now adds up across days (earlier archives left it out): a new version builds the history
+        if (array_filter($definition->metricIds, [StoredMetrics::class, 'isAddedUpDistinct']) !== []) {
+            $shape[] = 'uniqPageviewsAddedUp';
+        }
         return substr(sha1((string) json_encode($shape)), 0, 8);
     }
 
     private static function archivable(ExplorationDefinition $definition): bool
     {
-        $distinct = static fn (string $id): bool => (MetricCatalog::meta($id)['aggregation'] ?? '') === MetricDefinition::AGG_DISTINCT;
+        $distinct = static fn (string $id): bool => !StoredMetrics::addsUpAcrossDays($id);
         if ($definition->metricIds === [] || count(array_filter($definition->metricIds, $distinct)) === count($definition->metricIds)) {
             return false;
         }

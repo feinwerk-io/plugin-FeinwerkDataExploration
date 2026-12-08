@@ -5,7 +5,7 @@
 
 /**
  * Whether the table shows a long value or a pivot heading cut (the head's one line clamped, or
- * an ellipsis): only then does "Show full values" change anything (UI review 2026-12-01, F2).
+ * an ellipsis): only then does "Show full values" change anything.
  */
 export function anyValueCut(root: unknown): boolean {
   if (!root || typeof (root as Element).querySelectorAll !== 'function') {
@@ -21,7 +21,7 @@ export function anyValueCut(root: unknown): boolean {
 /**
  * A long value in parts with a chance to break after "/" and before "?" and "&" (shown with
  * <wbr> between them, the text unchanged), so a whole URL wraps at its separators instead of
- * inside a word (UI review 2026-12-01, W1).
+ * inside a word.
  */
 export function breakParts(value: string): string[] {
   const parts: string[] = [];

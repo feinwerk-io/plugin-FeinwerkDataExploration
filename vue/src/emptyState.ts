@@ -4,7 +4,7 @@
  */
 
 /**
- * What an empty result says (UI review 2026-11-23, "say what to do"): with filters set, that no row
+ * What an empty result says, so it tells what to do: with filters set, that no row
  * matches them, with a button that opens the filter panel; without filters, Matomo's own message.
  */
 export function emptyState(filterCount: number): { message: string, editFilters: boolean } {

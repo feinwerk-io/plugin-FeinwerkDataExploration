@@ -88,7 +88,7 @@ function periodEnd(period: string, date: string, start: string, today: string): 
 
 /**
  * Every day (Y-m-d) of a Matomo period up to today, or null when it cannot be told (or is longer
- * than 366 days, more than an exploration covers; longer periods for smaller websites, 2026-11-30).
+ * than 366 days, more than an exploration covers; longer periods for smaller websites).
  */
 export function periodDays(period: string, date: string, today: string): string[]|null {
   const start = periodStart(period, date, today);

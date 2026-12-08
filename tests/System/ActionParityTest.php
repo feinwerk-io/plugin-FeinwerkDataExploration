@@ -118,7 +118,7 @@ class ActionParityTest extends SystemTestCase
         }
         ksort($actual);
 
-        // pages without events show under their URL (Peter, 2026-12-01: dimension 1 also without dimension 2)
+        // pages without events show under their URL (dimension 1 also without dimension 2)
         $notDefined = array_filter($actual, fn ($label) => str_ends_with($label, ' not defined'), ARRAY_FILTER_USE_KEY);
         $this->assertSame([0], array_values(array_unique($notDefined)));
         $this->assertSame(
@@ -165,7 +165,7 @@ class ActionParityTest extends SystemTestCase
 
     /**
      * Actions of different kinds (a page has no download URL, a pageview no event category): the first dimension shows
-     * with the second "not defined" (Peter, 2026-12-01), never a combination that cannot exist.
+     * with the second "not defined", never a combination that cannot exist.
      */
     public function testCombinationWithoutCommonActionsShowsTheSecondAsNotDefined(): void
     {

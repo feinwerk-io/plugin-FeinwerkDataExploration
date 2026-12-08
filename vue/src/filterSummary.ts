@@ -87,7 +87,7 @@ export interface SummaryLine {
 }
 
 /**
- * The applied filters for the left column (filter groups, 2026-11-23): one group reads as before
+ * The applied filters for the left column: one group reads as before
  * (a line per condition, "Match any" below from two on); from two groups on one line per group,
  * its conditions joined by "and" or "or", and a line "and" / "or" between the groups.
  */

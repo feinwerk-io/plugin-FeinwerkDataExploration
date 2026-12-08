@@ -14,7 +14,7 @@ use Piwik\Period;
 
 /**
  * Explorations run on exactly one period of at most Limits::$maxDays days (spec 3.1), or of up to
- * Limits::$longPeriodDays days while longer periods are on (2026-11-30: then the period's visits decide, CostGuard).
+ * Limits::$longPeriodDays days while longer periods are on (then the period's visits decide, CostGuard).
  */
 final class PeriodGuard
 {
@@ -29,7 +29,7 @@ final class PeriodGuard
     /**
      * Before the period is built: one day, week, month or range, never several periods (e.g. period=day&date=last7).
      *
-     * A year is one period too (since 2026-11-30); its length decides (checkLength).
+     * A year is one period too; its length decides (checkLength).
      */
     public static function checkRequest(string $period, string $date): void
     {

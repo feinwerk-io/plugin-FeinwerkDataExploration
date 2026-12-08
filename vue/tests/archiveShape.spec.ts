@@ -19,7 +19,7 @@ const saved = (fields: Partial<SavedExploration>): SavedExploration => ({
   ...fields,
 });
 
-// archived saved explorations (design 2026-11-25): what shapes the archived data, mirroring the server's version
+// archived saved explorations: what shapes the archived data, mirroring the server's version
 describe('the archived shape of an exploration', () => {
   const base = { fwdeDims: 'browser', fwdeMetrics: 'nb_visits' };
 
@@ -48,7 +48,7 @@ describe('the archived shape of an exploration', () => {
     expect(archivedReportHint(saved({ archived: true, kind: 'kpi', menu: null }))).toBe('');
   });
 
-  // final review 2026-11-26: every change of the shape loses the days before the rebuild's first day
+  // every change of the shape loses the days before the rebuild's first day
   it('warns about the history a change loses', () => {
     const archived = saved({ archived: true, state: base });
     expect(historyLostFrom(archived, { ...base, fwdeSort: 'nb_visits' }, '', '2026-05-26')).toBe('');

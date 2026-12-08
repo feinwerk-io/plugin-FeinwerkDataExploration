@@ -84,7 +84,7 @@ class ApiSuggestedPeriodTest extends IntegrationTestCase
 
     public function testOffersTheLastDaysOfAYear(): void
     {
-        // without longer periods (2026-11-30) explorations refuse a year (more than 31 days); the offer is its last days
+        // without longer periods explorations refuse a year (more than 31 days); the offer is its last days
         $this->limitVisits(3, 0);
 
         $this->assertSame(['date' => '2026-03-26,2026-03-27', 'days' => 2], API::getInstance()->getSuggestedPeriod(1, 'range', '2026-03-25,2026-03-27'));

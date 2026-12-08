@@ -7,7 +7,7 @@ import { nextTick } from 'vue';
 import TableScroller from '../src/TableScroller.vue';
 import { scrollEdges } from '../src/scrollEdges';
 
-describe('which sides of a wide table hide columns (UI review 2026-11-23, F1)', () => {
+describe('which sides of a wide table hide columns', () => {
   it('a table that fits hides nothing', () => {
     expect(scrollEdges(0, 600, 600)).toEqual({ left: false, right: false });
     expect(scrollEdges(0, 600, 601)).toEqual({ left: false, right: false });

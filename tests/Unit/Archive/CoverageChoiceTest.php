@@ -13,7 +13,7 @@ use PHPUnit\Framework\TestCase;
 use Piwik\Plugins\FeinwerkDataExploration\Archive\ArchivedReportReader;
 
 /**
- * Which archive answers a long period (sandbox check 2026-11-26): Matomo 5 rebuilds a period that contains today for
+ * Which archive answers a long period: Matomo 5 rebuilds a period that contains today for
  * all plugins without a plugin's newer partial day archives, so the current year lost the explorations' records; a
  * range of the same days is built per plugin and holds them. The one that covers more answers.
  */

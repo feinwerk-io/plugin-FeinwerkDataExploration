@@ -13,12 +13,15 @@ use Piwik\Plugins\FeinwerkDataExploration\Catalog\MetricCatalog;
 use Piwik\Plugins\FeinwerkDataExploration\Catalog\MetricDefinition;
 
 /**
- * What an archived exploration stores per metric (design 2026-11-25): sums and maxima as they are, rates and averages as
- * their numerator (`<id>__n`) and denominator (`<id>__d`) so every period is exact when Matomo adds up the days, and
- * distinct counts (unique visitors, unique pageviews) for a day only, because days cannot be added up for them.
+ * What an archived exploration stores per metric: sums and maxima as they are, rates and averages as their numerator
+ * (`<id>__n`) and denominator (`<id>__d`) so every period is exact when Matomo adds up the days, and unique visitors for
+ * a day only, because days cannot be added up for them. Unique pageviews add up across days (addsUpAcrossDays).
  */
 final class StoredMetrics
 {
+    /** distinct counts whose days are added up nonetheless (addsUpAcrossDays) */
+    private const ADDED_UP_ACROSS_DAYS = ['nb_uniq_pageviews'];
+
     /** decimals of a rate or average when read, as the live SQL rounds it (Query/ExplorationQueryBuilder::metricSql) */
     public const PRECISION = [
         'bounce_rate' => 2, 'avg_time_on_site' => 0, 'nb_actions_per_visit' => 1, 'conversion_rate' => 4,
@@ -42,7 +45,7 @@ final class StoredMetrics
         $ops = [];
         foreach ($metricIds as $metricId) {
             $aggregation = self::aggregation($metricId);
-            $op = $aggregation === MetricDefinition::AGG_MAX ? 'max' : ($aggregation === MetricDefinition::AGG_DISTINCT ? 'skip' : 'sum');
+            $op = $aggregation === MetricDefinition::AGG_MAX ? 'max' : (self::addsUpAcrossDays($metricId) ? 'sum' : 'skip');
             foreach (self::columns($metricId) as $column) {
                 $ops[$column] = $op;
             }
@@ -52,7 +55,7 @@ final class StoredMetrics
 
     /**
      * A metric's value from a row's stored columns: a rate or average from its pair (0 without a denominator, as the live
-     * SQL answers), a distinct count only for a day (null otherwise), any other metric as stored (0 when missing).
+     * SQL answers), a distinct count that cannot be added up across days only for a day (null otherwise), any other metric as stored (0 when missing).
      *
      * @param array<string, mixed> $columns
      */
@@ -65,7 +68,7 @@ final class StoredMetrics
             }
             return round((float) ($columns[$metricId . '__n'] ?? 0) / $denominator, self::PRECISION[self::precisionKey($metricId)] ?? 2);
         }
-        if (self::aggregation($metricId) === MetricDefinition::AGG_DISTINCT && !$day) {
+        if (!$day && !self::addsUpAcrossDays($metricId)) {
             return null;
         }
         $value = $columns[$metricId] ?? 0;
@@ -84,6 +87,22 @@ final class StoredMetrics
     public static function isPair(string $metricId): bool
     {
         return in_array(self::aggregation($metricId), [MetricDefinition::AGG_RATIO, MetricDefinition::AGG_AVERAGE], true);
+    }
+
+    /**
+     * Whether a longer period's value is the sum of its days. Every metric but a distinct count does; unique pageviews
+     * do too, as in Matomo's own page reports: Matomo starts a new visit after midnight, so no visit spans two days
+     * (only with create_new_visit_after_midnight = 0 a visit across midnight counts on both). Unique visitors do not.
+     */
+    public static function addsUpAcrossDays(string $metricId): bool
+    {
+        return self::aggregation($metricId) !== MetricDefinition::AGG_DISTINCT || in_array($metricId, self::ADDED_UP_ACROSS_DAYS, true);
+    }
+
+    /** a distinct count whose days are added up nonetheless (unique pageviews): its archives changed once */
+    public static function isAddedUpDistinct(string $metricId): bool
+    {
+        return in_array($metricId, self::ADDED_UP_ACROSS_DAYS, true);
     }
 
     private static function aggregation(string $metricId): string

@@ -62,7 +62,7 @@ final class ExplorationWindow
     }
 
     /**
-     * The days of a KPI card's span (2026-11-24): from the first day's start to the end of the last day, or to the last
+     * The days of a KPI card's span: from the first day's start to the end of the last day, or to the last
      * day at the span's time of day, in the website's timezone; guarded as a range of those days.
      *
      * @throws ExplorationException for days an exploration does not cover

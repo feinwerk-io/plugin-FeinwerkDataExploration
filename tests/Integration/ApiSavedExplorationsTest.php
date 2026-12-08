@@ -74,7 +74,7 @@ class ApiSavedExplorationsTest extends IntegrationTestCase
         $this->assertFalse($byName['Bert for all']['canEdit']);
     }
 
-    /** archived saved explorations (2026-11-25): whether a report covers any period */
+    /** archived saved explorations: whether a report covers any period */
     public function testArchivedField(): void
     {
         $this->as('anna', [1], [1]);
@@ -110,7 +110,7 @@ class ApiSavedExplorationsTest extends IntegrationTestCase
     }
 
     /**
-     * Site admins clean up the website's shared explorations (design 2026-11-20): they may delete them, never change
+     * Site admins clean up the website's shared explorations: they may delete them, never change
      * them, and never reach a private one or one of another website.
      */
     public function testSiteAdminsDeleteSharedExplorationsOnly(): void
@@ -143,7 +143,7 @@ class ApiSavedExplorationsTest extends IntegrationTestCase
         $this->assertNotNull((new SavedExplorationStore())->get($other));
     }
 
-    /** saved reports (2026-11-24): the list carries the menu place and who may change it */
+    /** saved reports: the list carries the menu place and who may change it */
     public function testListCarriesMenuAndCanPlace(): void
     {
         $this->as('anna', [1], [1]);
@@ -156,7 +156,7 @@ class ApiSavedExplorationsTest extends IntegrationTestCase
         $this->assertTrue($listed['Placed']['canPlace']);
     }
 
-    /** Peter, 2026-11-24 ("B"): site admins may change a shared exploration's place, never its content */
+    /** site admins may change a shared exploration's place, never its content */
     public function testAdminPlacesASharedExploration(): void
     {
         $this->as('bert', [1], [1]);
@@ -174,7 +174,7 @@ class ApiSavedExplorationsTest extends IntegrationTestCase
         $this->assertRefused('FeinwerkDataExploration_ErrorSavedMenu', fn () => $this->api()->setSavedExplorationMenu(1, $shared, 'Nowhere'));
     }
 
-    /** UI review 2026-11-24 (F3): a KPI card never has a menu entry, so nobody may place it */
+    /** a KPI card never has a menu entry, so nobody may place it */
     public function testCardsHaveNoMenuPlace(): void
     {
         $this->as('bert', [1], [1]);
@@ -185,7 +185,7 @@ class ApiSavedExplorationsTest extends IntegrationTestCase
         $this->assertArrayNotHasKey('fwdeMenu', (new SavedExplorationStore())->get($card)['state']);
     }
 
-    /** release review 2026-11-25: a card stored with a menu key still lists no menu place */
+    /** a card stored with a menu key still lists no menu place */
     public function testACardListsNoMenuPlace(): void
     {
         $this->as('bert', [1], [1]);
@@ -222,7 +222,7 @@ class ApiSavedExplorationsTest extends IntegrationTestCase
         $this->assertSame([], $this->api()->getSavedExplorations(1));
     }
 
-    /** Sharing needs at least write access to the website (Peter, 2026-10-20); view users save privately. */
+    /** Sharing needs at least write access to the website; view users save privately. */
     public function testOnlyUsersWithWriteAccessCanShare(): void
     {
         $this->as('viewer', [1]);
@@ -357,7 +357,7 @@ class ApiSavedExplorationsTest extends IntegrationTestCase
         $this->assertRefused('FeinwerkDataExploration_ErrorSavedState', fn () => $this->api()->addSavedExploration(1, 'Odd', '{"fwdeKind":"chart"}'));
     }
 
-    /** While funnels are off (default since 2026-11-21) saved funnels stay stored but out of sight, and none is saved */
+    /** While funnels are off (the default) saved funnels stay stored but out of sight, and none is saved */
     public function testSavedFunnelsAreHiddenAndKeptWhileFunnelsAreOff(): void
     {
         $this->as('anna', [1]);

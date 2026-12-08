@@ -23,8 +23,8 @@ use Piwik\Tests\Framework\Mock\FakeAccess;
 use Piwik\Tests\Framework\TestCase\IntegrationTestCase;
 
 /**
- * The coverage of a saved report checks the raw data for the days its archive counts no visits on (release review
- * 2026-11-26). Those days are the website's days (patch 6.3.1 / 5.7.1): 6.3.0 / 5.7.0 turned them into UTC the wrong way,
+ * The coverage of a saved report checks the raw data for the days its archive counts no visits on.
+ * Those days are the website's days (patch 6.3.1 / 5.7.1): 6.3.0 / 5.7.0 turned them into UTC the wrong way,
  * so on websites east and west of UTC an empty day next to a busy one counted as missing ("175 of 176 days"), and a day
  * Matomo had not archived yet, with visits only near local midnight, counted as complete with nothing (an empty report).
  *

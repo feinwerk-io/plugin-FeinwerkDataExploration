@@ -109,9 +109,9 @@ export default defineComponent({
     login: { type: String, required: true },
     /** write access on some website: Matomo's copy dialog lists only those */
     canCopy: { type: Boolean, default: false },
-    /** admin access to the website: also manage others' shared explorations (design 2026-11-20) */
+    /** admin access to the website: also manage others' shared explorations */
     canManage: { type: Boolean, default: false },
-    /** Matomo's sections a saved exploration can show in as a report (saved reports, 2026-11-24) */
+    /** Matomo's sections a saved exploration can show in as a report */
     menuSections: { type: Array as PropType<MenuSection[]>, default: () => [] },
   },
   emits: ['open', 'deleted', 'changed'],
@@ -122,7 +122,7 @@ export default defineComponent({
     groups(): { mine: SavedExploration[], shared: SavedExploration[] } {
       return groupSaved(this.saved, this.login);
     },
-    /** admins manage the website's shared ones, everyone their own (Peter, 2026-11-25) */
+    /** admins manage the website's shared ones, everyone their own */
     showManage(): boolean {
       return this.canManage || this.groups.mine.length > 0;
     },

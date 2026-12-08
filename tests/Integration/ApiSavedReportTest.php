@@ -29,7 +29,7 @@ use Piwik\Tests\Framework\TestCase\IntegrationTestCase;
 use Piwik\Tracker\Cache as TrackerCache;
 
 /**
- * Saved explorations as reports (2026-11-24) on the database. One website, one day; titles "Shoes" and "shoes" are one
+ * Saved explorations as reports on the database. One website, one day; titles "Shoes" and "shoes" are one
  * group under the database's collation, and each combination carries one spelling only (Chrome "shoes", Firefox
  * "Shoes"). V1 Chrome: Home, goal 1; V2 Chrome: shoes; V3 Firefox: Home; V4 Firefox: Shoes.
  *
@@ -189,7 +189,7 @@ class ApiSavedReportTest extends IntegrationTestCase
         $this->assertSame(['Chrome', 'Firefox'], $labels);
     }
 
-    /** rows and pivot (2026-11-24): three dimensions in three levels, each level with its totals */
+    /** rows and pivot: three dimensions in three levels, each level with its totals */
     public function testThreeDimensionsInThreeLevels(): void
     {
         $id = $this->save('anna', ['fwdeDims' => 'pageTitle,browser,deviceType', 'fwdeMetrics' => 'nb_visits']);
@@ -315,7 +315,7 @@ class ApiSavedReportTest extends IntegrationTestCase
         $id = $this->save('anna', ['fwdeDims' => 'browser', 'fwdeMetrics' => 'nb_visits']);
 
         $this->assertUnavailable('FeinwerkDataExploration_ErrorPeriodNotSupported', fn () => API::getInstance()->getSavedReport(1, 'day', 'last7', $id));
-        // archived (2026-11-25): a long range answers; not archived, it is refused as such
+        // archived: a long range answers; not archived, it is refused as such
         $this->assertGreaterThan(0, API::getInstance()->getSavedReport(1, 'range', '2026-02-01,2026-03-27', $id)->getRowsCount());
         \Piwik\Config::getInstance()->FeinwerkDataExploration = ['archive_reports' => 0];
         try {
@@ -399,7 +399,7 @@ class ApiSavedReportTest extends IntegrationTestCase
         $this->assertSame(4, $values[self::DAY]);
         $this->assertSame(0, $values['2026-03-20']);
 
-        // a card's run of days stays within maxDays, also while longer periods are on for explorations (2026-11-30)
+        // a card's run of days stays within maxDays, also while longer periods are on for explorations
         $this->assertUnavailable('FeinwerkDataExploration_ErrorPeriodTooLong', fn () => API::getInstance()->getSavedReport(1, 'day', 'last40', $id));
     }
 

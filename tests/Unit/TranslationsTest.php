@@ -28,8 +28,8 @@ class TranslationsTest extends TestCase
     private const DYNAMIC_PREFIXES = ['Setting', 'PaidPlugin', 'PromoCampaigns'];
 
     /**
-     * Promotion copy of the Feinwerk kit, taken verbatim (kit PageFilterReport f7a8448, texts approved by Peter on
-     * 2026-11-25: "Texte so übernehmen"), which says "Conversions" where Matomo's German interface says "Konversionen".
+     * Promotion copy of the Feinwerk kit, taken verbatim (kit PageFilterReport f7a8448, texts approved as they are),
+     * which says "Conversions" where Matomo's German interface says "Konversionen".
      */
     private const KIT_COPY = ['PromoCampaignsInstallText', 'PromoCampaignsOpenText'];
 
@@ -86,7 +86,7 @@ class TranslationsTest extends TestCase
         $registered = FeinwerkDataExploration::clientCoreKeys();
         $used = [];
         foreach (glob(dirname(__DIR__, 2) . '/vue/src/*.{vue,ts}', GLOB_BRACE) as $path) {
-            // Goals_: the e-commerce heading of the metric list (more metrics, 2026-11-24)
+            // Goals_: the e-commerce heading of the metric list (more metrics)
             preg_match_all("/'((?:General|CoreHome|Intl|Goals)_[A-Za-z_]+)'/", (string) file_get_contents($path), $matches);
             foreach ($matches[1] as $key) {
                 $used[$key] = basename($path);

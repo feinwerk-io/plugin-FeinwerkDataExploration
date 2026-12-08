@@ -54,7 +54,7 @@ class SavedExplorationStoreTest extends IntegrationTestCase
     }
 
     /**
-     * Logins are compared exactly (security sweep 2026-11-17): where this table's collation is looser than Matomo's
+     * Logins are compared exactly: where this table's collation is looser than Matomo's
      * user table, "bob" and "Bob" (or "jurgen" and "jürgen") are two users but compare equal in SQL.
      */
     public function testPrivateExplorationsOfALoginThatOnlyLooksAlikeStayHidden(): void

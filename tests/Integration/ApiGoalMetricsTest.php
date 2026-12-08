@@ -23,7 +23,7 @@ use Piwik\Tests\Framework\TestCase\IntegrationTestCase;
 use Piwik\Tracker\Cache as TrackerCache;
 
 /**
- * More metrics (2026-11-24): each goal's metrics side by side, e-commerce orders, items and abandoned carts, the visit
+ * More metrics: each goal's metrics side by side, e-commerce orders, items and abandoned carts, the visit
  * metrics, in visit and in action scope, with totals, a comparison, "Others" and readable names. One e-commerce website,
  * one day; Chrome has V1, V2, V5, Firefox V3, V4.
  *

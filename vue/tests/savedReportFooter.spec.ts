@@ -19,7 +19,7 @@ jest.mock('CoreHome', () => ({
   },
 }), { virtual: true });
 
-describe('saved report footer (saved reports, 2026-11-24)', () => {
+describe('saved report footer (saved reports)', () => {
   it('links to the exploration and asks for feedback on the report', () => {
     const url = 'index.php?module=CoreHome&action=index&idSite=1#?idSite=1&fwdeSaved=7';
     const wrapper = mount(SavedReportFooter, {
@@ -38,7 +38,7 @@ describe('saved report footer (saved reports, 2026-11-24)', () => {
   });
 });
 
-// Release review 2026-11-25: Matomo loads a container's widgets with module=FeinwerkDataExploration,
+// Matomo loads a container's widgets with module=FeinwerkDataExploration,
 // so in a Widgetize embed only the page's own address tells the footer to stay away
 describe('footers in an embed', () => {
   const props = {
@@ -70,7 +70,7 @@ describe('footers in an embed', () => {
     expect(mount(SavedReportFooter, { props }).find('a.fwde-saved-footer__open').exists()).toBe(true);
   });
 
-  // release review 2026-11-25: the support link goes in a dashboard widget only (house rule), the
+  // the support link goes in a dashboard widget only (house rule), the
   // report's own menu page keeps it
   it('has the support link on the menu page, not in a dashboard widget', async () => {
     at('?module=CoreHome&action=index&idSite=1');

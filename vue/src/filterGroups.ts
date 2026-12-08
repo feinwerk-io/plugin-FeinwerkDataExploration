@@ -8,7 +8,7 @@ import {
 import { isRate } from './metricMeta';
 import { labelColumns } from './labels';
 
-/** conditions in all groups together (filter groups, 2026-11-23) */
+/** conditions in all groups together */
 export const MAX_FILTERS = 10;
 export const MAX_GROUPS = 5;
 /** Long enough for a stored URL ("filter to this value" in the row menu). */
@@ -21,8 +21,8 @@ export const TEXT_OPERATORS: FilterOperator[] = [
   'notEndsWith', 'matches', 'empty', 'notEmpty',
 ];
 /**
- * conditions without a value (Peter, 2026-11-25: "Es muss auch eine Bedingung 'nicht leer'
- * geben"): empty is what the table shows as "... not defined" or "Unknown"
+ * conditions without a value ("is empty", "is not empty"): empty is what the table shows as
+ * "... not defined" or "Unknown"
  */
 export const VALUELESS_OPERATORS: FilterOperator[] = ['empty', 'notEmpty'];
 export const NUMBER_OPERATORS: FilterOperator[] = ['gt', 'gte', 'lt', 'lte'];

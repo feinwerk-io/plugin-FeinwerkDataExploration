@@ -52,7 +52,7 @@ class CostGuardTest extends TestCase
         $this->assertSame(2, $runner->calls, 'the count stops at the threshold, so it belongs to it');
     }
 
-    /** a period over maxDays (a long window) is explored up to its own, lower threshold (2026-11-30) */
+    /** a period over maxDays (a long window) is explored up to its own, lower threshold */
     public function testALongWindowHasItsOwnThreshold(): void
     {
         $runner = self::runner(11);

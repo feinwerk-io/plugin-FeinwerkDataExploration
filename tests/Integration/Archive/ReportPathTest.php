@@ -22,7 +22,7 @@ use Piwik\Tests\Framework\Mock\FakeAccess;
 use Piwik\Tests\Framework\TestCase\IntegrationTestCase;
 
 /**
- * Which way a saved report answers (design 2026-11-25): from the archive when the period is complete there, live while
+ * Which way a saved report answers: from the archive when the period is complete there, live while
  * an archive of 31 days or less is incomplete, from the archive with a coverage note when a longer one is, and refused
  * for long periods when the exploration is not archived.
  *
@@ -82,7 +82,7 @@ class ReportPathTest extends IntegrationTestCase
         $this->assertSame('browserCode==FF', $table->getRowFromLabel('Firefox')->getMetadata('segment'));
     }
 
-    /** final review 2026-11-26: a dimension and a metric condition in the usual single "all" group */
+    /** a dimension and a metric condition in the usual single "all" group */
     public function testFilteredTwoDimensions(): void
     {
         $id = (new SavedExplorationStore())->add(1, 'superUserLogin', 'Desktop browsers', ['fwdeDims' => 'browser,deviceType',
@@ -95,7 +95,7 @@ class ReportPathTest extends IntegrationTestCase
     }
 
     /**
-     * release review 2026-11-26: a number condition applies to the combinations, as live: an upper row stays when one of
+     * a number condition applies to the combinations, as live: an upper row stays when one of
      * its combinations passes, with its own totals (Desktop has 2 visits in March, each browser under it 1)
      */
     public function testNumberConditionOnTheCombinations(): void
@@ -111,7 +111,7 @@ class ReportPathTest extends IntegrationTestCase
     }
 
     /**
-     * final review 2026-11-26: unique visitors cannot be added up across days; a week or month answers them live as
+     * unique visitors cannot be added up across days; a week or month answers them live as
      * before, a longer period from the archive without that column
      */
     public function testDistinctMetricsShortLiveLongWithout(): void
@@ -167,7 +167,7 @@ class ReportPathTest extends IntegrationTestCase
             $this->fail('expected a refusal');
         } catch (SavedReportUnavailable $e) {
             $this->assertSame('FeinwerkDataExploration_ArchiveNotArchived', $e->getTranslationKey());
-            // release review 2026-11-26 (AI and MCP rule): the message names the period and what to do
+            // AI and MCP rule: the message names the period and what to do
             $this->assertStringContainsString('Choose a shorter period', $e->getMessage());
         }
         // a month still answers live
@@ -175,7 +175,7 @@ class ReportPathTest extends IntegrationTestCase
     }
 
     /**
-     * final review 2026-11-26: Matomo's row evolution asks several periods at once, which a saved report does not
+     * Matomo's row evolution asks several periods at once, which a saved report does not
      * answer (archived or not): it stays off
      */
     public function testRowEvolutionStaysOff(): void

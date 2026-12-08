@@ -44,7 +44,7 @@ class ComparisonListTest extends TestCase
     public function testColumnLimitCountsTheOwnColumn(): void
     {
         $column = ['segment' => '', 'period' => 'day', 'date' => '2026-03-27'];
-        // free: 4 columns, the own one included (Peter, 2026-11-17: "raise limit to 4")
+        // free: 4 columns, the own one included
         $this->assertCount(3, ComparisonList::fromJson(json_encode([$column, $column, $column]), new Limits()));
         $this->assertRefused(json_encode(array_fill(0, 4, $column)), 'FeinwerkDataExploration_ErrorComparisonCount', [4]);
         $this->assertCount(4, ComparisonList::fromJson(json_encode(array_fill(0, 4, $column)), new Limits(maxCompareColumns: 5)));

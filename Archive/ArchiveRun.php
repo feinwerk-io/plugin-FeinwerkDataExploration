@@ -15,7 +15,7 @@ use Piwik\Plugins\LanguagesManager\Model as LanguagesModel;
 use Piwik\Translation\Translator;
 
 /**
- * The guards of one archiving run (design 2026-11-25, Peter: "1a"): in core:archive no slot of the explorer's and the
+ * The guards of one archiving run: in core:archive no slot of the explorer's and the
  * plugin's own statement time limit (archive_query_seconds); in a browser request, where Matomo allows browser
  * archiving, the page's guards: a slot, the page's statement time limit and the cost guard.
  */

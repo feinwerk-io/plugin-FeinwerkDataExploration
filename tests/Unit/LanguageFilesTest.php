@@ -12,8 +12,7 @@ namespace Piwik\Plugins\FeinwerkDataExploration\tests\Unit;
 use PHPUnit\Framework\TestCase;
 
 /**
- * Every plugin ships at least German, English, French, Spanish and Italian (Peter, 2026-11-19: "bitte alle Plugins
- * mindestens in französisch, spanisch, italienisch, deutsch, englisch ausliefern"): every language file has exactly the
+ * Every plugin ships at least German, English, French, Spanish and Italian: every language file has exactly the
  * sections and keys of en.json in their order, the same placeholders, no en or em dash and no URL.
  */
 class LanguageFilesTest extends TestCase
@@ -56,7 +55,7 @@ class LanguageFilesTest extends TestCase
 
     /**
      * Exactly the placeholders of en.json, no exception: a translation with an extra %s shows it literally wherever a
-     * caller passes no value (kit addendum 2026-11-24, PremiumAskSuperUser in German).
+     * caller passes no value (kit addendum, PremiumAskSuperUser in German).
      */
     public function test_every_text_keeps_the_placeholders_of_english(): void
     {

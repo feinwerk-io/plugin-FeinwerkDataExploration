@@ -32,7 +32,7 @@
         <button
           v-if="state.pivot"
           type="button"
-          class="btn-flat fwde-picker__none"
+          class="btn btn-outline fwde-picker__none"
           @click="choose(null)"
         >{{ translate('FeinwerkDataExploration_NoSecondDimension') }}</button>
         <SearchableList
@@ -70,7 +70,7 @@ import {
 import { GROUP_KEYS } from './labels';
 
 /**
- * "Columns (pivot)" (rows and pivot, 2026-11-24): a dimension whose top values become column
+ * "Columns (pivot)": a dimension whose top values become column
  * groups, and how many (3, 5, 10). Off while Matomo compares: the comparison wins, the pivot stays
  * in the link and comes back when the comparison ends.
  */

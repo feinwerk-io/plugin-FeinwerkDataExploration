@@ -10,7 +10,7 @@
 namespace Piwik\Plugins\FeinwerkDataExploration\Engine;
 
 /**
- * Which days a KPI card covers (design 2026-11-24), in calendar days of the website's timezone (a clock change never
+ * Which days a KPI card covers, in calendar days of the website's timezone (a clock change never
  * shifts a weekday):
  * - the number: the period, ending now when it includes today ("so far");
  * - the comparison: on a day the day before (previous), 7 days before (weekday) or 7, 14, 21 and 28 days before

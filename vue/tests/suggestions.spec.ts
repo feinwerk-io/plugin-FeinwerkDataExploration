@@ -19,7 +19,7 @@ const flushPromises = async () => {
   }
 };
 
-// Peter, 2026-11-25: "felder wo sinnvoll mit autovervollständigen", from Matomo's reports
+// value suggestions where they help, from Matomo's reports
 describe('suggestions for a filter value', () => {
   beforeEach(() => {
     jest.useFakeTimers();
@@ -82,7 +82,7 @@ describe('suggestions for a filter value', () => {
     expect(seen).toEqual([[]]);
   });
 
-  // release review 2026-11-25: a list for another column never lands on the field
+  // a list for another column never lands on the field
   it('cancel stops a waiting or running request', async () => {
     const load = jest.fn((dimension: string, text: string, abort: AbortController) => Promise.resolve(['Chrome']));
     const source = new SuggestionSource(load);

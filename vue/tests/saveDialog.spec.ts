@@ -68,7 +68,7 @@ describe('saving in the side panel (UI item 2)', () => {
     expect(document.activeElement).toBe(toggle.element);
   });
 
-  it('Delete moves the focus to its confirmation, and Cancel back to Delete', async () => {
+  it('Delete moves the focus to the safe Cancel of its confirmation, and Cancel back to Delete', async () => {
     const current = {
       id: 1, name: 'Mine', shared: false, owner: 'anna', canEdit: true, canDelete: true, kind: 'table',
       updated: '2026-11-21 10:00:00', state: {}, segment: '',
@@ -78,8 +78,11 @@ describe('saving in the side panel (UI item 2)', () => {
     await settle();
     (panel()?.querySelector('.fwde-savedialog__deleteask') as HTMLElement).click();
     await settle();
-    expect(document.activeElement).toBe(panel()?.querySelector('.fwde-savedialog__deleteyes'));
-    // UI review 2026-11-24 (F4): it says where else the exploration disappears
+    // Enter on the confirmation never deletes by accident: Cancel comes first and has the focus
+    expect(document.activeElement).toBe(panel()?.querySelector('.fwde-savedialog__deleteno'));
+    const confirm = Array.from(panel()?.querySelectorAll('.fwde-savedialog__deleteno, .fwde-savedialog__deleteyes') || []);
+    expect(confirm.map((b) => (b as HTMLElement).className.includes('deleteno'))).toEqual([true, false]);
+    // it says where else the exploration disappears
     expect(panel()?.querySelector('.fwde-savedialog__delete')?.textContent)
       .toContain('FeinwerkDataExploration_DeleteAlsoRemoves');
     (panel()?.querySelector('.fwde-savedialog__deleteno') as HTMLElement).click();
@@ -87,7 +90,7 @@ describe('saving in the side panel (UI item 2)', () => {
     expect(document.activeElement).toBe(panel()?.querySelector('.fwde-savedialog__deleteask'));
   });
 
-  // saved reports (2026-11-24): where the exploration shows in Matomo's menu
+  // saved reports: where the exploration shows in Matomo's menu
   it('offers the menu place and sends it with the save', async () => {
     const wrapper = dialog({
       menuSections: [
@@ -132,7 +135,7 @@ describe('saving in the side panel (UI item 2)', () => {
   });
 });
 
-// archived saved explorations (design 2026-11-25): a change that starts the history again says so before saving
+// archived saved explorations: a change that starts the history again says so before saving
 describe('the save panel and an archived history', () => {
   it('warns when a change cannot keep the history, only when changing a saved one', async () => {
     const current = {
@@ -156,7 +159,7 @@ describe('the save panel and an archived history', () => {
     quiet.unmount();
   });
 
-  // UI review 2026-11-26 F1: the note is a warning above the buttons, and Enter keeps the history
+  // the note is a warning above the buttons, and Enter keeps the history
   it('keeps the history by default while the note shows', async () => {
     const current = {
       id: 4, name: 'Pages', shared: true, owner: 'anna', canEdit: true, canDelete: true, kind: 'table' as const,
@@ -176,8 +179,11 @@ describe('the save panel and an archived history', () => {
     expect(form.lastElementChild).toBe(note);
     const asNew = document.querySelector('.fwde-savedialog__asnew') as HTMLButtonElement;
     const changes = document.querySelector('.fwde-savedialog__changes') as HTMLButtonElement;
-    expect([asNew.type, asNew.classList.contains('btn')]).toEqual(['submit', true]);
-    expect([changes.type, changes.classList.contains('btn')]).toEqual(['button', false]);
+    // one filled button, every other footer button Matomo's outlined one
+    expect([asNew.type, asNew.classList.contains('btn'), asNew.classList.contains('btn-outline')]).toEqual(['submit', true, false]);
+    expect([changes.type, changes.classList.contains('btn'), changes.classList.contains('btn-outline')])
+      .toEqual(['button', true, true]);
+    expect(document.querySelector('.fwde-savedialog__cancel')?.className).toContain('btn btn-outline');
     form.dispatchEvent(new Event('submit', { cancelable: true }));
     changes.click();
     expect((wrapper.emitted('save') || []).map((args) => (args[0] as { asNew: boolean }).asNew)).toEqual([true, false]);

@@ -202,7 +202,7 @@
     >{{ translate('FeinwerkDataExploration_PivotOvercountHint') }}</p>
     <p class="fwde-table__footer">
       {{ translate(rowCountKey(pivot.rows.length), formatNumber(pivot.rows.length)) }}
-      <!-- long values in full on request, quietly at the foot (Peter, 2026-12-01) -->
+      <!-- long values in full on request, quietly at the foot -->
       <button
         v-if="offersFullValues"
         type="button"
@@ -246,7 +246,7 @@ interface PivotGroup {
 }
 
 /**
- * A pivoted result (rows and pivot, 2026-11-24): the row dimensions on the left; one column group
+ * A pivoted result: the row dimensions on the left; one column group
  * per pivot value, then "Others" (the metrics whose rest is exact) and "Total", each with the
  * metrics; the total row first. Sorting by the row labels or a metric's Total.
  */
@@ -286,7 +286,7 @@ export default defineComponent({
   },
   computed: {
     /**
-     * the full values switch at the foot (2026-12-01): offered while it is on and where a
+     * the full values switch at the foot: offered while it is on and where a
      * dimension value is shortened
      */
     offersFullValues(): boolean {
@@ -317,7 +317,7 @@ export default defineComponent({
         ? 'FeinwerkDataExploration_OvercountHintVisitor'
         : 'FeinwerkDataExploration_OvercountHintVisit';
     },
-    /** a count can add up to more than its Total across the columns (final review, 2026-11-24) */
+    /** a count can add up to more than its Total across the columns */
     pivotOvercount(): boolean {
       return pivotOvercounts(this.state, this.catalog);
     },
@@ -416,7 +416,7 @@ export default defineComponent({
       return headAndTail(text)[1] !== '' ? breakParts(text) : [text];
     },
     /**
-     * whether a shortened value is cut on screen (UI review 2026-12-01, F2); measured after each
+     * whether a shortened value is cut on screen; measured after each
      * render and layout change, kept while the values show in full
      */
     measureCut(): void {
@@ -431,7 +431,7 @@ export default defineComponent({
     /** back from full values the link stays where it was (focus) until the next measurement */
     toggleFullValues(): void {
       if (this.state.fullValues) {
-        // keeps the focused link until the rows or the width change (release review 2026-12-01)
+        // keeps the focused link until the rows or the width change
         this.valuesCut = true;
         this.holdCut = true;
       }

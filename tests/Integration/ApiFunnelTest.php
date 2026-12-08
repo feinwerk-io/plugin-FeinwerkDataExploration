@@ -65,7 +65,7 @@ class ApiFunnelTest extends IntegrationTestCase
         parent::tearDown();
     }
 
-    /** Off by default (Peter, 2026-11-21): no funnel through the API either */
+    /** Off by default: no funnel through the API either */
     public function testRefusedWhileFunnelsAreOff(): void
     {
         self::funnels(false);

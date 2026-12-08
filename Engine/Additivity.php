@@ -16,7 +16,7 @@ use Piwik\Plugins\FeinwerkDataExploration\Catalog\MetricDefinition;
 use Piwik\Plugins\FeinwerkDataExploration\Definition\ExplorationDefinition;
 
 /**
- * Whether the rows of a table add up to its total (design 2026-11-20): every counted unit of every chosen metric
+ * Whether the rows of a table add up to its total: every counted unit of every chosen metric
  * belongs to exactly one row. Only then an "Others" row and a donut are exact; otherwise the table shows a hint. The
  * same rule as vue/src/additivity.ts.
  */
@@ -57,7 +57,7 @@ final class Additivity
     }
 
     /**
-     * Whether a metric's cells add up across the values of a pivot dimension (rows and pivot, 2026-11-24), so the
+     * Whether a metric's cells add up across the values of a pivot dimension (rows and pivot), so the
      * "Others" column of the rest is exact: a sum, and no visit counted under two values (an action pivot, or a time
      * pivot read at the action time, counts a visit under each of its values unless the metric counts actions).
      *

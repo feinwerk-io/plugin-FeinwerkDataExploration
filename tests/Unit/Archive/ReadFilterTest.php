@@ -13,7 +13,7 @@ use PHPUnit\Framework\TestCase;
 use Piwik\Plugins\FeinwerkDataExploration\Archive\ReadFilter;
 
 /**
- * Conditions applied to the added-up table of a period (design 2026-11-25): a metric condition holds for the period's
+ * Conditions applied to the added-up table of a period: a metric condition holds for the period's
  * total, and the text conditions of the same groups behave as the live SQL (Query/ExplorationQueryBuilder::textFilterSql).
  */
 class ReadFilterTest extends TestCase

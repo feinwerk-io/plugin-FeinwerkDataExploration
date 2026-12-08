@@ -12,7 +12,7 @@ namespace Piwik\Plugins\FeinwerkDataExploration\Archive;
 use Piwik\Plugins\FeinwerkDataExploration\Definition\ExplorationDefinition;
 
 /**
- * Which conditions an archive applies and which wait for the added-up period (design 2026-11-25). A condition on a
+ * Which conditions an archive applies and which wait for the added-up period. A condition on a
  * dimension holds for a row on every day alike, so the archive applies it. A condition on a metric ("visits > 100")
  * holds only for the period's total: under a top-level "all" an "all" group keeps its dimension conditions in the
  * archive and applies its metric conditions to the period, an "any" group with a metric condition moves whole to
@@ -59,7 +59,7 @@ final class FilterSplit
                     $read[] = ['match' => $groupMatch, 'filters' => array_map($plain, $filters)];
                     continue;
                 }
-                // an "all" group (final review 2026-11-26): its dimension conditions stay in the archive, its metric
+                // an "all" group: its dimension conditions stay in the archive, its metric
                 // conditions apply to the period
                 $metric = array_values(array_filter($filters, static fn (array $f): bool => $isMetric((string) $f['target'])));
                 $read[] = ['match' => $groupMatch, 'filters' => array_map($plain, $metric)];

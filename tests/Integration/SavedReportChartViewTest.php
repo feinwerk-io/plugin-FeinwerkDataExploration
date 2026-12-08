@@ -18,7 +18,7 @@ use Piwik\Tests\Framework\Mock\FakeAccess;
 use Piwik\Tests\Framework\TestCase\IntegrationTestCase;
 
 /**
- * A saved report shown as bars or a donut sets only properties its view declares (2026-11-30: Matomo 5.14.3 showed
+ * A saved report shown as bars or a donut sets only properties its view declares (Matomo 5.14.3 showed
  * "Creation of dynamic property Piwik\ViewDataTable\Config::$disable_row_evolution is deprecated" for another
  * plugin's saved report; Matomo declares that property for its HTML table only, and PHP 8.2 reports every other).
  *

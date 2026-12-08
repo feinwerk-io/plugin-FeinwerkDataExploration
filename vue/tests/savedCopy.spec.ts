@@ -110,7 +110,7 @@ describe('managing shared explorations in the side panel (UI item 3)', () => {
   });
 });
 
-// Peter, 2026-11-25: everyone manages (and deletes) their own explorations in the panel
+// everyone manages (and deletes) their own explorations in the panel
 describe('the manage link without admin access', () => {
   const own = {
     id: 3, name: 'Mine', shared: false, owner: 'anna', canEdit: true, canDelete: true, kind: 'table' as const,

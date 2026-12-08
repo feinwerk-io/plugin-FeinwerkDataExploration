@@ -12,8 +12,8 @@ namespace Piwik\Plugins\FeinwerkDataExploration\tests\Integration;
 use Piwik\Config;
 
 /**
- * Turns funnels on or off in the test's config ([FeinwerkDataExploration] funnel = 1; off by default since
- * 2026-11-21). Call funnels(false) in tearDown, so no other test inherits the switch.
+ * Turns funnels on or off in the test's config ([FeinwerkDataExploration] funnel = 1; off by default).
+ * Call funnels(false) in tearDown, so no other test inherits the switch.
  */
 trait FunnelsSwitch
 {

@@ -3,9 +3,10 @@
  * @license https://www.gnu.org/licenses/gpl-3.0.html GPL v3 or later
  */
 
-// The tip line together with the kit's javascripts/promo.js (version 6, kit PageFilterReport f7a8448; Peter, 2026-11-25:
-// "Kurzer Linktext"): a bare line still wider than its place gets fwpromo-line--short, which shows the connector link's
-// short form, but only where the link has one. jsdom has no layout, so the widths are set by hand; the real widths in
+// The tip line together with the kit's javascripts/promo.js (version 6, kit PageFilterReport
+// f7a8448): a bare line still wider than its place gets fwpromo-line--short, which shows the
+// connector link's short form, but only where the link has one. jsdom has no layout, so the
+// widths are set by hand; the real widths in
 // five languages are measured by tests/js/run-promo-check.sh with the kit's markup, which PromoLine.vue renders (see
 // promoLine.spec.ts). In its own file: the script stays loaded in this page (its version guard and its listeners).
 import * as fs from 'fs';

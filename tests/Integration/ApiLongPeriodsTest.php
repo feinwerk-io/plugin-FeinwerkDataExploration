@@ -21,8 +21,7 @@ use Piwik\Tests\Framework\Mock\FakeAccess;
 use Piwik\Tests\Framework\TestCase\IntegrationTestCase;
 
 /**
- * Longer periods for websites that are not too big (Peter, 2026-11-30: "kann man die zeiträume ggf. erweitern, wenn
- * die Seite nicht zu riesig ist?", "wie empfohlen umsetzen"): over the longest period in days and up to 366 days an
+ * Longer periods for websites that are not too big: over the longest period in days and up to 366 days an
  * exploration runs when the chosen period has at most longPeriodVisits visits; larger websites keep the 31 days.
  *
  * @group FeinwerkDataExploration

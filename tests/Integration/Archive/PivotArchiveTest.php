@@ -20,7 +20,7 @@ use Piwik\Tests\Framework\Mock\FakeAccess;
 use Piwik\Tests\Framework\TestCase\IntegrationTestCase;
 
 /**
- * Pivots in the archive (design 2026-11-25, Peter: "2a"): every pivot value per row is stored, and a period shows its
+ * Pivots in the archive: every pivot value per row is stored, and a period shows its
  * own top values under every row, with an exact "Others" where every metric adds up.
  *
  * @group FeinwerkDataExploration
@@ -93,7 +93,7 @@ class PivotArchiveTest extends IntegrationTestCase
 
     /**
      * Actions without a value of the pivot (events have no page title) stay out of the archived pivot level as they
-     * stay out of the live one, also out of "Others" (release review 2026-12-01).
+     * stay out of the live one, also out of "Others".
      */
     public function testActionsWithoutAPivotValueStayOutOfOthersAsLive(): void
     {

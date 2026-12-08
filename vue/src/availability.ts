@@ -44,7 +44,7 @@ export function metricReasons(state: ExplorationState, catalog: Catalog): Reason
       reason = 'FeinwerkDataExploration_ReasonMaxMetrics';
     } else if (!state.metrics.includes(metric.id)
       && columns * (state.metrics.length + 1) > MAX_PIVOT_CELLS) {
-      // rows and pivot (2026-11-24): pivot values times metrics at most 60
+      // rows and pivot: pivot values times metrics at most 60
       reason = 'FeinwerkDataExploration_ReasonPivotCells';
     } else if (metric.kind !== null
       && actionDimensions.some((d) => !d.kinds.includes(metric.kind as string))) {

@@ -15,12 +15,11 @@ use Piwik\Piwik;
 use Piwik\Plugins\FeinwerkDataExploration\Catalog\DimensionDefinition;
 
 /**
- * Suggestions for a filter's value (Peter, 2026-11-25: "felder wo sinnvoll mit autovervollständigen", the source he chose:
- * Matomo's reports). A dimension with a Matomo report asks that archived report for the page's period, never the raw
- * data: the typed text as Matomo's own report search (filter_pattern, literal here, case-insensitive), the most visited
- * first, at most LIMIT values, as the exploration's table shows them (page URLs without the scheme). The coded
- * dimensions whose every value the plugin knows (weekday, hour, ...) answer from that list. A report that is missing or
- * fails gives no suggestions; the field works as before.
+ * Suggestions for a filter's value, from Matomo's reports. A dimension with a Matomo report asks that archived report
+ * for the page's period, never the raw data: the typed text as Matomo's own report search (filter_pattern, literal
+ * here, case-insensitive), the most visited first, at most LIMIT values, as the exploration's table shows them (page
+ * URLs without the scheme). The coded dimensions whose every value the plugin knows (weekday, hour, ...) answer from
+ * that list. A report that is missing or fails gives no suggestions; the field works as before.
  */
 final class FilterSuggestions
 {

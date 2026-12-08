@@ -25,7 +25,7 @@ describe('periodStart', () => {
   });
 
   it('returns null for anything else', () => {
-    // a year is a period of the exploration since 2026-11-30 (longer periods for smaller websites)
+    // a year is a period of the exploration (longer periods for smaller websites)
     expect(periodStart('year', '2026-03-29', TODAY)).toBe('2026-01-01');
     expect(periodStart('decade', '2026-03-29', TODAY)).toBeNull();
     expect(periodStart('day', 'soon', TODAY)).toBeNull();
@@ -51,7 +51,7 @@ describe('periodDays', () => {
     expect(periodDays('month', '2026-02-10', today)).toHaveLength(28);
   });
 
-  // longer periods for smaller websites (2026-11-30): a year and up to 366 days
+  // longer periods for smaller websites: a year and up to 366 days
   it('lists the days of a year and of long ranges', () => {
     const year = periodDays('year', '2025-06-01', today);
     expect(year).toHaveLength(365);

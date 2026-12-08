@@ -11,17 +11,16 @@ namespace Piwik\Plugins\FeinwerkDataExploration\Promo;
 
 /**
  * Feinwerk promotion kit: the paid Feinwerk plugins a free plugin recommends when the Marketplace Connector cannot
- * (missing, older than its paidPluginRecommendations() helper, or not connected to the store). Peter, 2026-11-16:
- * "Wieso wird Werbung nur angezeigt für jene mit Marketplace bzw. Store-Verbindung? ... Deshalb veröffentlichen wir ja
- * kostenloses Plugins, um Werbereichweite zu bekommen!" (docs/promotions.md).
+ * (missing, older than its paidPluginRecommendations() helper, or not connected to the store): free plugins are there
+ * to reach users, so their recommendations must not depend on a Marketplace or store connection (docs/promotions.md).
  *
- * The list is what the store sells today, in its order (plugins.feinwerk.io session, 2026-11-16); never parked plugins
- * (FeinwerkAdCostImport). Like the connector, it recommends only what this Matomo can install: per plugin the lowest
- * Matomo version of its stable build on the 5 and the 6 line ('' = no stable build on that line yet; store DB,
- * 2026-11-24: every paid plugin has one for Matomo 6) and the lowest PHP version of those builds (plugin.json require.php). Names and one-liners live in lang/*.json (keys PaidPlugin<Stem>Name / PaidPlugin<Stem>Text),
- * the store URLs only here (Peter, 2026-11-11, Matomo Marketplace). No prices (they change), no pictures, nothing
- * requested from outside. Refresh the list and the texts from the store with each release; when the connector is
- * connected its live list wins.
+ * The list is what the store sells today, in its order; never parked plugins (FeinwerkAdCostImport). Like the
+ * connector, it recommends only what this Matomo can install: per plugin the lowest Matomo version of its stable build
+ * on the 5 and the 6 line ('' = no stable build on that line yet; so far every paid plugin has one for Matomo 6) and
+ * the lowest PHP version of those builds (plugin.json require.php). Names and one-liners live in lang/*.json (keys
+ * PaidPlugin<Stem>Name / PaidPlugin<Stem>Text), the store URLs only here (the Matomo Marketplace allows no URL in the
+ * translation files). No prices (they change), no pictures, nothing requested from outside. Refresh the list and the
+ * texts from the store with each release; when the connector is connected its live list wins.
  */
 final class PaidPluginCatalog
 {

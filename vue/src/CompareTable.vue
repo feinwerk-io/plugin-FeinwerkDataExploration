@@ -196,7 +196,7 @@
     >{{ translate(overcountKey) }}</p>
     <p class="fwde-table__footer">
       {{ translate(rowCountKey(dataRows.length), formatNumber(dataRows.length)) }}
-      <!-- long values in full on request, quietly at the foot (Peter, 2026-12-01) -->
+      <!-- long values in full on request, quietly at the foot -->
       <button
         v-if="offersFullValues"
         type="button"
@@ -267,7 +267,7 @@ export default defineComponent({
   data() {
     return {
       MAX_DIMENSIONS,
-      /** two dimensions: the first at its natural width while the table fits (Peter, 2026-11-23) */
+      /** two dimensions: the first at its natural width while the table fits */
       roomy: true,
       /** the scroller's last width; a shrunk table tries again only when it widens */
       boxWidth: 0,
@@ -285,7 +285,7 @@ export default defineComponent({
   },
   computed: {
     /**
-     * the full values switch at the foot (2026-12-01): offered while it is on and where a
+     * the full values switch at the foot: offered while it is on and where a
      * dimension value is shortened
      */
     offersFullValues(): boolean {
@@ -299,7 +299,7 @@ export default defineComponent({
         ? 'FeinwerkDataExploration_ShortenValues'
         : 'FeinwerkDataExploration_ShowFullValues');
     },
-    /** why the rows can add up to more than the total (design 2026-11-20), '' when they add up */
+    /** why the rows can add up to more than the total, '' when they add up */
     overcountKey(): string {
       const unit = overcountUnit(this.state, this.catalog);
       if (!unit) {
@@ -331,7 +331,7 @@ export default defineComponent({
     /**
      * With two dimensions and only short values in the first one, the first column is only as
      * wide as its values: the free width goes behind the second dimension, so both dimensions stay
-     * together on the left (Peter, 2026-11-17). A first dimension with long values (page URLs)
+     * together on the left. A first dimension with long values (page URLs)
      * keeps the free width, it needs it.
      */
     firstDimensionFits(): boolean {
@@ -437,7 +437,7 @@ export default defineComponent({
       return headAndTail(text)[1] !== '' ? breakParts(text) : [text];
     },
     /**
-     * whether a shortened value is cut on screen (UI review 2026-12-01, F2); measured after each
+     * whether a shortened value is cut on screen; measured after each
      * render and layout change, kept while the values show in full
      */
     measureCut(): void {
@@ -452,7 +452,7 @@ export default defineComponent({
     /** back from full values the link stays where it was (focus) until the next measurement */
     toggleFullValues(): void {
       if (this.state.fullValues) {
-        // keeps the focused link until the rows or the width change (release review 2026-12-01)
+        // keeps the focused link until the rows or the width change
         this.valuesCut = true;
         this.holdCut = true;
       }

@@ -11,7 +11,7 @@ import { CATALOG, LIMITS } from './fixtures';
 // Matomo 5 runs the specs with Jest; CoreHome is Matomo's UMD global, so the mock is virtual
 jest.mock('CoreHome', () => ({
   translate: (key: string) => key,
-  // suggestions for a filter's value (2026-11-25)
+  // suggestions for a filter's value
   AjaxHelper: {
     fetch: (params: { method: string, text: string }) => Promise.resolve(
       params.method === 'FeinwerkDataExploration.getFilterSuggestions' ? [`${params.text}efox`, `${params.text}ebird`] : [],
@@ -134,6 +134,8 @@ describe('filters in the side panel with Apply (UI item 4)', () => {
     await wrapper.setProps({ open: true });
     await settle();
     type(inPanel<HTMLInputElement>('.fwde-filters__field--value input') as HTMLInputElement, 'chrome');
+    // a secondary footer button: Matomo's outlined button next to the filled Apply
+    expect(inPanel<HTMLElement>('.fwde-filters__cancel')?.className).toContain('btn btn-outline');
     inPanel<HTMLElement>('.fwde-filters__cancel')?.click();
     await settle();
     expect(wrapper.emitted('apply')).toBeUndefined();
@@ -153,7 +155,7 @@ describe('filters in the side panel with Apply (UI item 4)', () => {
   });
 });
 
-describe('"is empty" and "is not empty" in the panel (2026-11-25)', () => {
+describe('"is empty" and "is not empty" in the panel', () => {
   afterEach(() => {
     mounted.splice(0).forEach((wrapper) => wrapper.unmount());
     while (document.body.firstChild) {
@@ -173,7 +175,7 @@ describe('"is empty" and "is not empty" in the panel (2026-11-25)', () => {
     }
     await settle();
     expect(inPanel('.fwde-filters__field--value')).toBeNull();
-    // what "empty" means, under the condition (UI review 2026-11-25, W2)
+    // what "empty" means, under the condition
     expect(inPanel('.fwde-filters__help')?.textContent).toContain('FeinwerkDataExploration_FilterEmptyHelp');
     (inPanel<HTMLElement>('.fwde-filters__apply') as HTMLElement).click();
     await settle();
@@ -182,7 +184,7 @@ describe('"is empty" and "is not empty" in the panel (2026-11-25)', () => {
   });
 });
 
-describe('suggestions under the value field (2026-11-25)', () => {
+describe('suggestions under the value field', () => {
   afterEach(() => {
     mounted.splice(0).forEach((wrapper) => wrapper.unmount());
     while (document.body.firstChild) {
@@ -214,7 +216,7 @@ describe('suggestions under the value field (2026-11-25)', () => {
   });
 });
 
-describe('Apply with an incomplete filter (UI review 2026-11-23, F3)', () => {
+describe('Apply with an incomplete filter', () => {
   afterEach(() => {
     mounted.splice(0).forEach((wrapper) => wrapper.unmount());
     while (document.body.firstChild) {
@@ -300,7 +302,7 @@ describe('Apply with an incomplete filter (UI review 2026-11-23, F3)', () => {
   });
 });
 
-describe('filter groups in the panel (2026-11-23)', () => {
+describe('filter groups in the panel', () => {
   afterEach(() => {
     mounted.splice(0).forEach((wrapper) => wrapper.unmount());
     while (document.body.firstChild) {
@@ -407,7 +409,7 @@ describe('filter groups in the panel (2026-11-23)', () => {
     }]]);
   });
 
-  it('a pattern only the database knows goes through; a too long one stays, marked (final review 2026-11-24)', async () => {
+  it('a pattern only the database knows goes through; a too long one stays, marked', async () => {
     const wrapper = grouped('');
     await wrapper.setProps({ open: true });
     await settle();

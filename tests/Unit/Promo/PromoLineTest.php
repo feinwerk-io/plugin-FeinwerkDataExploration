@@ -125,7 +125,7 @@ class PromoLineTest extends TestCase
         self::assertSame([0, true], [$demo['dismissDays'], $demo['demo']]);
     }
 
-    /** Peter, 2026-11-11: "vermehrt": the connector message about every second time, the others in turn between. */
+    /** the connector message more often: about every second time, the others in turn between. */
     public function test_the_connector_message_shows_about_every_second_time(): void
     {
         $candidates = ['campaigns', 'hosting', 'connector', 'sentinel'];
@@ -163,7 +163,7 @@ class PromoLineTest extends TestCase
             [$admin['url'], $admin['external'], $admin['note']]);
         self::assertSame('[FeinwerkDataExploration_PromoConnectorLink]', $admin['link']);
 
-        // where this plugin's installer page is offered, the super user goes there (Peter, 2026-11-23: "Auf den Installer")
+        // where this plugin's installer page is offered, the super user goes there
         $installer = PromoLine::variables('connector', 'de', $translate, 'line', false, ['superUser' => true, 'marketplace' => true, 'installer' => true]);
         self::assertSame(['index.php?module=FeinwerkDataExploration&action=connectorInstaller', false, ''],
             [$installer['url'], $installer['external'], $installer['note']]);
@@ -171,7 +171,7 @@ class PromoLineTest extends TestCase
         self::assertTrue($adminInstaller['external'], 'admins cannot use the installer');
     }
 
-    /** Matomo for WordPress (Peter, 2026-11-17: "Dort nicht werben"): no connector message there, in demo too. */
+    /** Matomo for WordPress: no connector message there, in demo too. */
     public function test_no_connector_message_inside_wordpress(): void
     {
         $nothing = static function (): bool {
@@ -189,7 +189,7 @@ class PromoLineTest extends TestCase
 
     /**
      * current()'s decisions, through lineFor(): WordPress and a super user without a usable Marketplace get no connector
-     * message (Peter, 2026-11-17), a super user with one the Marketplace link, an admin plugins.matomo.org plus the note
+     * message, a super user with one the Marketplace link, an admin plugins.matomo.org plus the note
      * who can install it.
      */
     public function test_the_line_for_each_kind_of_user(): void
@@ -307,7 +307,7 @@ class PromoLineTest extends TestCase
         }
     }
 
-    /** Only the connector message has a short link for narrow lines (Peter, 2026-11-25: "Kurzer Linktext"). */
+    /** Only the connector message has a short link for narrow lines. */
     public function test_the_connector_message_has_a_short_link(): void
     {
         $translate = static function (string $key): string {
@@ -396,9 +396,9 @@ class PromoLineTest extends TestCase
     }
 
     /**
-     * Regression (kit release review 2026-11-20, PFR 0bbee14): without automatic updates (enable_auto_update = 0 or
-     * multi_server_environment) Matomo's Marketplace offers a ZIP download instead of Install, the case Peter ruled out
-     * ("Dann keine Nachricht"). The connector link into the Marketplace needs all four of Matomo's conditions.
+     * Regression (kit PFR 0bbee14): without automatic updates (enable_auto_update = 0 or multi_server_environment)
+     * Matomo's Marketplace offers a ZIP download instead of Install, a case that gets no connector message.
+     * The connector link into the Marketplace needs all four of Matomo's conditions.
      */
     public function test_the_marketplace_counts_as_usable_only_where_matomo_offers_its_install_button(): void
     {
@@ -410,7 +410,7 @@ class PromoLineTest extends TestCase
     }
 
     /**
-     * Peter's decision 8 of 2026-11-23 (Campaign Manager): the campaigns tip in three steps. Active: its overview, none
+     * The campaigns tip for Campaign Manager in three steps. Active: its overview, none
      * once connected; installed but switched off: none; not installed: install once listed, else today's tip. Demo
      * always shows a step.
      */

@@ -91,7 +91,7 @@ class LabelFilterResolverTest extends TestCase
         $this->assertSame(['values' => [''], 'includeNull' => true], $resolver->resolve($this->dimension('coded', 'country'), 'contains', 'unk', 1));
     }
 
-    /** Filter groups (2026-11-23): the negated edges return their positive matches, the query builder negates them */
+    /** Filter groups: the negated edges return their positive matches, the query builder negates them */
     public function testNotStartsWithAndNotEndsWithReturnThePositiveMatches(): void
     {
         $resolver = new LabelFilterResolver(fn () => ['1', '2', '3']);

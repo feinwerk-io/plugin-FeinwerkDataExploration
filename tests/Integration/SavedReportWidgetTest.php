@@ -20,7 +20,7 @@ use Piwik\Widget\WidgetContainerConfig;
 use Piwik\Widget\WidgetsList;
 
 /**
- * Saved explorations as reports (2026-11-24): one dashboard widget per exploration the user may see, the report with
+ * Saved explorations as reports: one dashboard widget per exploration the user may see, the report with
  * its footer ("Open in exploration" and the feedback line) in one container.
  *
  * @group FeinwerkDataExploration
@@ -84,7 +84,7 @@ class SavedReportWidgetTest extends IntegrationTestCase
         $this->assertStringContainsString('vue-entry="FeinwerkDataExploration.SavedReportFooter"', $html);
         $this->assertStringContainsString('fwdeSaved=' . $shared, html_entity_decode($html));
         $this->assertStringContainsString('subcategory=FeinwerkDataExploration_FreeFormTable', html_entity_decode($html));
-        // the support link: the page hides it in a dashboard widget only (house rule; release review 2026-11-25)
+        // the support link: the page hides it in a dashboard widget only (house rule)
         $this->assertStringContainsString('"supportUrl":"https:', html_entity_decode($html));
 
         // another user's private exploration: nothing
@@ -92,10 +92,10 @@ class SavedReportWidgetTest extends IntegrationTestCase
         $this->assertSame('', (new Controller())->reportFooter());
     }
 
-    /** UI review 2026-11-26 F2: a period longer than an exploration covers opens its last days, never the error */
+    /** a period longer than an exploration covers opens its last days, never the error */
     public function testFooterOpensTheLastDaysOfALongPeriod(): void
     {
-        // without longer periods (2026-11-30); with them a year that fits stays (ApiLongPeriodsTest)
+        // without longer periods; with them a year that fits stays (ApiLongPeriodsTest)
         \Piwik\Piwik::addAction('FeinwerkDataExploration.getLimits', function (\Piwik\Plugins\FeinwerkDataExploration\Engine\Limits &$limits) {
             $limits = new \Piwik\Plugins\FeinwerkDataExploration\Engine\Limits(longPeriodVisits: 0);
         });
@@ -114,7 +114,7 @@ class SavedReportWidgetTest extends IntegrationTestCase
         $this->assertStringContainsString('period=month&date=2025-06-15', $html);
     }
 
-    /** the KPI card widget (2026-11-24): the card's entry for visible cards, no support link, nothing otherwise */
+    /** the KPI card widget: the card's entry for visible cards, no support link, nothing otherwise */
     public function testCardWidgetAction(): void
     {
         FakeAccess::clearAccess(false, [], [1], 'anna', [1]);
@@ -137,7 +137,7 @@ class SavedReportWidgetTest extends IntegrationTestCase
     }
 
     /**
-     * UI review 2026-11-24 (F1): an embed (Widgetize, disableLink=1) is seen by the website's own viewers, so the saved
+     * an embed (Widgetize, disableLink=1) is seen by the website's own viewers, so the saved
      * report's footer stays empty and the card keeps its number without "Open in exploration" and the feedback line.
      */
     public function testEmbedsShowNoFooter(): void
@@ -165,7 +165,7 @@ class SavedReportWidgetTest extends IntegrationTestCase
     }
 
     /**
-     * Release review 2026-11-25: explorations saved as a bar chart or a donut, and saved filters the server cannot use
+     * Explorations saved as a bar chart or a donut, and saved filters the server cannot use
      * (a pattern that does not compile, a number that is not finite), never break Matomo's widget list.
      */
     public function testChartViewsAndUnusableFiltersKeepTheWidgetList(): void
@@ -192,7 +192,7 @@ class SavedReportWidgetTest extends IntegrationTestCase
     }
 
     /**
-     * UI review 2026-11-25 (F1): the report's own menu page shows its title and Matomo's card; a dashboard widget or an
+     * The report's own menu page shows its title and Matomo's card; a dashboard widget or an
      * embed (widget=1), whose header names it, shows no second title.
      */
     public function testTitleOnTheMenuPageNotInADashboard(): void
@@ -205,7 +205,6 @@ class SavedReportWidgetTest extends IntegrationTestCase
             $_GET['widget'] = 1;
             $dashboard = \Piwik\ViewDataTable\Factory::build('table', 'FeinwerkDataExploration.getSavedReport', 'FeinwerkDataExploration.getSavedReport', true);
             // Matomo 6's Widgetize embed of a container: the child draws its own header, the only place for the name
-            // (release review 2026-11-25)
             $_GET['own_report_header'] = 1;
             $embed = \Piwik\ViewDataTable\Factory::build('table', 'FeinwerkDataExploration.getSavedReport', 'FeinwerkDataExploration.getSavedReport', true);
         } finally {
@@ -224,7 +223,7 @@ class SavedReportWidgetTest extends IntegrationTestCase
     }
 
     /** @return string[] the saved explorations' container ids in the widget list */
-    /** a KPI card (2026-11-24) is one widget, the card, under Explorations; no report container */
+    /** a KPI card is one widget, the card, under Explorations; no report container */
     public function testCardIsOneWidget(): void
     {
         FakeAccess::clearAccess(false, [], [1], 'anna', [1]);

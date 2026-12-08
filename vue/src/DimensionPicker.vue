@@ -33,7 +33,7 @@
         <button
           v-if="slot > 0 && dimensions.length > slot"
           type="button"
-          class="btn-flat fwde-picker__none"
+          class="btn btn-outline fwde-picker__none"
           @click="choose(slot, null)"
         >{{ translate('FeinwerkDataExploration_NoSecondDimension') }}</button>
         <SearchableList

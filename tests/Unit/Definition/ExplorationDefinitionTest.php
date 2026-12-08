@@ -57,7 +57,7 @@ class ExplorationDefinitionTest extends TestCase
         $this->assertRejected('{"dimensions": ["browser", "browser"], "metrics": ["nb_visits"]}', 'FeinwerkDataExploration_ErrorDuplicateDimension', ['browser']);
     }
 
-    /** up to three since rows and pivot (2026-11-24) */
+    /** up to three since rows and pivot */
     public function testZeroOrFourDimensionsRejected(): void
     {
         $this->assertRejected('{"dimensions": [], "metrics": ["nb_visits"]}', 'FeinwerkDataExploration_ErrorDimensionCount');
@@ -67,7 +67,7 @@ class ExplorationDefinitionTest extends TestCase
 
     public function testZeroOrSixMetricsRejected(): void
     {
-        // up to ten since 2026-11-24 (testTenMetricsAcceptedElevenRefused)
+        // up to ten since more metrics (testTenMetricsAcceptedElevenRefused)
         $this->assertRejected('{"dimensions": ["browser"], "metrics": []}', 'FeinwerkDataExploration_ErrorMetricCount', [10]);
         $this->assertCount(6, $this->parse(
             '{"dimensions": ["browser"], "metrics": ["nb_visits", "nb_actions", "bounce_rate", "revenue", "nb_events", "nb_outlinks"]}'
@@ -231,7 +231,7 @@ class ExplorationDefinitionTest extends TestCase
         $this->assertSame($hundred, $definition->filters[0]['value']);
     }
 
-    /** More metrics (2026-11-24): a goal's metrics of the website, up to ten metrics */
+    /** More metrics: a goal's metrics of the website, up to ten metrics */
     public function testPerGoalMetricOfTheWebsiteAccepted(): void
     {
         $metrics = new MetricCatalog(fn (int $idSite) => [3 => 'Newsletter'], fn (int $idSite) => false);
@@ -254,7 +254,7 @@ class ExplorationDefinitionTest extends TestCase
         $this->assertRejected('{"dimensions": ["browser"], "metrics": [' . $ten . ', "revenue"]}', 'FeinwerkDataExploration_ErrorMetricCount', [10]);
     }
 
-    /** rows and pivot (2026-11-24): up to three row dimensions */
+    /** rows and pivot: up to three row dimensions */
     public function testThreeDimensionsAcceptedFourRefused(): void
     {
         $three = $this->parse('{"dimensions": ["browser", "deviceType", "pageTitle"], "metrics": ["nb_visits"],'

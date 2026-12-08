@@ -72,7 +72,7 @@ describe('tip line (Feinwerk promotion kit)', () => {
       .toEqual(['_blank', 'Your Matomo super user can install it.']);
   });
 
-  // kit f7a8448 (promo.js 6, _promo.twig; Peter, 2026-11-25: "Kurzer Linktext"): the connector link carries its full
+  // kit f7a8448 (promo.js 6, _promo.twig): the connector link carries its full
   // and its short form, promo.js shows the short one only on a line too narrow for the full one (fwpromo-line--short).
   // tests/js/promo.check.js measures the kit's markup, so the link must hold exactly these two spans.
   const connector = {

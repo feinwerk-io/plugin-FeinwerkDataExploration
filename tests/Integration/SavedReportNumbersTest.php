@@ -21,7 +21,7 @@ use Piwik\Tests\Framework\TestCase\IntegrationTestCase;
 use Piwik\Translation\Translator;
 
 /**
- * Numbers in a saved report are formatted once (Peter, 2026-11-30: "14,46" visits instead of 14.459, "2,1" conversions
+ * Numbers in a saved report are formatted once (they showed "14,46" visits instead of 14.459, "2,1" conversions
  * instead of 2.097). Matomo's table formats every cell with its number filter, which reads an already formatted German
  * "1.234" as 1.234; so counts and plain numbers stay raw numbers in the API, as in Matomo's own reports, and only money,
  * rates and durations are formatted by their metric (their text is no plain number).

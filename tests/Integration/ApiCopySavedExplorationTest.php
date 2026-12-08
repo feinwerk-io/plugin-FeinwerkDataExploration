@@ -100,7 +100,7 @@ class ApiCopySavedExplorationTest extends IntegrationTestCase
         $this->assertNotSame('', $result['message']);
     }
 
-    /** more metrics (2026-11-24): a goal's metrics name the goal by its id, wherever the state names a metric */
+    /** more metrics: a goal's metrics name the goal by its id, wherever the state names a metric */
     public function testPerGoalMetricsAreMappedByGoalName(): void
     {
         $this->as('anna', [1, 2, 3]);
@@ -120,7 +120,7 @@ class ApiCopySavedExplorationTest extends IntegrationTestCase
         ], $this->onlySaved(2)['state']);
     }
 
-    /** a KPI card's metric is mapped as the exploration's (2026-11-24) */
+    /** a KPI card's metric is mapped as the exploration's */
     public function testCardMetricIsMappedByGoalName(): void
     {
         $this->as('anna', [1, 2, 3]);
@@ -149,7 +149,7 @@ class ApiCopySavedExplorationTest extends IntegrationTestCase
             $result['message']);
     }
 
-    /** saved reports (2026-11-24): the menu place travels along; Ecommerce needs an e-commerce website */
+    /** saved reports: the menu place travels along; Ecommerce needs an e-commerce website */
     public function testEcommercePlaceFallsBackToExplorations(): void
     {
         Fixture::createWebsite('2026-01-01 00:00:00', 1);  // site 4, e-commerce
@@ -238,7 +238,7 @@ class ApiCopySavedExplorationTest extends IntegrationTestCase
         $this->assertNull($this->onlySaved(3));
     }
 
-    /** rows and pivot (2026-11-24): a custom pivot dimension is mapped as the row dimensions */
+    /** rows and pivot: a custom pivot dimension is mapped as the row dimensions */
     public function testCustomPivotDimensionIsMappedByNameOrTheSiteIsSkipped(): void
     {
         $dimensions = CustomDimensionsApi::getInstance();
@@ -273,7 +273,7 @@ class ApiCopySavedExplorationTest extends IntegrationTestCase
     /**
      * Custom dimension ids are numbered per website: "dimension1" of the segment means "Customer type" here and "Page
      * author" on site 2. The copy filters on the target's dimension of the same name and scope, or the site is skipped;
-     * a segment that is valid on the target is not enough (pre-release review, 2026-11-17).
+     * a segment that is valid on the target is not enough.
      */
     public function testSegmentCustomDimensionsAreMappedByNameOrTheSiteIsSkipped(): void
     {

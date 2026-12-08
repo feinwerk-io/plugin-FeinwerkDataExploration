@@ -12,8 +12,8 @@ namespace Piwik\Plugins\FeinwerkDataExploration\Archive;
 use Piwik\Option;
 
 /**
- * Days an exploration's archive could not be built (design 2026-11-25: a failed or refused day gets no marker, Matomo
- * would never build it again): the hourly task invalidates them again, at most MAX_TRIES times per day. One option per
+ * Days an exploration's archive could not be built (a failed or refused day gets no marker, Matomo would never build
+ * it again): the hourly task invalidates them again, at most MAX_TRIES times per day. One option per
  * exploration (`fw_dataexploration.archive_retry.<idSaved>`, JSON day => tries).
  */
 final class RetryList

@@ -14,7 +14,7 @@ jest.mock('CoreHome', () => ({
 // Matomo 5's CoreHome declarations for Jest lack `Matomo` (the build has it): the export links are not under test here
 jest.mock('../src/exportLink', () => ({ exportUrl: () => '', funnelExportUrl: () => '' }));
 
-describe('full values (Peter, 2026-12-01)', () => {
+describe('full values', () => {
   it('is no control of the report header: the switch sits at the foot of the table', () => {
     const toolbar = mount(ExplorationToolbar, {
       props: { state: { limit: 100, fullValues: false }, maxRows: 1000, view: 'table' },
@@ -33,7 +33,7 @@ describe('toolbar of a page without table state (funnel)', () => {
   });
 });
 
-describe('"Copy link" never fails silently (UI review 2026-11-23, F4)', () => {
+describe('"Copy link" never fails silently', () => {
   const flush = () => new Promise((resolve) => { setTimeout(resolve, 0); });
   const original = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
   const setClipboard = (value: unknown) => {

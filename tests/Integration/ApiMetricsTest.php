@@ -75,7 +75,7 @@ class ApiMetricsTest extends IntegrationTestCase
         }
     }
 
-    /** more metrics (2026-11-24): a website's goals and e-commerce, each metric with unit, aggregation and goal */
+    /** more metrics: a website's goals and e-commerce, each metric with unit, aggregation and goal */
     public function testGoalsAndEcommerceMetricsOfTheWebsite(): void
     {
         Fixture::createWebsite('2026-01-01 00:00:00', 1);

@@ -21,8 +21,8 @@ use Piwik\Tests\Framework\TestCase\IntegrationTestCase;
 use Piwik\Translation\Translator;
 
 /**
- * An expanded row of a saved report names its own dimension (Peter, 2026-11-30: "die Überschrift der zweiten Dimension
- * im gespeicherten Bericht [ist] die gleiche wie für die erste Dimension"). Matomo loads a row's sub table as a table of
+ * An expanded row of a saved report names its own dimension (its header named the first dimension again).
+ * Matomo loads a row's sub table as a table of
  * its own inside the row, with its own header; the report asks the same API method for every level, so the header has
  * to follow the level of the table it shows: live (sub table ids from the label path) and archived (Matomo's ids).
  *

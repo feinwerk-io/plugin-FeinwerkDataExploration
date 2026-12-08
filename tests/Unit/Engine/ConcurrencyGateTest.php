@@ -37,7 +37,7 @@ class ConcurrencyGateTest extends TestCase
         $this->assertSame([900], $backend->ttls);
     }
 
-    /** saved reports (2026-11-24): a report waits for a slot the page would answer "busy" for */
+    /** saved reports: a report waits for a slot the page would answer "busy" for */
     public function testGateWaitsForAFreedSlot(): void
     {
         $backend = $this->backend(2);

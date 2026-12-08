@@ -4,7 +4,7 @@
  */
 import { formatMetric, Formatters } from './format';
 
-/** A KPI card as FeinwerkDataExploration.getKpiCard returns it (2026-11-24). */
+/** A KPI card as FeinwerkDataExploration.getKpiCard returns it. */
 export interface KpiCardData {
   title: string;
   metric: string;

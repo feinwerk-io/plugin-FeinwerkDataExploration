@@ -40,7 +40,7 @@ function items(catalog: Catalog): ListItem[] {
   return (picker(catalog).vm as unknown as { items: ListItem[] }).items;
 }
 
-describe('metric picker (more metrics, 2026-11-24)', () => {
+describe('metric picker (more metrics)', () => {
   it('lists visits, all goals, each goal, e-commerce, then the actions', () => {
     const groups = items(GOAL_CATALOG).map((i) => i.group)
       .filter((group, i, all) => all.indexOf(group) === i);

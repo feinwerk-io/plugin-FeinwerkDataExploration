@@ -68,7 +68,7 @@ class ApiFilterGroupsTest extends IntegrationTestCase
         }
     }
 
-    /** (A and B) or C: Firefox by its text and number, Safari by its name (filter groups, 2026-11-23) */
+    /** (A and B) or C: Firefox by its text and number, Safari by its name (filter groups) */
     public function testAAndBOrC(): void
     {
         $this->assertSame(['Firefox', 'Safari'], $this->labels('{"match": "any", "groups": ['
@@ -124,7 +124,7 @@ class ApiFilterGroupsTest extends IntegrationTestCase
         $this->assertSame(0, $explore('startsWith'));
     }
 
-    /** A title with an apostrophe (stored as &#039;) and a page URL pattern on the grouped rows (final review, 2026-11-24) */
+    /** A title with an apostrophe (stored as &#039;) and a page URL pattern on the grouped rows */
     public function testMatchesOnAnEscapedTitleAndAUrlPatternWithANumber(): void
     {
         $t = Fixture::getTracker(1, '2026-03-27 20:00:00', true, true);

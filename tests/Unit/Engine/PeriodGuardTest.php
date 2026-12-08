@@ -31,7 +31,7 @@ class PeriodGuardTest extends TestCase
         $this->assertRejected('range', '2026-03-01,2026-04-01', '2026-03-01', '2026-04-01', 'FeinwerkDataExploration_ErrorPeriodTooLong', [31], new Limits(longPeriodVisits: 0));
     }
 
-    /** Peter, 2026-11-30: longer periods for websites that are not too big (the visits decide, CostGuard) */
+    /** longer periods for websites that are not too big (the visits decide, CostGuard) */
     public function testLongPeriodsUpTo366Days(): void
     {
         $this->check('range', '2026-03-01,2026-04-01', '2026-03-01', '2026-04-01');

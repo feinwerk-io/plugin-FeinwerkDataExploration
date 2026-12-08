@@ -30,9 +30,9 @@ use Piwik\Plugins\FeinwerkDataExploration\Saved\SavedReportTable;
 use Piwik\Site;
 
 /**
- * An archived exploration for any period (design 2026-11-25): Matomo's record of the period (its days added up), the
- * level of $idSubtable with Matomo's own sub table ids, each rate and average from its pair, distinct counts only for a
- * day, labels formatted from the stored values, the conditions applied to the period, the saved sort on every level
+ * An archived exploration for any period: Matomo's record of the period (its days added up), the level of $idSubtable
+ * with Matomo's own sub table ids, each rate and average from its pair, unique visitors only for a day (unique pageviews
+ * as the sum of the days), labels formatted from the stored values, the conditions applied to the period, the saved sort on every level
  * and the saved row limit on the first one.
  */
 final class ArchivedReportReader
@@ -75,12 +75,11 @@ final class ArchivedReportReader
         }
         // a day the archive counts no visits for: not archived yet (cron archiving before its run, imported logs) or
         // really without visits; the raw data tells, so a short period with such a day stays live instead of empty
-        // (release review 2026-11-26)
         return [$covered, $withVisits + self::daysWithRawVisits($exploration->idSite, $unknown)];
     }
 
     /**
-     * Which archive answers a period (sandbox check 2026-11-26): its own, or, when that is incomplete, a range of the
+     * Which archive answers a period: its own, or, when that is incomplete, a range of the
      * same days if that covers more. Matomo 5 rebuilds a period that contains today for all plugins without a plugin's
      * newer partial day archives, so the current year lost the explorations' records; a range is built per plugin.
      *
@@ -88,7 +87,7 @@ final class ArchivedReportReader
      */
     public function source(ArchivedExploration $exploration, string $period, string $date, string $segment): array
     {
-        // once per request: a flat or expanded report asks every sub table (final review 2026-11-26)
+        // once per request: a flat or expanded report asks every sub table
         $cache = Cache::getTransientCache();
         $key = self::sourceKey($exploration, $period, $date, $segment);
         $cached = $cache->fetch($key);
@@ -170,7 +169,7 @@ final class ArchivedReportReader
             return $pivot;
         }
         $table->setMetadata(SavedReportTable::LEVEL, $level);
-        // an upper level (release review 2026-11-26): number conditions apply to the combinations, as live; a row stays
+        // an upper level: number conditions apply to the combinations, as live; a row stays
         // when one of its combinations passes, with its own totals
         $byCombinations = $readFilters !== null && $first !== false
             && (int) $first->getColumn(DayTree::LEVEL) < count($definition->dimensionIds)
@@ -236,7 +235,7 @@ final class ArchivedReportReader
     }
 
     /**
-     * The pivot level under one row (rows and pivot, archived, Peter: "2a"): the period's top values (from the totals
+     * The pivot level under one row (rows and pivot, archived): the period's top values (from the totals
      * per value Matomo added up for the period; every weekday in order for the weekday pivot) under every row, a value
      * the row lacks with the metric's empty value, then "Others" with the row's rest where every metric adds up across
      * the values, as the live report (Engine/ReportLevels::pivotLevel).

@@ -94,7 +94,7 @@ class GuardsTest extends IntegrationTestCase
         $this->assertTrue($slots[1]->acquireLock('slot2', 60));
 
         try {
-            // a server condition the client should retry later: 503, not 400 (pre-release review, 2026-11-17)
+            // a server condition the client should retry later: 503, not 400
             $this->assertExplorationError('FeinwerkDataExploration_ErrorBusy', fn () => $this->explore('day', '2026-03-27'), 503);
         } finally {
             $slots[0]->unlock();
@@ -146,7 +146,7 @@ class GuardsTest extends IntegrationTestCase
 
     public function testTooLongRangeIsRejected(): void
     {
-        // over 366 days (up to 366 a period is a longer one, 2026-11-30)
+        // over 366 days (up to 366 a period is a longer one)
         $this->assertExplorationError('FeinwerkDataExploration_ErrorPeriodTooLong', fn () => $this->explore('range', '2025-03-01,2026-04-01'));
         $this->assertExplorationError('FeinwerkDataExploration_ErrorPeriodNotSupported', fn () => $this->explore('day', 'last7'));
     }

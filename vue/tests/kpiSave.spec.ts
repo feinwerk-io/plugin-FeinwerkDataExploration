@@ -40,7 +40,7 @@ const table: SavedExploration = {
   ...card, id: 6, kind: 'table', state: { fwdeDims: 'browser', fwdeMetrics: 'nb_visits' },
 };
 
-describe('KPI cards in the saved state (2026-11-24)', () => {
+describe('KPI cards in the saved state', () => {
   it('knows a card by its kind', () => {
     expect(savedKind(card)).toBe('kpi');
     expect(savedKind(table)).toBe('table');
@@ -125,7 +125,7 @@ function chooseCard() {
   options.find((o) => o.textContent?.includes('FeinwerkDataExploration_SaveAsKpiCard'))?.click();
 }
 
-describe('saving a KPI card in the side panel (2026-11-24)', () => {
+describe('saving a KPI card in the side panel', () => {
   afterEach(() => {
     mounted.splice(0).forEach((wrapper) => wrapper.unmount());
     while (document.body.firstChild) {
@@ -149,7 +149,7 @@ describe('saving a KPI card in the side panel (2026-11-24)', () => {
     expect(panel()?.querySelector<HTMLSelectElement>('#fwde-savedialog-kpicompare')?.value).toBe('average4');
   });
 
-  // UI review 2026-11-24 (F6): a new card is named after its metric while the name is still a suggestion
+  // a new card is named after its metric while the name is still a suggestion
   it('suggests the metric as the name of a new card', async () => {
     const wrapper = dialog();
     await wrapper.find('.fwde-savedialog__toggle').trigger('click');

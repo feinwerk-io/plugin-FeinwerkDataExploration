@@ -42,7 +42,7 @@ final class MemoryBudget
     {
         if ($usage === null) {
             // memory freed earlier in the request (Matomo's own archivers) stays with PHP until it is given back: it is
-            // free for the day's rows, so it must not shrink the budget (patch review 2026-11-29)
+            // free for the day's rows, so it must not shrink the budget
             gc_mem_caches();
             $usage = static fn (): int => memory_get_usage(true);
         }
@@ -67,7 +67,7 @@ final class MemoryBudget
 
     /**
      * The memory one stored row takes while a day is built, with $values entries per row (stored columns, keys, level):
-     * the query's row and Matomo's row together, measured on 2026-11-29 (PHP 8.3: 2.4 KB for up to 8 entries, 4.6 KB
+     * the query's row and Matomo's row together, as measured (PHP 8.3: 2.4 KB for up to 8 entries, 4.6 KB
      * for 17 to 32, 7.5 KB for 33 to 64; PHP sizes its tables in powers of two), and a quarter more for long texts.
      */
     public static function bytesPerRow(int $values): int
@@ -105,7 +105,7 @@ final class MemoryBudget
 
     /**
      * Before Matomo's rows are built from the $heldRows query rows: they take about as much again as the query rows
-     * (half of bytesPerRow, measured 2026-11-29), so that share is checked too.
+     * (half of bytesPerRow, as measured), so that share is checked too.
      */
     public function checkBuild(int $heldRows, int $values): void
     {

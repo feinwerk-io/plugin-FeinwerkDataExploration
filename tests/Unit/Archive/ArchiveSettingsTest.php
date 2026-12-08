@@ -13,8 +13,7 @@ use PHPUnit\Framework\TestCase;
 use Piwik\Plugins\FeinwerkDataExploration\Archive\ArchiveSettings;
 
 /**
- * The plugin's own archiving settings (Peter, 2026-11-25: "bitte eigene Config-Parameter für das Plugin anlegen, da diese
- * von den matomo standardeinstellungen abweichen können").
+ * The plugin's own archiving settings (its own config keys, as they may differ from Matomo's defaults).
  */
 class ArchiveSettingsTest extends TestCase
 {

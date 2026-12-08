@@ -1,5 +1,5 @@
 /*
- * Self-contained UI components of Data Exploration (UI items, 2026-11-21): the segmented switch (vue/src/SegmentedSwitch.vue,
+ * Self-contained UI components of Data Exploration: the segmented switch (vue/src/SegmentedSwitch.vue,
  * Live Dashboard's control with the fwde- prefix) and the side panel (vue/src/SidePanel.vue). Plain CSS with own custom
  * properties: light values as fallbacks, dark values for [data-theme-mode="dark"] and for "auto" with a dark system setting;
  * nothing from Matomo's LESS theme (Matomo 5.0 to 6.x), so the promotion kit can take the components over as they are.
@@ -252,7 +252,7 @@ html.fwde-sidepanel-open body {
 }
 
 /* A filter the user changed but left without a usable value: the panel's Apply names what is missing below the row and
-   frames the field (UI review 2026-11-23; Matomo 6's danger colours, which Matomo 5 does not have) */
+   frames the field (Matomo 6's danger colours, which Matomo 5 does not have) */
 .fwde-sidepanel .fwde-filters__error {
     grid-column: 1 / -1;
     margin: 0;

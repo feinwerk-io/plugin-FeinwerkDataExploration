@@ -270,7 +270,7 @@ class API extends \Piwik\Plugin\API
 
         $limits = (new LimitsProvider())->get();
         $window = ExplorationWindow::for($idSite, trim($period), trim($date), $limits);
-        // a period over maxDays has the threshold of longer periods (2026-11-30)
+        // a period over maxDays has the threshold of longer periods
         $threshold = $limits->visitThreshold($window->long);
         $visits = (new CostGuard(new QueryRunner($limits)))->visits($idSite, $window->startUtc, $window->endUtc, $limits, $window->cacheTtl(), $threshold);
 
@@ -322,7 +322,7 @@ class API extends \Piwik\Plugin\API
     }
 
     /**
-     * Suggestions for a filter's value (2026-11-25): the values of one dimension as the exploration's table shows them,
+     * Suggestions for a filter's value: the values of one dimension as the exploration's table shows them,
      * from Matomo's archived report of that dimension for the period (never from the raw data), most visited first; the
      * dimensions whose every value the plugin knows (weekday, hour, visitorType, visitConverted, channelType) from that
      * list in its order. A dimension without a Matomo report, or a report that is not available, gives an empty list.
@@ -418,7 +418,7 @@ class API extends \Piwik\Plugin\API
             // funnels off: saved funnels stay stored and come back with the switch
             $rows = array_values(array_filter($rows, static fn (array $row): bool => !self::isFunnel($row['state'])));
         }
-        // archived saved explorations (2026-11-25): their reports cover any period
+        // archived saved explorations: their reports cover any period
         try {
             $archived = array_flip(array_map(
                 static fn ($exploration): int => $exploration->idSaved,
@@ -433,9 +433,9 @@ class API extends \Piwik\Plugin\API
             'shared' => $row['shared'],
             'owner' => $row['login'],
             'canEdit' => self::canEdit($row),
-            // site admins may delete the website's shared explorations (design 2026-11-20)
+            // site admins may delete the website's shared explorations
             'canDelete' => self::canDelete($row, $idSite),
-            // its menu place as a report (saved reports, 2026-11-24) and whether the user may change it
+            // its menu place as a report (saved reports) and whether the user may change it
             'menu' => self::placeable($row['state']) ? SavedExplorationRules::menuOf($row['state']) : null,
             'canPlace' => self::placeable($row['state']) && self::canDelete($row, $idSite),
             'kind' => self::isFunnel($row['state']) ? 'funnel' : (KpiCardSettings::isCard($row['state']) ? 'kpi' : 'table'),
@@ -447,7 +447,7 @@ class API extends \Piwik\Plugin\API
     }
 
     /**
-     * Only tables get a menu entry; KPI cards and funnels never do (UI review 2026-11-24).
+     * Only tables get a menu entry; KPI cards and funnels never do.
      *
      * @param array<string, string> $state
      */
@@ -467,7 +467,7 @@ class API extends \Piwik\Plugin\API
      *
      * @param int $idSite the website the exploration belongs to (view access; sharing needs write access)
      * @param string $name 1 to 100 characters
-     * @param string $state JSON of the page's parameters (fwdeDims, fwdeMetrics, ...). A KPI card (2026-11-24) adds
+     * @param string $state JSON of the page's parameters (fwdeDims, fwdeMetrics, ...). A KPI card adds
      *                      "fwdeKind": "kpi" and its settings: fwdeKpiMetric (one of fwdeMetrics, default the first),
      *                      fwdeKpiCompare (none, previous, weekday or average4; default average4), fwdeKpiLine (0, 7 or
      *                      30 days; default 30), fwdeKpiChange (percent or absolute; default percent); a value outside
@@ -528,17 +528,17 @@ class API extends \Piwik\Plugin\API
     }
 
     /**
-     * A saved exploration as a Matomo report (saved reports, 2026-11-24): its table for one period, with the
+     * A saved exploration as a Matomo report (saved reports): its table for one period, with the
      * exploration's dimensions, metrics, filters, sorting, row limit and segment. This is the report behind the
      * exploration's dashboard widget, scheduled e-mail reports and menu entry (API.getReportMetadata lists it as module
      * FeinwerkDataExploration, action getSavedReport, parameter idSaved).
      *
-     * Archived explorations (getSavedExplorations: archived = true; archived reports, 2026-11-25) answer any single
+     * Archived explorations (getSavedExplorations: archived = true) answer any single
      * period: complete periods and periods longer than the plugin's days come from Matomo's archive (table metadata
      * fwde_archived = true; when the archive does not hold every day with visits yet, fwde_archive_coverage =
      * [days held, days with visits]); an incomplete period of up to the plugin's days is computed live from the raw
      * data. Unique visitors cannot be added up across days: they come for days and live periods only and are left out of
-     * longer ones. Explorations that are not archived (archiving off, over the per-website cap, a KPI card) are computed
+     * longer ones. Unique pageviews of an archived period are the sum of its days. Explorations that are not archived (archiving off, over the per-website cap, a KPI card) are computed
      * live and cover at most the plugin's days.
      *
      * One dimension without a pivot: one row per value. Otherwise one level per dimension (up to three) and the pivot
@@ -597,7 +597,7 @@ class API extends \Piwik\Plugin\API
         );
         try {
             $card = KpiCardSettings::isCard($row['state']) ? KpiCardSettings::fromState($row['state'], $definition->metricIds) : null;
-            // archived saved explorations (2026-11-25) answer any period; the others at most maxDays days
+            // archived saved explorations answer any period; the others at most maxDays days
             $archived = $card === null ? ArchivedExplorations::cachedFind($idSite, $idSaved, ArchiveSettings::fromConfig()) : null;
             if ($card === null && $archived === null && !Period::isMultiplePeriod(trim($date), trim($period))
                 && SavedReportTable::periodDays($idSite, trim($period), trim($date)) > $limits->maxDays) {
@@ -614,7 +614,7 @@ class API extends \Piwik\Plugin\API
     }
 
     /**
-     * A KPI card's numbers (2026-11-24): one metric of a saved exploration of kind "kpi" for one period, its
+     * A KPI card's numbers: one metric of a saved exploration of kind "kpi" for one period, its
      * comparison and its line, as the card on the dashboard shows them. Raw values: counts, money in the website's
      * currency, rates as fractions, seconds.
      *
@@ -683,7 +683,7 @@ class API extends \Piwik\Plugin\API
 
     /**
      * Changes the menu place of a saved exploration as a Matomo report: its owner, a super user, or an admin of the
-     * website for a shared exploration (Peter, 2026-11-24); the content stays the owner's.
+     * website for a shared exploration; the content stays the owner's.
      *
      * @param int $idSite the exploration's website
      * @param int $idSaved the exploration (getSavedExplorations: id); only a table (kind "table", canPlace true) has a
@@ -825,7 +825,7 @@ class API extends \Piwik\Plugin\API
         return Piwik::hasUserSuperUserAccess() || $row['login'] === Piwik::getCurrentUserLogin();
     }
 
-    /** The owner and super users, and admins of the website for a shared exploration (design 2026-11-20). */
+    /** The owner and super users, and admins of the website for a shared exploration. */
     private static function canDelete(array $row, int $idSite): bool
     {
         return self::canEdit($row) || ($row['shared'] && Piwik::isUserHasAdminAccess($idSite));
@@ -847,7 +847,7 @@ class API extends \Piwik\Plugin\API
     }
 
     /**
-     * Never anonymous users (Peter, 2026-10-19), and at least the role chosen in the settings (see AccessPolicy).
+     * Never anonymous users, and at least the role chosen in the settings (see AccessPolicy).
      */
     private static function checkAccess(int $idSite): void
     {

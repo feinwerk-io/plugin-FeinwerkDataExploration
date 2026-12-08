@@ -24,7 +24,7 @@ use Piwik\Tests\Framework\Mock\FakeAccess;
 use Piwik\Tests\Framework\TestCase\IntegrationTestCase;
 
 /**
- * A record per saved exploration and day (design 2026-11-25): the exploration's rows of the website's day with sub
+ * A record per saved exploration and day: the exploration's rows of the website's day with sub
  * tables per level and a marker that the day is archived; a failing exploration leaves only its own day out.
  *
  * @group FeinwerkDataExploration
@@ -131,12 +131,12 @@ class RecordBuilderTest extends IntegrationTestCase
         $this->assertSame(0, $this->record($exploration->recordName(), false, 'browserCode==FF')->getRowsCount());
 
         // the segment archive above is complete without the record; Matomo does not build it again (the report then
-        // answers live up to 31 days, design 2026-11-25), so the switch is checked with another segment
+        // answers live up to 31 days), so the switch is checked with another segment
         Config::getInstance()->FeinwerkDataExploration = ['archive_segments' => 1];
         $this->assertSame(1, $this->record($exploration->recordName(), false, 'browserCode==FF;deviceType==desktop')->getRowsCount());
     }
 
-    /** release check 2026-11-26: Matomo 6 no longer trims request values; a single idSites value still names the site */
+    /** Matomo 6 no longer trims request values; a single idSites value still names the site */
     public function testRecordBuildersForAnUntrimmedIdSites(): void
     {
         $this->site('UTC');
@@ -171,7 +171,7 @@ class RecordBuilderTest extends IntegrationTestCase
     }
 
     /**
-     * patch review 2026-11-29: a budget that holds one query of 1,000 rows but not each of the day's queries refuses the
+     * a budget that holds one query of 1,000 rows but not each of the day's queries refuses the
      * day; it never runs the queries with a limit of one row and calls the day complete
      */
     public function testMemoryRefusalWithSeveralQueries(): void

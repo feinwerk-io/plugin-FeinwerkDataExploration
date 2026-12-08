@@ -20,7 +20,7 @@ use Piwik\Plugins\FeinwerkDataExploration\Engine\Limits;
 use Piwik\Plugins\FeinwerkDataExploration\Query\FilterClauses;
 
 /**
- * The clauses of the top-level AND (filter groups, 2026-11-23): text-only clauses run before the grouping, clauses
+ * The clauses of the top-level AND (filter groups): text-only clauses run before the grouping, clauses
  * with a number condition on the grouped rows.
  *
  * @group FeinwerkDataExploration

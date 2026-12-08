@@ -43,7 +43,7 @@ export const CATALOG: Catalog = {
   ],
 };
 
-/** a website with goals 3 ("Newsletter") and 5 ("Q&A: Leads") and e-commerce (more metrics, 2026-11-24) */
+/** a website with goals 3 ("Newsletter") and 5 ("Q&A: Leads") and e-commerce (more metrics) */
 export const GOAL_CATALOG: Catalog = {
   ...CATALOG,
   metrics: [

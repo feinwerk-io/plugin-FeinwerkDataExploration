@@ -8,7 +8,7 @@
  * viewers: then no feedback question and no link into Matomo (house rule "Feedback under every
  * report"). The server checks its request too (Widgets/WidgetProps::isEmbedded), but Matomo loads
  * the widgets of an embedded container or dashboard with their own module, so only the page's
- * address tells (release review 2026-11-25).
+ * address tells.
  */
 export function embeddedPage(search: string): boolean {
   const params = new URLSearchParams(search);

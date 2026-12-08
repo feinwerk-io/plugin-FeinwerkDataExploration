@@ -31,7 +31,7 @@ final class MetricDefinition
     public const AGG_MAX = 'max';
 
     /**
-     * @param string $unit count, money (the website's currency), rate (0 to 1), seconds or number (2026-11-24)
+     * @param string $unit count, money (the website's currency), rate (0 to 1), seconds or number
      * @param string $aggregation sum, distinct, ratio, average or max: how rows combine
      * @param string $group visits, goals, ecommerce or actions: the heading in the metric list
      * @param string|null $goalKey the goal of a per-goal metric ("3"), "ecommerceOrder", "ecommerceAbandonedCart"

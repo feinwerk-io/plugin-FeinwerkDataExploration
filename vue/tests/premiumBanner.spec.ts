@@ -57,7 +57,7 @@ describe('premium banner (promotion kit, a pausable place for promocard.js)', ()
     }).find('.fwde-premium').exists()).toBe(false);
   });
 
-  // Peter, 2026-11-24: "Ein × blendet alles 30 Tage aus" (kit PageFilterReport d4ce520, "Pausable places"): any x
+  // kit PageFilterReport d4ce520, "Pausable places": any x
   // empties the place for pauseDays, the closed plugin stays away for its days; demo mode keeps the plain rotation
   it('is a pausable place of the kind banner, never a rotation group older kit copies would take', () => {
     const group = banner().find('div.fwde-premium');

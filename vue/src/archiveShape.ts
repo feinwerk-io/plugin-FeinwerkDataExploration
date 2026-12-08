@@ -5,7 +5,7 @@
 import { SavedExploration } from './api';
 
 /**
- * Archived saved explorations (design 2026-11-25). The parts of a saved state that shape the
+ * Archived saved explorations. The parts of a saved state that shape the
  * archived data, as the server's version (Archive/ArchivedExploration.php): dimensions, metrics,
  * filters, goal, pivot dimension and segment. How it is shown (sort, row limit, view, chart, menu
  * place, pivot limit) keeps the archive and its history.
@@ -29,7 +29,7 @@ export function archivedReportHint(saved: SavedExploration|null): ''|'open'|'pla
 
 /**
  * The first day a changed archived exploration's history reaches again, for the save panel's
- * warning (final review 2026-11-26): '' while the shape is unchanged, for explorations that are
+ * warning: '' while the shape is unchanged, for explorations that are
  * not archived, and when nothing is lost ($from null: archiving off or a young website).
  */
 export function historyLostFrom(

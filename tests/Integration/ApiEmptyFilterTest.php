@@ -18,9 +18,8 @@ use Piwik\Tests\Framework\Mock\FakeAccess;
 use Piwik\Tests\Framework\TestCase\IntegrationTestCase;
 
 /**
- * The conditions "is empty" and "is not empty" (Peter, 2026-11-25: "Es muss auch eine Bedingung 'nicht leer' geben ...
- * Zeilen filtern, deren Kampagnenname gesetzt (und nicht leer) ist", "2A umsetzen"): empty is what the table shows as
- * "... not defined" or "Unknown", a missing or empty value and a code whose label is the same.
+ * The conditions "is empty" and "is not empty" (for example rows whose campaign name is set): empty is what the table
+ * shows as "... not defined" or "Unknown", a missing or empty value and a code whose label is the same.
  *
  * @group FeinwerkDataExploration
  */
@@ -97,7 +96,7 @@ class ApiEmptyFilterTest extends IntegrationTestCase
         }
     }
 
-    /** release review 2026-11-25: a dimension compared in SQL (raw values), a date and a number key */
+    /** a dimension compared in SQL (raw values), a date and a number key */
     public function testTextDateAndNumberKeys(): void
     {
         $this->assertSame(['autumn'], $this->labels('referrerName', '{"target": "label", "operator": "notEmpty"}'));

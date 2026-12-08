@@ -34,7 +34,7 @@ final class MetricCatalog
     /** @var array<int, array<string, MetricDefinition>> by website */
     private array $bySite = [];
 
-    /** unit and aggregation of the fixed metrics (more metrics, 2026-11-24) */
+    /** unit and aggregation of the fixed metrics */
     private const META = [
         'nb_visits' => ['count', 'sum'], 'nb_uniq_visitors' => ['count', 'distinct'], 'nb_actions' => ['count', 'sum'],
         'bounce_rate' => ['rate', 'ratio'], 'avg_time_on_site' => ['seconds', 'average'],
@@ -149,7 +149,7 @@ final class MetricCatalog
      * for the rules derived from unit and aggregation (shares, whole numbers, zero for a missing row).
      */
     /**
-     * Whether less of the metric is better (KPI card colours, 2026-11-24): the bounce rate and abandoned carts with their
+     * Whether less of the metric is better (KPI card colours): the bounce rate and abandoned carts with their
      * value; more is better for every other metric.
      */
     public static function lowerIsBetter(string $id): bool

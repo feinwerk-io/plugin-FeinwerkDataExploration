@@ -15,8 +15,8 @@ use Piwik\Plugins\FeinwerkDataExploration\Catalog\MetricCatalog;
 use Piwik\Plugins\FeinwerkDataExploration\Definition\ExplorationDefinition;
 
 /**
- * An exploration as the levels of a Matomo report (saved reports, 2026-11-24; up to four levels since rows and pivot):
- * one level per row dimension, then the pivot dimension (P2: the pivot as rows, not columns).
+ * An exploration as the levels of a Matomo report (saved reports; up to four levels since rows and pivot):
+ * one level per row dimension, then the pivot dimension (the pivot as rows, not columns).
  *
  * - The deepest row level holds the explored combinations as the page shows them (sort, row limit, filters), with
  *   their metrics and row metadata (segment, stored values).

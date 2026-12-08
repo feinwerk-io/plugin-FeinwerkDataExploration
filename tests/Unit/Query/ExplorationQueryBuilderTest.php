@@ -169,7 +169,7 @@ class ExplorationQueryBuilderTest extends TestCase
         $this->assertStringContainsString('ROUND(COALESCE(SUM(fwde_c.fwde_revenue), 0), 2) AS revenue', $query['sql']);
     }
 
-    /** since more metrics (2026-11-24) idGoal narrows the all-goals columns by a conditional sum, not the subquery */
+    /** since more metrics, idGoal narrows the all-goals columns by a conditional sum, not the subquery */
     public function testGoalMetricWithIdGoalNarrowsTheAllGoalsColumns(): void
     {
         $query = $this->build('{"dimensions": ["browser"], "metrics": ["nb_conversions"], "idGoal": 7}');
@@ -251,11 +251,11 @@ class ExplorationQueryBuilderTest extends TestCase
     }
 
     /**
-     * Saved reports (2026-11-24): the first level of a two-dimension report, each first value's totals over what the text
+     * Saved reports: the first level of a two-dimension report, each first value's totals over what the text
      * filters let through (a filter on the second dimension too), grouped by the first key only, no number filters,
      * no sort, no limit.
      */
-    /** rows and pivot (2026-11-24): a deeper level of a report groups by its keys, the third one's filter still applies */
+    /** rows and pivot: a deeper level of a report groups by its keys, the third one's filter still applies */
     public function testLevelGroupsByItsKeys(): void
     {
         [$definition, $dimensionDefinitions, $context, $builder] = $this->parts('{"dimensions": ["pageUrl", "browser", "deviceType"],'
@@ -288,7 +288,7 @@ class ExplorationQueryBuilderTest extends TestCase
         $this->assertStringNotContainsString('LIMIT', $query['sql']);
     }
 
-    /** rows and pivot (2026-11-24): a third key in stage A, its filter and its sort */
+    /** rows and pivot: a third key in stage A, its filter and its sort */
     public function testThreeKeysWithTheirFilterAndSort(): void
     {
         $query = $this->build('{"dimensions": ["browser", "deviceType", "pageTitle"], "metrics": ["nb_visits"], "sort": "tertiary_label",'
@@ -325,7 +325,7 @@ class ExplorationQueryBuilderTest extends TestCase
     }
 
     /**
-     * The archive's totals per pivot value (archived reports, 2026-11-25): bounded like the archive's other queries,
+     * The archive's totals per pivot value (archived reports): bounded like the archive's other queries,
      * sorted by a stored column (a rate's alias is not selected in archive mode, only its pair).
      */
     public function testArchivedPivotValuesAreBounded(): void
@@ -518,7 +518,7 @@ class ExplorationQueryBuilderTest extends TestCase
             $this->stageACalls[0][2]);
     }
 
-    /** "Match any" (2026-11-20): text filters only, so they stay in stage A, joined with OR */
+    /** "Match any": text filters only, so they stay in stage A, joined with OR */
     public function testMatchAnyJoinsTextFiltersWithOr(): void
     {
         $this->build('{"dimensions": ["browser", "referrerName"], "metrics": ["nb_visits"], "match": "any", "filters": ['
@@ -576,7 +576,7 @@ class ExplorationQueryBuilderTest extends TestCase
         $this->assertStringEndsWith(' AND log_visit.idsite = ?', $this->stageACalls[0][2]);
     }
 
-    /** Filter groups (2026-11-23): outer "any" with a number condition puts every condition on the grouped rows */
+    /** Filter groups: outer "any" with a number condition puts every condition on the grouped rows */
     public function testOuterAnyWithNumberMovesEverythingToHaving(): void
     {
         $query = $this->build('{"dimensions": ["browser", "referrerName"], "metrics": ["nb_visits"], "filterGroups": {"match": "any", "groups": ['
@@ -638,7 +638,7 @@ class ExplorationQueryBuilderTest extends TestCase
         $this->assertStringContainsString(' HAVING nb_visits >= ? AND bounce_rate <= ?', $query['sql']);
     }
 
-    /** Titles are stored HTML-escaped: the pattern matches an apostrophe in both forms (final review, 2026-11-24) */
+    /** Titles are stored HTML-escaped: the pattern matches an apostrophe in both forms */
     public function testMatchesOnAnEscapedDimensionMatchesBothForms(): void
     {
         $this->build('{"dimensions": ["pageTitle"], "metrics": ["nb_pageviews"], "filters": ['
@@ -667,7 +667,7 @@ class ExplorationQueryBuilderTest extends TestCase
         $this->assertSame([self::START, self::END, 1, '%goo%'], $this->stageACalls[0][3]);
     }
 
-    /** "Others" (2026-11-20): one row over everything but the shown key tuples, NULL keys compared null-safe */
+    /** "Others": one row over everything but the shown key tuples, NULL keys compared null-safe */
     public function testOthersExcludeTheShownKeysNullSafe(): void
     {
         [$definition, $dimensionDefinitions, $context, $builder] = $this->parts('{"dimensions": ["browser", "referrerName"], "metrics": ["nb_visits"]}');
@@ -925,7 +925,7 @@ class ExplorationQueryBuilderTest extends TestCase
     private function parts(string $json): array
     {
         $dimensions = $this->dimensions();
-        // goals 3 and 5 on an e-commerce website (more metrics, 2026-11-24)
+        // goals 3 and 5 on an e-commerce website (more metrics)
         $definition = ExplorationDefinition::fromJson($json, 1, $dimensions,
             new MetricCatalog(fn (int $idSite) => [3 => 'Newsletter', 5 => 'Lead'], fn (int $idSite) => true), new Limits());
         $context = new QueryContext($definition->scope($dimensions, new MetricCatalog(), 1), 'UTC', self::START, self::END);

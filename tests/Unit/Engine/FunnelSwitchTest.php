@@ -13,7 +13,7 @@ use PHPUnit\Framework\TestCase;
 use Piwik\Plugins\FeinwerkDataExploration\Engine\FunnelSwitch;
 
 /**
- * Funnels are off until [FeinwerkDataExploration] funnel = 1 turns them on (Peter, 2026-11-21: not ready to publish).
+ * Funnels are off until [FeinwerkDataExploration] funnel = 1 turns them on (not ready to publish yet).
  */
 class FunnelSwitchTest extends TestCase
 {

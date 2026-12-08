@@ -49,8 +49,8 @@ function table() {
   });
 }
 
-describe('pivot table (rows and pivot, 2026-11-24)', () => {
-  it('shows a long value in full when the full values switch is on (2026-12-01)', () => {
+describe('pivot table (rows and pivot)', () => {
+  it('shows a long value in full when the full values switch is on', () => {
     const longRows = rows.map((row) => (row.fwde_total ? row : { ...row, label: 'outdoor-shop-demo.example/wandern/zelte/ultraleicht/' }));
     const full = mount(PivotTable, {
       props: {

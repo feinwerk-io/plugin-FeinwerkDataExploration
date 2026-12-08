@@ -17,7 +17,7 @@ use Piwik\Plugins\FeinwerkDataExploration\Catalog\MetricCatalog;
 use Piwik\Plugins\FeinwerkDataExploration\Definition\ExplorationDefinition;
 
 /**
- * An exploration with a pivot dimension (rows and pivot, 2026-11-24): the rows as the exploration without the pivot
+ * An exploration with a pivot dimension (rows and pivot): the rows as the exploration without the pivot
  * shows them (sort, row limit, filters), their metric columns the row's Total; per pivot value n the cell
  * {metric}__p{n}; the rest of the pivot values {metric}__p_others where it is exact; a total row first.
  *

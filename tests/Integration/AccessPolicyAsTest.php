@@ -17,7 +17,7 @@ use Piwik\Tests\Framework\Mock\FakeAccess;
 use Piwik\Tests\Framework\TestCase\IntegrationTestCase;
 
 /**
- * Saved reports (2026-11-24): whether another user (a scheduled report's owner) may use explorations on a website,
+ * Saved reports: whether another user (a scheduled report's owner) may use explorations on a website,
  * by the plugin's minimum role.
  *
  * @group FeinwerkDataExploration

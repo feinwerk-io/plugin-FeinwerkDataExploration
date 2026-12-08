@@ -14,7 +14,7 @@ use Piwik\Plugins\FeinwerkDataExploration\Engine\KpiCalendar;
 use Piwik\Plugins\FeinwerkDataExploration\Engine\KpiSpan;
 
 /**
- * Which days or periods a KPI card's number, comparison and line cover (design 2026-11-24): calendar days in the
+ * Which days or periods a KPI card's number, comparison and line cover: calendar days in the
  * website's timezone; a span that includes today ends at the current time, and its comparisons at the same point.
  *
  * @group FeinwerkDataExploration

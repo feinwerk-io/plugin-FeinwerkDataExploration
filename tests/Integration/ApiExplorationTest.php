@@ -204,7 +204,7 @@ class ApiExplorationTest extends IntegrationTestCase
         $this->assertSame([4], API::getInstance()->getExploration(1, 'day', '2026-03-27', $region)->getColumn('nb_visits'));
     }
 
-    /** "is not", "starts with" and "ends with" (2026-11-20), on a raw dimension and on a coded one (resolved labels) */
+    /** "is not", "starts with" and "ends with", on a raw dimension and on a coded one (resolved labels) */
     public function testIsNotStartsWithAndEndsWith(): void
     {
         $labels = function (string $dimension, string $operator, string $value): array {
@@ -222,7 +222,7 @@ class ApiExplorationTest extends IntegrationTestCase
         $this->assertSame(['Safari'], $labels('browser', 'endsWith', 'ARI'));
     }
 
-    /** "Match any" (2026-11-20): two values of one dimension; a value or a number on a coded dimension */
+    /** "Match any": two values of one dimension; a value or a number on a coded dimension */
     public function testMatchAny(): void
     {
         $explore = function (string $filters): array {
@@ -265,7 +265,7 @@ class ApiExplorationTest extends IntegrationTestCase
 
     public function testAnonymousIsRejectedEvenWithViewAccess(): void
     {
-        // decision (Peter, 2026-10-19): explorations query raw data, so anonymous users never run them
+        // explorations query raw data, so anonymous users never run them
         FakeAccess::clearAccess(false, [], [1], 'anonymous');
 
         $this->expectException(NoAccessException::class);

@@ -6,7 +6,7 @@ import { Catalog, ExplorationState } from './types';
 import { metricMeta } from './metricMeta';
 
 /**
- * Whether the rows of a table add up to its total (design 2026-11-20): every counted unit of
+ * Whether the rows of a table add up to its total: every counted unit of
  * every chosen metric belongs to exactly one row. Only then an "Others" row and a donut are exact;
  * otherwise the table shows a hint. The same rule as Engine/Additivity.php.
  */
@@ -40,8 +40,8 @@ export function addsUp(state: ExplorationState, catalog: Catalog): boolean {
 }
 
 /**
- * Whether a count of the table can add up to more than its Total across the pivot's values (rows
- * and pivot, 2026-11-24): a distinct count, or a visit count under a pivot that a visit can have
+ * Whether a count of the table can add up to more than its Total across the pivot's values: a
+ * distinct count, or a visit count under a pivot that a visit can have
  * several values of (an action dimension, or a time dimension read at the action time). Rates and
  * averages never add up and need no hint. The same rule as Additivity::addsUpAcross.
  */

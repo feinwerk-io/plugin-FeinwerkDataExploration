@@ -14,7 +14,7 @@ use Piwik\Db;
 use Piwik\Plugins\SitesManager\Model as SitesModel;
 
 /**
- * Removes the archive records no saved exploration reads any more (design 2026-11-25): an older version's or a deleted
+ * Removes the archive records no saved exploration reads any more: an older version's or a deleted
  * exploration's, never a current record, never another plugin's. Per archive table and website it takes the website's
  * archive ids (Matomo's index on idsite) in chunks and deletes only the plugin's saved-exploration names among them
  * whose record is not current (a record's sub table rows "<name>_chunk_X_Y" belong to it), at most $maxRows rows per

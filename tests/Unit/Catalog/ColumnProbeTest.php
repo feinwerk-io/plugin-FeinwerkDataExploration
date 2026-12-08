@@ -14,7 +14,7 @@ use PHPUnit\Framework\TestCase;
 use Piwik\Plugins\FeinwerkDataExploration\Catalog\ColumnProbe;
 
 /**
- * A table's columns are read once per request, not once per catalog (release review 2026-11-30: with Matomo's AI Agents
+ * A table's columns are read once per request, not once per catalog (with Matomo's AI Agents
  * column every catalog asks for log_visit's columns, while archiving once per saved exploration and day).
  *
  * @group FeinwerkDataExploration

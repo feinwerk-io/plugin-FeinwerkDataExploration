@@ -21,7 +21,7 @@ use Piwik\Plugins\FeinwerkDataExploration\Engine\Limits;
 use Piwik\Plugins\FeinwerkDataExploration\Saved\SavedStateDefinition;
 
 /**
- * Which saved explorations are archived and under which record names (design 2026-11-25): the version follows what
+ * Which saved explorations are archived and under which record names: the version follows what
  * shapes the stored data, never how it is shown.
  */
 class ArchivedExplorationTest extends TestCase
@@ -53,7 +53,7 @@ class ArchivedExplorationTest extends TestCase
     }
 
     /**
-     * Empty second and third dimensions (Peter, 2026-12-01): explorations that can have an action dimension below the
+     * Empty second and third dimensions: explorations that can have an action dimension below the
      * first get a new version, so their history is built again with the "not defined" rows; the others keep theirs.
      */
     public function testVersionOnlyChangesWhereADeeperDimensionCanBeAboutActions(): void
@@ -72,6 +72,22 @@ class ArchivedExplorationTest extends TestCase
         $this->assertSame('e4f6e5a6', $versions['browser,pageUrl']);
         $this->assertNotSame('72153e7f', $versions['browser,pageUrl,eventName']);
         $this->assertSame('2aba9481', $versions['pageUrl,browser,deviceType']);
+    }
+
+    /** unique pageviews add up across days: archived alone and with a condition, never left out of long periods */
+    public function testUniquePageviewsAreNoDistinctMetricOfTheArchive(): void
+    {
+        $both = $this->archived(['fwdeDims' => 'pageUrl', 'fwdeMetrics' => 'nb_visits,nb_uniq_pageviews,nb_uniq_visitors']);
+        $this->assertSame(['nb_uniq_visitors'], $both->distinctMetrics());
+        $this->assertNotNull($this->archived(['fwdeDims' => 'pageUrl', 'fwdeMetrics' => 'nb_uniq_pageviews']));
+        $filtered = $this->archived(['fwdeDims' => 'pageUrl', 'fwdeMetrics' => 'nb_pageviews,nb_uniq_pageviews',
+            'fwdeFilters' => 'nb_uniq_pageviews~gt~1']);
+        $this->assertNotNull($filtered);
+        // the condition is applied when reading, to the period's summed value
+        $this->assertNotNull($filtered->readFilters());
+        // the version of 6.6.0 / 5.10.0 changes, so the history is built again with the column added up
+        $this->assertNotSame('9489c1c2',
+            $this->archived(['fwdeDims' => 'pageUrl', 'fwdeMetrics' => 'nb_pageviews,nb_uniq_pageviews'])->version);
     }
 
     public function testRecordNamesStartWithThePlugin(): void

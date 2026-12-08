@@ -30,7 +30,7 @@ class SavedExplorationRulesTest extends TestCase
     }
 
     /** The chart type (trend design 3) belongs to a saved table. */
-    /** saved reports (2026-11-24): the menu place is a state key, one of Matomo's sections or empty */
+    /** saved reports: the menu place is a state key, one of Matomo's sections or empty */
     public function testMenuSectionsAccepted(): void
     {
         foreach (SavedExplorationRules::MENU_SECTIONS as $section) {
@@ -57,7 +57,7 @@ class SavedExplorationRulesTest extends TestCase
         }
     }
 
-    /** full values (Peter, 2026-12-01): kept with the exploration; only "1" (on), absent means off */
+    /** full values: kept with the exploration; only "1" (on), absent means off */
     public function testFullValuesAreKeptAndChecked(): void
     {
         $state = SavedExplorationRules::state(json_encode(['fwdeDims' => 'pageUrl', 'fwdeFull' => '1']));
@@ -78,8 +78,8 @@ class SavedExplorationRulesTest extends TestCase
         $this->assertSame(['fwdeDims' => 'browser', 'fwdeChartType' => 'trend'], $state);
     }
 
-    /** A saved funnel carries its kind and steps (spec 3 "Speichern"); entries without a kind are tables. */
-    /** KPI cards (2026-11-24): their kind and settings are kept; a setting outside its choices names them */
+    /** A saved funnel carries its kind and steps (spec 3, saving); entries without a kind are tables. */
+    /** KPI cards: their kind and settings are kept; a setting outside its choices names them */
     public function testKpiCardKeys(): void
     {
         $state = ['fwdeKind' => 'kpi', 'fwdeDims' => 'browser', 'fwdeMetrics' => 'nb_visits', 'fwdeKpiMetric' => 'nb_visits',
@@ -114,7 +114,7 @@ class SavedExplorationRulesTest extends TestCase
         }
     }
 
-    /** Filter groups (2026-11-23): ten conditions of 1,000 Latin characters fit; a larger state says why it is refused */
+    /** Filter groups: ten conditions of 1,000 Latin characters fit; a larger state says why it is refused */
     public function testStateOverTheLimitIsTooLarge(): void
     {
         $filter = 'label~contains~' . rawurlencode(str_repeat('a', 1000));

@@ -31,7 +31,7 @@ final class AccessPolicy
     }
 
     /**
-     * Who may share an exploration with the website's users: at least write access (Peter, 2026-10-20). Users with
+     * Who may share an exploration with the website's users: at least write access. Users with
      * view access save explorations for themselves only.
      */
     /**
@@ -57,9 +57,9 @@ final class AccessPolicy
     }
 
     /**
-     * Whether another user may use explorations on the website by the plugin's minimum role (saved reports,
-     * 2026-11-24: the owner of a scheduled report or of an Email Reports Pro run). Reads the user's roles without an
-     * access check; never anonymous.
+     * Whether another user may use explorations on the website by the plugin's minimum role (saved reports:
+     * the owner of a scheduled report or of an Email Reports Pro run). Reads the user's roles without an access check;
+     * never anonymous.
      */
     public static function canUseAs(string $login, int $idSite): bool
     {

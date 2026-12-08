@@ -27,7 +27,7 @@ use Piwik\Tests\Framework\TestCase\IntegrationTestCase;
 use Piwik\Tracker\Cache as TrackerCache;
 
 /**
- * Saved explorations as Matomo reports (2026-11-24): report lists per user and in Matomo's scheduler run, processed
+ * Saved explorations as Matomo reports: report lists per user and in Matomo's scheduler run, processed
  * reports, scheduled e-mails filtered by their owner, menu entries. Website 1 (no e-commerce) has three visits.
  *
  * @group FeinwerkDataExploration
@@ -85,7 +85,7 @@ class SavedReportMetadataTest extends IntegrationTestCase
     }
 
     /**
-     * Gallery shots of 2026-11-25: a saved exploration with a rate next to revenue failed as a widget ("Trying to round
+     * A saved exploration with a rate next to revenue failed as a widget ("Trying to round
      * unsupported operands ... 11.85% (string)"): Matomo's table relates every metric of getMetrics() to the website's
      * total from API.get, where Goals answers conversion_rate as a formatted string. Only metrics that add up across rows
      * have such a share; the metadata keeps every metric in the saved order.
@@ -230,7 +230,7 @@ class SavedReportMetadataTest extends IntegrationTestCase
             $metadata['metricTypes']['bounce_rate'], $metadata['metricTypes']['goal_1_revenue'], $metadata['metricTypes']['avg_time_on_site']]);
     }
 
-    /** rows and pivot (2026-11-24): one dimension per level, the pivot last */
+    /** rows and pivot: one dimension per level, the pivot last */
     public function testMetadataOfThreeDimensionsAndAPivot(): void
     {
         $id = $this->save('anna', 'Pages by browser, device and system', ['fwdeDims' => 'pageTitle,browser,deviceType',
@@ -243,7 +243,7 @@ class SavedReportMetadataTest extends IntegrationTestCase
             array_values($metadata['dimensions']));
     }
 
-    /** KPI cards (2026-11-24): a report without a dimension, its metric only, a card widget, never a menu entry */
+    /** KPI cards: a report without a dimension, its metric only, a card widget, never a menu entry */
     public function testCardIsAReportWithoutDimension(): void
     {
         $id = $this->save('anna', 'Visits card', ['fwdeKind' => 'kpi', 'fwdeDims' => 'browser', 'fwdeMetrics' => 'nb_visits,bounce_rate',
@@ -302,7 +302,7 @@ class SavedReportMetadataTest extends IntegrationTestCase
     }
 
     /**
-     * Peter, 2026-11-25: "dimension1 und dimension2 namen sind immer noch gleich". In Matomo's flat view each level of a
+     * Dimension columns of the flat view never share one name. In Matomo's flat view each level of a
      * saved report is a dimension column (FeinwerkDataExploration_<dimension>), which the table must title with that
      * dimension's name.
      */

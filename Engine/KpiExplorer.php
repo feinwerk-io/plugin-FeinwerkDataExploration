@@ -18,7 +18,7 @@ use Piwik\Plugins\FeinwerkDataExploration\Saved\KpiCardSettings;
 use Piwik\Site;
 
 /**
- * A KPI card's numbers (design 2026-11-24): the metric's total for the period, its comparison and its line.
+ * A KPI card's numbers: the metric's total for the period, its comparison and its line.
  *
  * The number and every comparison day or period are their own exact queries, the exploration's total row for those
  * days (Explorer::fetchRows totals, its guards and cache); the line is one query, the metric per day. A comparison
@@ -35,7 +35,7 @@ final class KpiExplorer
         private readonly MetricCatalog $metrics,
         Limits $limits
     ) {
-        // a card stays within maxDays, also while longer periods are on for explorations (release review 2026-11-30)
+        // a card stays within maxDays, also while longer periods are on for explorations
         $this->limits = $limits->withoutLongPeriods();
     }
 

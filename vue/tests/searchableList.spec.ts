@@ -37,7 +37,7 @@ const key = (wrapper: ReturnType<typeof list>, code: string) => wrapper.find('.f
   .trigger('keydown', { key: code });
 const focusedKey = () => (document.activeElement as HTMLElement|null)?.getAttribute('data-key');
 
-describe('searchable list keyboard (design 2026-11-20)', () => {
+describe('searchable list keyboard', () => {
   afterEach(() => {
     while (document.body.firstChild) {
       document.body.removeChild(document.body.firstChild);

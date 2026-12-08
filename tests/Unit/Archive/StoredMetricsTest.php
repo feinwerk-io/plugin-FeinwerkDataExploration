@@ -15,7 +15,7 @@ use Piwik\Plugins\FeinwerkDataExploration\Catalog\MetricCatalog;
 use Piwik\Plugins\FeinwerkDataExploration\Query\ExplorationQueryBuilder;
 
 /**
- * What an archived exploration stores per metric (design 2026-11-25): sums and maxima as they are, rates and averages as
+ * What an archived exploration stores per metric: sums and maxima as they are, rates and averages as
  * their numerator and denominator so any period is exact, distinct counts for a day only.
  */
 class StoredMetricsTest extends TestCase
@@ -58,6 +58,17 @@ class StoredMetricsTest extends TestCase
     {
         $this->assertSame(7, StoredMetrics::value('nb_uniq_visitors', ['nb_uniq_visitors' => 7], true));
         $this->assertNull(StoredMetrics::value('nb_uniq_visitors', ['nb_uniq_visitors' => 7], false));
+    }
+
+    /** unique pageviews add up across days, as in Matomo's own page reports; unique visitors do not */
+    public function testUniquePageviewsAddUpAcrossDays(): void
+    {
+        $this->assertSame(['nb_uniq_pageviews' => 'sum', 'nb_uniq_visitors' => 'skip'],
+            StoredMetrics::aggregationOps(['nb_uniq_pageviews', 'nb_uniq_visitors']));
+        $this->assertSame(7, StoredMetrics::value('nb_uniq_pageviews', ['nb_uniq_pageviews' => 7], false));
+        $this->assertTrue(StoredMetrics::addsUpAcrossDays('nb_uniq_pageviews'));
+        $this->assertFalse(StoredMetrics::addsUpAcrossDays('nb_uniq_visitors'));
+        $this->assertTrue(StoredMetrics::addsUpAcrossDays('nb_visits'));
     }
 
     public function testEveryCatalogRatioHasAPair(): void
