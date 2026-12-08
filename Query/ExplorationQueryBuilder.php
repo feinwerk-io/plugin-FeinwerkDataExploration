@@ -524,7 +524,7 @@ final class ExplorationQueryBuilder
         foreach ($grouping + $timeKeys as $alias => $keySql) {
             $select[] = $keySql . ' AS ' . $alias;
         }
-        foreach ($this->stageAMeasures($definition, $dimensions, $isAction) as $alias => $sql) {
+        foreach ($this->stageAMeasures($definition, $dimensions, $context) as $alias => $sql) {
             $select[] = $sql . ' AS ' . $alias;
         }
 
@@ -703,8 +703,9 @@ final class ExplorationQueryBuilder
     /**
      * @return array<string, string> alias => SQL of the per-unit values the requested metrics need
      */
-    private function stageAMeasures(ExplorationDefinition $definition, array $dimensions, bool $isAction): array
+    private function stageAMeasures(ExplorationDefinition $definition, array $dimensions, QueryContext $context): array
     {
+        $isAction = $context->scope === QueryContext::SCOPE_ACTION;
         $pageColumn = 'idaction_url';
         foreach ($dimensions as $dimension) {
             $pageColumn = $dimension->pageIdentityColumn ?? $pageColumn;
@@ -712,6 +713,17 @@ final class ExplorationQueryBuilder
 
         $measures = [];
         foreach ($definition->metricIds as $metricId) {
+            if ($metricId === 'sum_daily_nb_uniq_visitors') {
+                // the website's day of the unit, by the column the query window filters on, so each day counts as the
+                // archive's day does; an action unit (a visit within one row) takes the day of its first action
+                $day = 'DATE(' . LocalTimeSql::expression($isAction ? 'log_link_visit_action.server_time' : 'log_visit.visit_last_action_time',
+                    $context->timezone, $context->windowStartUtc, $context->windowEndUtc) . ')';
+                $measures['fwde_day'] = $isAction ? 'MIN(' . $day . ')' : $day;
+                if (!$isAction) {
+                    $measures['fwde_idvisitor'] = 'log_visit.idvisitor';
+                }
+                continue;
+            }
             if ($isAction) {
                 if ($metricId === 'avg_event_value') {
                     [$alias, $sql] = self::ACTION_MEASURES['sum_event_value'];
@@ -780,6 +792,9 @@ final class ExplorationQueryBuilder
                 return 'COUNT(*)';
             case 'nb_uniq_visitors':
                 return 'COUNT(DISTINCT ' . $idVisitor . ')';
+            case 'sum_daily_nb_uniq_visitors':
+                // each visitor once per day of the website
+                return 'COUNT(DISTINCT ' . $idVisitor . ', fwde_a.fwde_day)';
             case 'nb_actions':
                 return 'SUM(' . $actions . ')';
             case 'bounce_rate':

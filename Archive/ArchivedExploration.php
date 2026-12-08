@@ -150,7 +150,8 @@ final class ArchivedExploration
         if ($emptyDeeper) {
             $shape[] = 'emptyDeeper';
         }
-        // a distinct count that now adds up across days (earlier archives left it out): a new version builds the history
+        // a distinct count that adds up across days (earlier archives left unique pageviews out): a new version builds
+        // the history; the marker keeps its name, so the versions of existing explorations stay as they are
         if (array_filter($definition->metricIds, [StoredMetrics::class, 'isAddedUpDistinct']) !== []) {
             $shape[] = 'uniqPageviewsAddedUp';
         }

@@ -11,11 +11,10 @@
  *   a widget that holds nothing else; a card inside a report widget never takes the report with it).
  * - data-fwpromo-only-in="dashboard": the group shows only inside a dashboard (#dashboardWidgetsArea), so the same
  *   report on its own page shows nothing.
- * - A pausable place (version 5, for banner tiles and cards alike): the group comes as data-fwpromo-pausable="<kind>"
- *   instead of data-fwpromo-rotation, with data-fwpromo-pause="<place>" and data-fwpromo-pause-days. Any x in it
- *   empties the place for the pause days (its item stays away for its own, longer data-fwpromo-days); after the pause
- *   the next item shows. Cards use the place "card" (a dashboard has one card for all plugins), a banner tile its own
- *   name. Demo mode sends no pause.
+ * - A pausable place: the group comes as data-fwpromo-pausable="<kind>" instead of data-fwpromo-rotation, with
+ *   data-fwpromo-pause="<place>" and data-fwpromo-pause-days. Any x in it empties the place for the pause days (its
+ *   item stays away for its own, longer data-fwpromo-days); after the pause the next item shows. Cards use the place
+ *   "card" (a dashboard has one card for all plugins), a banner tile its own name. Demo mode sends no pause.
  *
  * localStorage fwpromo:<id>:dismissed holds the time of a click, fwpromo:place:<place>:paused the start of a pause;
  * blocked storage means hidden on this page only.
@@ -28,8 +27,7 @@
  * the clicks on its items first (capture phase), so the order in which the plugins' files load does not matter.
  * Older copies (up to version 4) know no pause and never see a pausable group: it carries no data-fwpromo-rotation
  * until this copy has checked the pause, and an x in it is handled at the window, before any copy's handler at the
- * document, and goes no further: many active plugins can carry the kit at the same time, in different versions, and it
- * must work then too.
+ * document, and goes no further.
  */
 (function () {
     'use strict';

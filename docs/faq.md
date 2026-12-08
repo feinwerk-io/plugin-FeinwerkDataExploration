@@ -39,10 +39,10 @@ section you chose), in Matomo's scheduled email reports, in Feinwerk Email Repor
 under **Manage explorations**. Explorations saved before this version are not in the menu until you choose a
 place. A report with two or three dimensions shows the first one and opens each row into the next; a dimension under
 **Columns (pivot)** is the last level there, with the same top values under every row and "Others" where every metric
-adds up. Matomo archives
-saved explorations like its own reports, so their reports cover any period: weeks, months, years and date ranges, in
-emails too (see "How far back do saved reports go?"). KPI cards, explorations over the limit per website and all of
-them while archiving is switched off stay live reports of at most 31 days. Matomo's own scheduled email leaves out a
+adds up. Matomo archives saved explorations like its own reports, so their reports cover any period: weeks, months,
+years and date ranges, in emails too (see "How far back do saved reports go?"). KPI cards, explorations over the limit
+per website, explorations with only unique visitors as metrics or with a condition on unique visitors, and all of them
+while archiving is switched off stay live reports of at most 31 days. Matomo's own scheduled email leaves out a
 report it cannot build (an exploration that was deleted or that the email's owner can no longer see, or a period that
 is too long); Feinwerk Email Reports Pro shows a note in its place.
 
@@ -54,10 +54,13 @@ explorations per hour; renaming it or moving it in the menu changes nothing. Day
 cannot be built; when a change would lose them, the save panel says so and you can save it as a new exploration
 instead. While days are missing, a period of up to 31 days is answered live as before, and a longer one shows how many
 of its days with visits the report holds. Unique visitors cannot be added up across days: a period of up to 31 days
-counts them live as before, a longer one leaves them out. Unique pageviews of a period read from the archive (complete
-weeks and months, longer periods) are the sum of its days, as in Matomo's own page reports; since Matomo starts a new
-visit after midnight by default, that is the same number as a live count (with `create_new_visit_after_midnight = 0`
-in Matomo's tracker settings a visit across midnight counts on both days). A condition on a metric (for example "visits greater than 100")
+counts them live as before, a longer one leaves them out. For long periods, choose "Unique visitors (daily sum)": the
+unique visitors of each day, added up, the same as Matomo's own column of that name; it is kept for every period.
+Unique pageviews of a period read from the archive (complete weeks and months, longer periods) are the sum of its
+days, as in Matomo's own page reports; since Matomo starts a new visit after midnight by default, that is the same
+number as a live count, also for the daily sum of unique visitors (with `create_new_visit_after_midnight = 0` in
+Matomo's tracker settings a visit across midnight counts on both days). A condition on a metric (for example "visits
+greater than 100")
 applies to the whole period; the archive keeps at most 1,000 rows per day on the first level and 100 per row below it,
 the rest as "Others". An exploration with many dimensions, metrics or a pivot reads fewer combinations per day (those with
 the most of its first metric) so that its archiving stays within `archive_memory_mb`; what it leaves out is missing from

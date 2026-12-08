@@ -13,6 +13,7 @@ import { metricMeta } from './metricMeta';
 /** what a distinct count counts (it can fall into several rows whatever the dimensions) */
 const DISTINCT_UNIT: Record<string, 'visit'|'visitor'> = {
   nb_uniq_visitors: 'visitor',
+  sum_daily_nb_uniq_visitors: 'visitor',
   nb_uniq_pageviews: 'visit',
 };
 

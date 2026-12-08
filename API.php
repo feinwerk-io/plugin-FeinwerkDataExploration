@@ -538,8 +538,10 @@ class API extends \Piwik\Plugin\API
      * fwde_archived = true; when the archive does not hold every day with visits yet, fwde_archive_coverage =
      * [days held, days with visits]); an incomplete period of up to the plugin's days is computed live from the raw
      * data. Unique visitors cannot be added up across days: they come for days and live periods only and are left out of
-     * longer ones. Unique pageviews of an archived period are the sum of its days. Explorations that are not archived (archiving off, over the per-website cap, a KPI card) are computed
-     * live and cover at most the plugin's days.
+     * longer ones. Unique pageviews and unique visitors as a daily sum (sum_daily_nb_uniq_visitors) of an
+     * archived period are the sum of its days, so they are kept for every period. Explorations that are not
+     * archived (archiving off, over the per-website cap, a KPI card, only unique visitors as metrics or a
+     * condition on unique visitors) are computed live and cover at most the plugin's days.
      *
      * One dimension without a pivot: one row per value. Otherwise one level per dimension (up to three) and the pivot
      * dimension as the last level (up to four levels): the first level has one row per value of the first dimension

@@ -10,7 +10,7 @@ interface ListEntry {
 }
 
 /**
- * The period and segment the result covers, for the chips in the result header (UI item 5): the
+ * The period and segment the result covers, for the chips in the result header: the
  * first entry of Matomo's segment and period lists, a segment Matomo has no name for (titled
  * unknownTitle, Matomo's "Unknown") by its definition. Nothing while comparing: Matomo's
  * comparison bar names every column then.

@@ -23,7 +23,8 @@ use Piwik\Plugins\FeinwerkDataExploration\Definition\ExplorationDefinition;
 final class Additivity
 {
     /** what a distinct count counts (it can fall into several rows whatever the dimensions); "visit" otherwise */
-    private const DISTINCT_UNIT = ['nb_uniq_visitors' => 'visitor', 'nb_uniq_pageviews' => 'visit'];
+    private const DISTINCT_UNIT = ['nb_uniq_visitors' => 'visitor', 'sum_daily_nb_uniq_visitors' => 'visitor',
+        'nb_uniq_pageviews' => 'visit'];
 
     /**
      * The unit that can count in several rows ("visit" or "visitor"), null when the rows add up.

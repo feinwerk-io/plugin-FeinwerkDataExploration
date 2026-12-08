@@ -22,6 +22,7 @@ class MetricCatalogTest extends TestCase
         $expected = [
             'nb_visits' => 'visit',
             'nb_uniq_visitors' => 'visit',
+            'sum_daily_nb_uniq_visitors' => 'visit',
             'nb_actions' => 'visit',
             'bounce_rate' => 'visit',
             'avg_time_on_site' => 'visit',
@@ -56,7 +57,8 @@ class MetricCatalogTest extends TestCase
     public function testFixedMetricsCarryUnitAndAggregation(): void
     {
         $expected = [
-            'nb_visits' => ['count', 'sum'], 'nb_uniq_visitors' => ['count', 'distinct'], 'nb_actions' => ['count', 'sum'],
+            'nb_visits' => ['count', 'sum'], 'nb_uniq_visitors' => ['count', 'distinct'],
+            'sum_daily_nb_uniq_visitors' => ['count', 'distinct'], 'nb_actions' => ['count', 'sum'],
             'bounce_rate' => ['rate', 'ratio'], 'avg_time_on_site' => ['seconds', 'average'],
             'nb_actions_per_visit' => ['number', 'average'], 'max_actions' => ['count', 'max'],
             'sum_visit_length' => ['seconds', 'sum'], 'nb_conversions' => ['count', 'sum'],

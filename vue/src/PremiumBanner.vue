@@ -4,8 +4,8 @@
 
   The borderless premium banner below the result, a rotation of paid plugins: paid Feinwerk
   plugins this Matomo does not have, one
-  at a time, in the markup of the promotion kit's templates/_premiumBanner.twig (Page Filter
-  Report d4ce520) with this plugin's classes. The list comes from
+  at a time, in the markup of the promotion kit's templates/_premiumBanner.twig with this plugin's
+  classes. The list comes from
   Promo\PremiumPromo::bannerProps() as the widget prop `premium` (null for users without admin
   access, in embeds, with promotions off). The kit's javascripts/promocard.js does the rest: it
   shows the first plugin not hidden. The banner is a pausable place (promocard.js 5): any x

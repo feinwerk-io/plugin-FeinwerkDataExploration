@@ -15,12 +15,13 @@ use Piwik\Plugins\FeinwerkDataExploration\Catalog\MetricDefinition;
 /**
  * What an archived exploration stores per metric: sums and maxima as they are, rates and averages as their numerator
  * (`<id>__n`) and denominator (`<id>__d`) so every period is exact when Matomo adds up the days, and unique visitors for
- * a day only, because days cannot be added up for them. Unique pageviews add up across days (addsUpAcrossDays).
+ * a day only, because days cannot be added up for them. Unique pageviews and unique visitors as a daily sum add up
+ * across days (addsUpAcrossDays).
  */
 final class StoredMetrics
 {
     /** distinct counts whose days are added up nonetheless (addsUpAcrossDays) */
-    private const ADDED_UP_ACROSS_DAYS = ['nb_uniq_pageviews'];
+    private const ADDED_UP_ACROSS_DAYS = ['nb_uniq_pageviews', 'sum_daily_nb_uniq_visitors'];
 
     /** decimals of a rate or average when read, as the live SQL rounds it (Query/ExplorationQueryBuilder::metricSql) */
     public const PRECISION = [
@@ -92,14 +93,15 @@ final class StoredMetrics
     /**
      * Whether a longer period's value is the sum of its days. Every metric but a distinct count does; unique pageviews
      * do too, as in Matomo's own page reports: Matomo starts a new visit after midnight, so no visit spans two days
-     * (only with create_new_visit_after_midnight = 0 a visit across midnight counts on both). Unique visitors do not.
+     * (only with create_new_visit_after_midnight = 0 a visit across midnight counts on both). Unique visitors as a
+     * daily sum are that sum by definition. Unique visitors do not add up.
      */
     public static function addsUpAcrossDays(string $metricId): bool
     {
         return self::aggregation($metricId) !== MetricDefinition::AGG_DISTINCT || in_array($metricId, self::ADDED_UP_ACROSS_DAYS, true);
     }
 
-    /** a distinct count whose days are added up nonetheless (unique pageviews): its archives changed once */
+    /** a distinct count whose days are added up nonetheless (unique pageviews, unique visitors as a daily sum) */
     public static function isAddedUpDistinct(string $metricId): bool
     {
         return in_array($metricId, self::ADDED_UP_ACROSS_DAYS, true);

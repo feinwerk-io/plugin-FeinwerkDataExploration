@@ -16,7 +16,7 @@ use Piwik\Plugins\FeinwerkDataExploration\Promo\PremiumPromo;
 /**
  * The borderless banner below the result, with a rotation of premium plugins: paid Feinwerk plugins not installed,
  * from the connector or the kit's fallback list, in today's order.
- * The rotation and promotion kit parts as in Page Filter Report (99c4100); the markup is checked in the Vue spec.
+ * The rotation and promotion kit parts as in the kit; the markup is checked in the Vue spec.
  */
 class PremiumPromoTest extends TestCase
 {

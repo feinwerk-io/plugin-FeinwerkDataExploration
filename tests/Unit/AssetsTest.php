@@ -14,7 +14,7 @@ use Piwik\Plugins\FeinwerkDataExploration\FeinwerkDataExploration;
 
 /**
  * Every script in javascripts/ and every stylesheet in stylesheets/ reaches Matomo's asset manager, and nothing is
- * registered that is not there (kit d4ce520 brought javascripts/connectorinstaller.js and
+ * registered that is not there (the kit brought javascripts/connectorinstaller.js and
  * stylesheets/connectorinstaller.css: without the registration the installer button would keep a second click).
  */
 class AssetsTest extends TestCase

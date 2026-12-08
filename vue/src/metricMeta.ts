@@ -20,6 +20,7 @@ export interface MetricMeta {
 const META: Record<string, [MetricUnit, MetricAggregation]> = {
   nb_visits: ['count', 'sum'],
   nb_uniq_visitors: ['count', 'distinct'],
+  sum_daily_nb_uniq_visitors: ['count', 'distinct'],
   nb_actions: ['count', 'sum'],
   bounce_rate: ['rate', 'ratio'],
   avg_time_on_site: ['seconds', 'average'],

@@ -29,7 +29,7 @@ const settle = async () => {
   await nextTick();
 };
 
-describe('saving in the side panel (UI item 2)', () => {
+describe('saving in the side panel', () => {
   afterEach(() => {
     mounted.splice(0).forEach((wrapper) => wrapper.unmount());
     while (document.body.firstChild) {

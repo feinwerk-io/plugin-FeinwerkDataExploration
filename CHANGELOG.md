@@ -1,5 +1,11 @@
 # Changelog
 
+## 5.12.0
+
+- New metric "Unique visitors (daily sum)": the unique visitors of each day, added up, the same as Matomo's own column
+  of that name. A visitor who comes back on another day counts again. Unlike unique visitors, it is also shown in
+  saved explorations over more than 31 days, which come from Matomo's archive.
+
 ## 5.11.0
 
 - Saved explorations now show unique pageviews also for complete weeks and months and for periods longer than 31 days:

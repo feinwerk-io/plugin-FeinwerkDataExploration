@@ -465,7 +465,7 @@ interface Data {
   loading: boolean;
   error: string;
   loadError: string;
-  /** the filter panel is open (UI item 4) */
+  /** the filter panel is open */
   filtersOpen: boolean;
   /** the definition of the last request, as JSON: view and chart changes need no new request */
   lastDefinition: string;
@@ -699,7 +699,7 @@ export default defineComponent({
     empty(): { message: string, editFilters: boolean } {
       return emptyState(this.state ? this.state.filters.length : 0);
     },
-    /** period and segment of the result (UI item 5); none while comparing */
+    /** period and segment of the result; none while comparing */
     chips(): { period: string, segment: string } | null {
       return viewChips(
         ComparisonsStoreInstance.getSegmentComparisons(),
@@ -707,7 +707,7 @@ export default defineComponent({
         translate('General_Unknown'),
       );
     },
-    /** the applied filters for the left column (UI item 4, with filter groups) */
+    /** the applied filters for the left column (with filter groups) */
     filterLines(): SummaryLine[] {
       if (!this.state || !this.catalog) {
         return [];

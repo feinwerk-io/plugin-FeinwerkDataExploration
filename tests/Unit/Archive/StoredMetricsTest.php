@@ -67,6 +67,9 @@ class StoredMetricsTest extends TestCase
             StoredMetrics::aggregationOps(['nb_uniq_pageviews', 'nb_uniq_visitors']));
         $this->assertSame(7, StoredMetrics::value('nb_uniq_pageviews', ['nb_uniq_pageviews' => 7], false));
         $this->assertTrue(StoredMetrics::addsUpAcrossDays('nb_uniq_pageviews'));
+        // unique visitors as a daily sum: each day's unique visitors added up, so days add up by definition
+        $this->assertTrue(StoredMetrics::addsUpAcrossDays('sum_daily_nb_uniq_visitors'));
+        $this->assertSame(['sum_daily_nb_uniq_visitors' => 'sum'], StoredMetrics::aggregationOps(['sum_daily_nb_uniq_visitors']));
         $this->assertFalse(StoredMetrics::addsUpAcrossDays('nb_uniq_visitors'));
         $this->assertTrue(StoredMetrics::addsUpAcrossDays('nb_visits'));
     }

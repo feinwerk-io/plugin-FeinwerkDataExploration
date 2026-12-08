@@ -379,7 +379,7 @@ final class PromoLine
     }
 
     /**
-     * Whether this Matomo lets a super user install from its Marketplace (kit PFR 0bbee14): Marketplace on, internet
+     * Whether this Matomo lets a super user install from its Marketplace: Marketplace on, internet
      * features on, plugin administration on and automatic updates possible (all four exist at Matomo 5.0). False on any
      * doubt.
      */

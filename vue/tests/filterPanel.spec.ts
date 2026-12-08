@@ -43,7 +43,7 @@ const type = (input: HTMLInputElement, value: string) => {
   input.dispatchEvent(new Event('input'));
 };
 
-describe('filters in the side panel with Apply (UI item 4)', () => {
+describe('filters in the side panel with Apply', () => {
   afterEach(() => {
     mounted.splice(0).forEach((wrapper) => wrapper.unmount());
     while (document.body.firstChild) {
