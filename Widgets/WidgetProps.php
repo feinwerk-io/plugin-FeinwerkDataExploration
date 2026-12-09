@@ -52,7 +52,7 @@ final class WidgetProps
     }
 
     /**
-     * The Feinwerk notices of the page (promotion kit, docs/promotions.md), one at a time: the premium banner below the
+     * The Feinwerk notices of the page (promotion kit), one at a time: the premium banner below the
      * result (Promo\PremiumPromo) and, while it has no plugin, the tip line under the result
      * (Promo\PromoLine). Each is null for users without admin access and when promotions are off; both are null in
      * embeds. A failing promotion empties only its own prop and never breaks the page.

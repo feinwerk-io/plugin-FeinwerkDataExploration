@@ -84,6 +84,13 @@
                   v-if="column.periodTitle"
                   class="fwde-compare__period"
                 >{{ column.periodTitle }}</span>
+                <span
+                  v-if="columnWarnings[n]"
+                  class="fwde-compare__rawmark icon-warning"
+                  role="img"
+                  :aria-label="translate('FeinwerkDataExploration_RawCoverageColumnMark')"
+                  :title="columnWarnings[n]"
+                />
               </th>
             </template>
           </tr>
@@ -259,6 +266,8 @@ export default defineComponent({
     columns: { type: Array as PropType<ComparisonColumn[]>, required: true },
     /** by column index: the message of a column that could not be computed */
     columnErrors: { type: Object as PropType<Record<number, string>>, default: () => ({}) },
+    /** by comparison column index: the raw data warning of the column's period */
+    columnWarnings: { type: Object as PropType<Record<number, string>>, default: () => ({}) },
     actionScope: { type: Boolean, required: true },
     currencySymbol: { type: String, required: true },
     visitsLogEnabled: { type: Boolean, default: false },

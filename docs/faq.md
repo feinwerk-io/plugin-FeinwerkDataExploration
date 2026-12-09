@@ -66,6 +66,15 @@ the rest as "Others". An exploration with many dimensions, metrics or a pivot re
 the most of its first metric) so that its archiving stays within `archive_memory_mb`; what it leaves out is missing from
 "Others" too.
 
+On a website with many visits, calculating a week or a month live can take longer than the time limit. So a period of up
+to 31 days that would be answered live (days still missing, or unique visitors over several days) is read from the
+archive instead when it has more than 200,000 visits (the visits setting for longer periods, see "Settings"; 0 switches
+this off) and the archive holds at least one of its days; the same happens when a live calculation is stopped (time
+limit, too many visits, or other explorations running). The report then shows how many of the period's days with visits
+it holds and leaves out unique visitors, with a note under the table. If the archive holds none of the period's days yet
+but Matomo's archiving will build them, the report says so instead of asking for a shorter period. The note "The history
+of this report is being prepared" stays until Matomo's archiving has built the queued days.
+
 Administrators can change this in Matomo's `config.ini.php`, section `[FeinwerkDataExploration]`, for example
 `./console config:set --section=FeinwerkDataExploration --key=archive_history_months --value=12`:
 
@@ -120,9 +129,15 @@ __Why do the visits next to page URLs not add up to the total?__
 Next to an action dimension, visits count the visits that had this action. A visit with three pages counts on three
 rows.
 
+__Why are "Visits with this action" higher than unique pageviews next to a page URL?__
+A page URL row counts the visits with a pageview or an event on that page, unique pageviews only the visits that
+loaded it. The difference is the visits with only an event there, for example when Matomo starts a new visit after a pause
+on an open page and a video or scroll event follows. "Show these visits" lists both kinds; in Matomo's visitor log the
+segment `eventUrl==URL;pageUrl!=URL` shows just the ones with an event and no pageview.
+
 __Why can an exploration differ from an archived report?__
 If Matomo deletes old raw data (Administration → Privacy → Anonymize data → delete old raw data), explorations only
-see the days still present; the page shows the earliest complete day. Archived reports may also group rare values
+see the days still present; the free-form table names the missing days above the result (see "Missing raw data"). Archived reports may also group rare values
 under "Others"; explorations list single values up to the row limit instead.
 
 __Does an exploration slow down Matomo?__

@@ -12,7 +12,7 @@ namespace Piwik\Plugins\FeinwerkDataExploration\Promo;
 /**
  * Feinwerk promotion kit: the paid Feinwerk plugins a free plugin recommends when the Marketplace Connector cannot
  * (missing, older than its paidPluginRecommendations() helper, or not connected to the store): free plugins are there
- * to reach users, so their recommendations must not depend on a Marketplace or store connection (docs/promotions.md).
+ * to reach users, so their recommendations must not depend on a Marketplace or store connection.
  *
  * The list is what the store sells today, in its order; never parked plugins (FeinwerkAdCostImport). Like the
  * connector, it recommends only what this Matomo can install: per plugin the lowest Matomo version of its stable build

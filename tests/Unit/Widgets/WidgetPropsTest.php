@@ -13,7 +13,7 @@ use PHPUnit\Framework\TestCase;
 use Piwik\Plugins\FeinwerkDataExploration\Widgets\WidgetProps;
 
 /**
- * One Feinwerk notice per page (docs/promotions.md): the premium banner below the result takes the place of the tip
+ * One Feinwerk notice per page: the premium banner below the result takes the place of the tip
  * line; nothing in embeds; a failing promotion empties only its own prop.
  */
 class WidgetPropsTest extends TestCase

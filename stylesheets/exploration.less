@@ -1432,7 +1432,7 @@
   white-space: normal;
 }
 
-// Feedback row under the result, footer variant A (PageFilterReport docs/footer.md): one line,
+// Feedback row under the result, footer variant A of the Feinwerk plugins: one line,
 // question (ellipsis), thumbs, and a quiet "Support" with a help icon at the right end; after a vote the thanks takes the
 // place of question and thumbs.
 .fwde-feedback {
@@ -2099,4 +2099,46 @@
 
 .fwde-page .fwde-savedialog__card .fwde-select {
   width: 100%;
+}
+
+// Missing raw data: the warning's lines as a list, the website's first day with data as a quiet line, and a mark on
+// the header of a comparison column whose period lacks raw data
+.fwde-rawcoverage__intro {
+  margin: 0 0 4px;
+  font-size: inherit;
+}
+
+// browser-default keeps Materialize from removing the bullets
+.fwde-rawcoverage ul.fwde-rawcoverage__lines {
+  margin: 0 0 6px 18px;
+  padding: 0;
+  list-style: disc;
+
+  li {
+    margin-left: 0;
+    list-style: disc;
+  }
+}
+
+.fwde-rawcoverage .fwde-rawcoverage__cut {
+  margin: 8px 0 0;
+}
+
+.fwde-rawcoverage__before {
+  margin: 0 0 12px;
+  color: @theme-color-text-light;
+  font-size: 13px;
+}
+
+.fwde-compare__rawmark {
+  display: inline-block;
+  margin-left: 4px;
+  color: #b25e00;
+  font-size: 12px;
+  vertical-align: middle;
+  cursor: help;
+
+  .inDarkMode({
+    color: #ffb74d;
+  });
 }

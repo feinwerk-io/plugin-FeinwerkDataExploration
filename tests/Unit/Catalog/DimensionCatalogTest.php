@@ -423,7 +423,8 @@ class DimensionCatalogTest extends TestCase
         // Matomo decodes the segment string and then the value, like the segments of its own Actions reports
         $catalog = $this->catalog();
 
-        $this->assertSame('pageUrl==' . urlencode(urlencode('example.com/search?q=a+b')), $catalog->get(1, 'pageUrl')->segmentFor('example.com/search?q=a+b'));
+        $url = urlencode(urlencode('example.com/search?q=a+b'));
+        $this->assertSame('pageUrl==' . $url . ',eventUrl==' . $url, $catalog->get(1, 'pageUrl')->segmentFor('example.com/search?q=a+b'));
         $this->assertSame('eventName==a%252Bb%252C%253Bc', $catalog->get(1, 'eventName')->segmentFor('a+b,;c'));
     }
 
@@ -486,6 +487,16 @@ class DimensionCatalogTest extends TestCase
     private function context(string $scope): QueryContext
     {
         return new QueryContext($scope, 'UTC', '2026-03-01 00:00:00', '2026-03-31 23:59:59');
+    }
+
+    public function testPageUrlRowsNameOnlyPageviewsWhileMatomosEventsAreOff(): void
+    {
+        $catalog = $this->catalog(fn (string $coreId) => strpos($coreId, 'Events.') === 0 ? null : 'Core ' . $coreId);
+        $url = urlencode(urlencode('example.com/a'));
+
+        $this->assertNull($catalog->get(1, 'eventCategory'), 'Matomo without its Events plugin');
+        // the segment eventUrl is unknown then: Matomo would refuse the whole segment
+        $this->assertSame('pageUrl==' . $url, $catalog->get(1, 'pageUrl')->segmentFor('example.com/a'));
     }
 
     /**

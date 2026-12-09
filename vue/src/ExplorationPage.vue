@@ -162,18 +162,11 @@
             </span>
           </div>
           <div class="fwde-card__body">
-            <Alert
-              v-if="showRawDataWarning"
-              severity="warning"
-            >
-              {{ translate('FeinwerkDataExploration_RawDataWarning', rawDataFrom) }}
-              <button
-                v-if="rawDataRange"
-                type="button"
-                class="fwde-alert-link"
-                @click="showFrom(rawDataRange)"
-              >{{ translate('FeinwerkDataExploration_ShowFromFirstCompleteDay') }}</button>
-            </Alert>
+            <RawCoverageWarning
+              :warning="coverageWarning"
+              :can-cut="coverageCut !== null"
+              @cut="showCompleteDays"
+            />
             <Alert
               v-if="largePeriodHint"
               severity="warning"
@@ -299,6 +292,7 @@
               :catalog="catalog"
               :columns="comparison.columns"
               :column-errors="columnErrors"
+              :column-warnings="coverageColumnWarnings"
               :action-scope="actionScope"
               :currency-symbol="currencySymbol"
               :visits-log-enabled="visitsLogEnabled"
@@ -375,9 +369,13 @@ import {
 } from 'CoreHome';
 import { RUN_DELAY_MS, needsSmallerPeriod } from './hints';
 import {
-  largePeriodHint, noSmallerPeriodKeyForUser, rawDataRange, retryAllowed, showsRawDataWarning,
-  slowHint, suggestedPeriodLabel,
+  largePeriodHint, noSmallerPeriodKeyForUser, retryAllowed, slowHint, suggestedPeriodLabel,
 } from './pageHints';
+import RawCoverageWarning from './RawCoverageWarning.vue';
+import {
+  columnWarnings, coverageLine, coverageLines, CoverageRequest, coverageRequests,
+  createCoverageLoader, cutDays, cutHash,
+} from './rawCoverage';
 import DimensionPicker from './DimensionPicker.vue';
 import MetricPicker from './MetricPicker.vue';
 import FilterPanel from './FilterPanel.vue';
@@ -410,7 +408,7 @@ import {
 } from './saved';
 import ResultChart from './ResultChart.vue';
 import {
-  Catalog, ChartType, ChartView, ComparisonColumn, ExplorationState, OthersState,
+  Catalog, ChartType, ChartView, ComparisonColumn, ExplorationState, OthersState, RawCoverage,
 } from './types';
 import {
   MAX_DIMENSIONS, MAX_METRICS, NUMBER_OPERATORS, parseState, STATE_HASH_KEYS, toDefinition,
@@ -428,7 +426,7 @@ import { periodDays as daysOfPeriod } from './period';
 import { createRequestGuard } from './requestGuard';
 import { createRunQueue } from './runQueue';
 import {
-  addSaved, deleteSaved, errorText, loadCatalog, loadPeriodVisits, loadSaved,
+  addSaved, deleteSaved, errorText, loadCatalog, loadPeriodVisits, loadRawCoverage, loadSaved,
   loadSuggestedPeriod, MenuSection, PeriodVisits, ResultRow, runComparison, runExploration,
   runOthers, runTrend,
   SavedExploration, SuggestedPeriod, TrendRow, updateSaved,
@@ -506,6 +504,9 @@ interface Data {
   /** the definition fullRows belong to ('' none) */
   fullRowsKey: string;
   fullRowsAbort: AbortController|null;
+  /** the raw data check by coverage request key ('own' first), only periods answered so far */
+  coverage: Record<string, RawCoverage>;
+  coverageLoader: ReturnType<typeof createCoverageLoader>|null;
 }
 
 export default defineComponent({
@@ -513,6 +514,7 @@ export default defineComponent({
   components: {
     ActivityIndicator,
     Alert,
+    RawCoverageWarning,
     DimensionPicker,
     MetricPicker,
     FilterPanel,
@@ -554,6 +556,7 @@ export default defineComponent({
       default: () => ({ enabled: false, supportUrl: '', version: '' }),
     },
     maxDays: { type: Number, required: true },
+    /** the funnel page's warning; the raw data check replaces it here (declared: no attribute) */
     rawDataFrom: { type: String, default: null },
     currencySymbol: { type: String, default: '' },
     hourLabels: { type: Array as PropType<string[]>, default: () => [] },
@@ -599,6 +602,8 @@ export default defineComponent({
       fullRows: null,
       fullRowsKey: '',
       fullRowsAbort: null,
+      coverage: {},
+      coverageLoader: null,
     };
   },
   created() {
@@ -610,6 +615,10 @@ export default defineComponent({
       this.loadError = errorText(e);
     });
     // warnings only: without them the page works as before
+    this.coverageLoader = createCoverageLoader(loadRawCoverage, (results) => {
+      this.coverage = results;
+    });
+    this.coverageLoader.update(this.coverageRequestList);
     loadPeriodVisits().then((periodVisits) => {
       this.periodVisits = periodVisits;
       this.offerSmallerPeriod(false);
@@ -625,6 +634,9 @@ export default defineComponent({
     }
     if (this.trendAbort) {
       this.trendAbort.abort();
+    }
+    if (this.coverageLoader) {
+      this.coverageLoader.stop();
     }
   },
   computed: {
@@ -854,11 +866,53 @@ export default defineComponent({
       const today = new Date().toISOString().substring(0, 10);
       return daysOfPeriod(String(parsed.period), String(parsed.date), today);
     },
-    rawDataRange(): string|null {
-      return rawDataRange(this.rawDataFrom);
+    /** the periods of the raw data check: the own one, then each distinct compared period */
+    coverageRequestList(): CoverageRequest[] {
+      const parsed = MatomoUrl.parsed.value;
+      return coverageRequests(
+        { period: String(parsed.period || ''), date: String(parsed.date || '') },
+        this.comparing ? this.comparison.columns : [],
+      );
     },
-    showRawDataWarning(): boolean {
-      return showsRawDataWarning(this.rawDataFrom);
+    coverageRequestKey(): string {
+      return JSON.stringify(
+        this.coverageRequestList.map((request) => [request.period, request.date]),
+      );
+    },
+    /** each request's warning line ('' when complete or not answered yet) */
+    coverageLineByKey(): Record<string, string> {
+      const periods = ComparisonsStoreInstance.getPeriodComparisons();
+      const lines: Record<string, string> = {};
+      this.coverageRequestList.forEach((request) => {
+        const result = this.coverage[request.key];
+        if (result) {
+          lines[request.key] = coverageLine(
+            { title: this.coverageTitle(request, periods), own: request.key === 'own', result },
+            Matomo.language,
+            translate,
+          );
+        }
+      });
+      return lines;
+    },
+    coverageWarning(): { intro: string, lines: string[], beforeData: string|null } {
+      const periods = ComparisonsStoreInstance.getPeriodComparisons();
+      const entries = this.coverageRequestList
+        .filter((request) => this.coverage[request.key])
+        .map((request) => ({
+          title: this.coverageTitle(request, periods),
+          own: request.key === 'own',
+          result: this.coverage[request.key],
+        }));
+      return coverageLines(entries, Matomo.language, translate);
+    },
+    /** days the button cuts from every period; null without an answer for each period */
+    coverageCut(): number|null {
+      const results = this.coverageRequestList.map((request) => this.coverage[request.key]);
+      return results.every((result) => result) ? cutDays(results) : null;
+    },
+    coverageColumnWarnings(): Record<number, string> {
+      return columnWarnings(this.coverageRequestList, this.coverageLineByKey);
     },
     /** the archived exploration's report hint for a period it cannot cover (archived reports) */
     archivedHint(): ''|'open'|'place' {
@@ -887,6 +941,11 @@ export default defineComponent({
     trendRequestKey(key: string) {
       if (key !== '' && key !== this.trendKey) {
         this.loadTrend(key);
+      }
+    },
+    coverageRequestKey() {
+      if (this.coverageLoader) {
+        this.coverageLoader.update(this.coverageRequestList);
       }
     },
     fullRowsRequestKey(key: string) {
@@ -968,6 +1027,28 @@ export default defineComponent({
           subcategory: `fwdeSaved${saved.id}`,
         });
       }
+    },
+    /** A period's name in the raw data warning: Matomo's title of the period as compared. */
+    coverageTitle(request: CoverageRequest, periods: { title: string }[]): string {
+      if (request.key === 'own') {
+        return periods.length ? periods[0].title : '';
+      }
+      const column = this.comparison.columns[request.columns[0] - 1];
+      return column ? (column.periodTitle || column.title) : request.date;
+    },
+    /** Every period from the same later day on, so all are complete and equally long. */
+    showCompleteDays() {
+      const { own } = this.coverage;
+      if (!own || this.coverageCut === null) {
+        return;
+      }
+      const compared: Record<string, RawCoverage> = {};
+      this.coverageRequestList.forEach((request) => {
+        if (request.key !== 'own' && this.coverage[request.key]) {
+          compared[`${request.period}|${request.date}`] = this.coverage[request.key];
+        }
+      });
+      MatomoUrl.updateHash(cutHash(MatomoUrl.hashParsed.value, own, compared, this.coverageCut));
     },
     /** Another period for the same exploration: a range of days (the page reloads its widget). */
     showFrom(range: string) {

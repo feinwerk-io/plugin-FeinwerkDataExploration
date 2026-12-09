@@ -29,6 +29,7 @@ use Piwik\Plugins\FeinwerkDataExploration\Engine\AccessPolicy;
 use Piwik\Plugins\FeinwerkDataExploration\Engine\CostGuard;
 use Piwik\Plugins\FeinwerkDataExploration\Engine\ExplorationWindow;
 use Piwik\Plugins\FeinwerkDataExploration\Engine\PeriodSuggestion;
+use Piwik\Plugins\FeinwerkDataExploration\Engine\RawDataCoverage;
 use Piwik\Plugins\FeinwerkDataExploration\Engine\PivotExplorer;
 use Piwik\Plugins\FeinwerkDataExploration\Engine\KpiExplorer;
 use Piwik\Plugins\FeinwerkDataExploration\Engine\ReportLevels;
@@ -111,6 +112,8 @@ class API extends \Piwik\Plugin\API
      * With readableColumns=1 the columns are named by the dimension and metric names in the user's language (exports);
      * with a pivot "<value>: <metric>", "Others: <metric>" and "Total: <metric>".
      *
+     * Whether the raw data of a period (the own one and each compared one) is complete: getRawDataCoverage().
+     *
      * @param int $idSite one website; roll-up sites have no raw data and are refused
      * @param 'day'|'week'|'month'|'year'|'range' $period one period: at most 31 days (setting maxDays), or up to 366 days
      *        when the period has at most longPeriodVisits visits (200,000 by default; see the plugin settings)
@@ -187,6 +190,8 @@ class API extends \Piwik\Plugin\API
      * view (line 0) and of each comparison (line 1, 2, ...) per day or hour of its own period. Days and hours are
      * counted in the site's timezone as the dimensions "Date" and "Hour" count them; every day or hour of a line's
      * period is in the result.
+     *
+     * Whether the raw data of a period (the own one and each compared one) is complete: getRawDataCoverage().
      *
      * @param int $idSite one website; roll-up sites have no raw data and are refused
      * @param 'day'|'week'|'month'|'year'|'range' $period one period: at most 31 days (setting maxDays), or up to 366 days
@@ -294,6 +299,43 @@ class API extends \Piwik\Plugin\API
 
         $limits = (new LimitsProvider())->get();
         return (new PeriodSuggestion(new CostGuard(new QueryRunner($limits)), $limits))->suggest($idSite, trim($period), trim($date));
+    }
+
+    /**
+     * Whether the raw data of one period is complete, day by day: explorations read the raw data, so days whose raw data
+     * was deleted ("Delete old raw data", by hand) or never stored (reports imported without raw data) make their
+     * figures too low. Ask it for the own period and for each compared period of an exploration.
+     *
+     * A day counts as missing when Matomo's day archive has visits but no raw visit is left; the day the raw data
+     * starts is incomplete when it has fewer raw visits than Matomo counted. Days without visits, today and later days
+     * are never flagged, nor days before the website's first data (dataFrom). Deletions by Matomo's GDPR tool are not
+     * found (Matomo recounts those days). Segments play no part. The cost depends on the number of days, not on the
+     * traffic; results are kept for an hour (5 minutes when the period reaches yesterday).
+     *
+     * @param int $idSite one website; roll-up sites have no raw data and are refused
+     * @param 'day'|'week'|'month'|'year'|'range' $period one period of at most 366 days (never several periods)
+     * @param string $date a day (YYYY-MM-DD, today, yesterday) or for period=range "YYYY-MM-DD,YYYY-MM-DD", lastN or
+     *        previousN, as for getExploration()
+     * @return array{first: string, last: string, checkedDays: int, complete: bool, noRawData: bool, missingDays: int,
+     *     missingRanges: list<array{0: string, 1: string}>, incompleteDays: list<string>, dataFrom: string|null,
+     *     leadingGapDays: int|null} first and last: the period's first and last day (YYYY-MM-DD, the website's time
+     *     zone); checkedDays: the days checked (up to yesterday); complete: true when no day is missing or incomplete;
+     *     noRawData: true when Matomo counted visits for checked days but no day of the period (today included) has
+     *     a raw visit; missingDays: the number of missing days; missingRanges: [from, to] per run of missing days (from
+     *     equals to for one day; days without visits between two missing days join the run, missingDays does not count them);
+     *     incompleteDays: the day the raw data starts when it lacks visits (at most one); dataFrom: the website's
+     *     first day with data when it lies after the period's first day, else null; leadingGapDays: how many checked
+     *     days come before the first complete day with visits when every missing, incomplete or before-dataFrom day
+     *     lies there (all checked days when no such complete day follows; 0 when there is no gap), null when such a
+     *     day follows a complete one (no shorter period without gaps)
+     * @throws ExplorationException HTTP 400 for several periods or more than 366 days (naming period and date),
+     *         HTTP 503 when the check does not finish in time
+     */
+    public function getRawDataCoverage(int $idSite, string $period, string $date): array
+    {
+        self::checkAccess($idSite);
+
+        return (new RawDataCoverage())->check($idSite, trim($period), trim($date))->toArray();
     }
 
     /**
@@ -538,7 +580,10 @@ class API extends \Piwik\Plugin\API
      * fwde_archived = true; when the archive does not hold every day with visits yet, fwde_archive_coverage =
      * [days held, days with visits]); an incomplete period of up to the plugin's days is computed live from the raw
      * data. Unique visitors cannot be added up across days: they come for days and live periods only and are left out of
-     * longer ones. Unique pageviews and unique visitors as a daily sum (sum_daily_nb_uniq_visitors) of an
+     * other periods from the archive (fwde_left_out = their metric ids). A period of up to the plugin's days that would
+     * run live is read from the archive when it has more visits than the plugin's threshold for longer periods
+     * (longPeriodVisits, 200,000 by default; 0: never) and the archive holds a day of it, and when a live run is
+     * refused (time limit, too many visits, every slot busy) while the archive holds a day of it. Unique pageviews and unique visitors as a daily sum (sum_daily_nb_uniq_visitors) of an
      * archived period are the sum of its days, so they are kept for every period. Explorations that are not
      * archived (archiving off, over the per-website cap, a KPI card, only unique visitors as metrics or a
      * condition on unique visitors) are computed live and cover at most the plugin's days.
@@ -570,7 +615,9 @@ class API extends \Piwik\Plugin\API
      *                   the plugin's days) one such table per day, keyed by the day
      * @throws SavedReportUnavailable 400 when the period is refused (ArchiveNotArchived: a period longer than the
      *                                plugin's days for an exploration that is not archived) or the exploration no longer
-     *                                resolves on the website (a dimension gone, no metric left); the message is translated
+     *                                resolves on the website (a dimension gone, no metric left); 503 (ArchiveNotReady)
+     *                                when the live run is refused for its size and the archive holds no day of the
+     *                                period yet; the message is translated
      * @throws ExplorationException 404 when the exploration does not exist or the user may not see it, 503 when the
      *                              database is busy (after waiting for a free slot)
      */

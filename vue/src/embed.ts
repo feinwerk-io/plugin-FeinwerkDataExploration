@@ -5,8 +5,8 @@
 
 /**
  * Whether the page itself is an embed (Widgetize, disableLink=1), seen by the website's own
- * viewers: then no feedback question and no link into Matomo (house rule "Feedback under every
- * report"). The server checks its request too (Widgets/WidgetProps::isEmbedded), but Matomo loads
+ * viewers: then no feedback question and no link into Matomo (both are for Matomo's users).
+ * The server checks its request too (Widgets/WidgetProps::isEmbedded), but Matomo loads
  * the widgets of an embedded container or dashboard with their own module, so only the page's
  * address tells.
  */

@@ -218,15 +218,36 @@ class HistoryQueueTest extends IntegrationTestCase
         $this->assertFalse($this->queue()->isPending($id));
     }
 
-    /** a report says while its history is queued */
+    /** the history is not there once its days are queued: Matomo's archiving has yet to build them */
+    public function testBuildingUntilMatomoHasArchivedTheQueuedDays(): void
+    {
+        $e = $this->explorations([$this->save(1)])[0];
+        $other = $this->explorations([$this->save(1, 'deviceType')])[0];
+        $queue = $this->queue();
+        $queue->reconcile([$e, $other]);
+        $this->assertTrue($queue->isBuilding($e), 'queued');
+        $queue->run([$e, $other], new ArchiveSettings(historyMonths: 1), self::TODAY);
+        $this->assertFalse($queue->isPending($e->idSaved));
+        $this->assertTrue($queue->isBuilding($e), 'its days wait for core:archive');
+
+        Db::query('DELETE FROM ' . Common::prefixTable('archive_invalidations') . ' WHERE report = ?', [$e->recordName()]);
+        $this->assertFalse($queue->isBuilding($e), 'archived');
+        $this->assertTrue($queue->isBuilding($other), 'another exploration of the website keeps its own state');
+    }
+
+    /** a report says while its history is queued or built */
     public function testPendingNoteInTheView(): void
     {
         $id = $this->save(1);
         $this->queue()->reconcile($this->explorations([$id]));
+        // after the hourly run the days wait for Matomo's archiving: still being prepared
+        $this->queue()->run($this->explorations([$id]), new ArchiveSettings(historyMonths: 1), self::TODAY);
         $_GET = array_merge($_GET, ['idSite' => 1, 'period' => 'month', 'date' => '2026-03-15', 'idSaved' => $id]);
         try {
             Cache::getTransientCache()->flushAll();
             $view = \Piwik\ViewDataTable\Factory::build('table', 'FeinwerkDataExploration.getSavedReport', 'FeinwerkDataExploration.getSavedReport', true);
+            // the footer notes come with the data
+            $view->render();
         } finally {
             unset($_GET['idSite'], $_GET['period'], $_GET['date'], $_GET['idSaved']);
         }

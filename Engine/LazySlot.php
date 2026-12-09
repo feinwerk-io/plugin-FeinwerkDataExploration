@@ -10,6 +10,7 @@
 namespace Piwik\Plugins\FeinwerkDataExploration\Engine;
 
 use Piwik\Concurrency\Lock;
+use Piwik\Container\StaticContainer;
 
 /**
  * One concurrency slot for a whole request, taken at its first query that is not cached: a table with comparison
@@ -28,7 +29,7 @@ final class LazySlot
     public function acquire(): void
     {
         if ($this->lock === null) {
-            $this->lock = ($this->gate ?? new ConcurrencyGate())->acquire($this->limits);
+            $this->lock = ($this->gate ?? StaticContainer::get(ConcurrencyGate::class))->acquire($this->limits);
             return;
         }
         $this->lock->expireLock(ConcurrencyGate::ttl($this->limits));

@@ -34,8 +34,8 @@ use Piwik\Url;
 use Piwik\View;
 
 /**
- * The plugin's admin pages: only the Feinwerk Connector installer (promotion kit, house rule "Connector installer in
- * every plugin"; the explorations themselves are Vue widgets). Extends Plugin\Controller, so the installer page sets up
+ * The plugin's admin pages: only the Feinwerk Connector installer (promotion kit; every Feinwerk plugin offers it; the
+ * explorations themselves are Vue widgets). Extends Plugin\Controller, so the installer page sets up
  * the admin variables itself (renderConnectorInstaller()).
  */
 class Controller extends \Piwik\Plugin\Controller
@@ -69,8 +69,8 @@ class Controller extends \Piwik\Plugin\Controller
         $view->idSite = $idSite;
         $view->exploreUrl = 'index.php?' . Url::getQueryStringFromParameters(['module' => 'CoreHome', 'action' => 'index'] + $params)
             . '#?' . Url::getQueryStringFromParameters($hash);
-        // the page drops the support link in a dashboard widget only (house rule "Feedback under every report"), the
-        // report's menu page keeps it (SavedReportFooter.vue)
+        // the page drops the support link in a dashboard widget only (it would crowd the small widget), the report's
+        // menu page keeps it (SavedReportFooter.vue)
         $view->feedback = PluginFeedback::clientProps(
             StaticContainer::get(PluginFeedback::class)->isEnabled(),
             (string) StaticContainer::get(Translator::class)->getCurrentLanguage(),

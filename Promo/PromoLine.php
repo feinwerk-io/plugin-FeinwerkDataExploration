@@ -20,8 +20,8 @@ use Piwik\Site;
 use Piwik\Translation\Translator;
 
 /**
- * The Feinwerk promotion kit (docs/promo-kit.md, house rule docs/promotions.md): the messages, their conditions and
- * off switches, and the tip line under the plugin's own report. The free placements (admin home banner, context boxes
+ * The Feinwerk promotion kit: the messages, their conditions and off switches, and the tip line under the plugin's
+ * own report. The free placements (admin home banner, context boxes
  * on Matomo's reports) live in PromoPlacements and use the same messages. Everything is shown only to users with admin
  * access to at least one website and to super users, in Matomo's HTML interface only (not in Widgetize embeds, API
  * output, exports or email reports), never for a product that is already installed, and not at all when one of the off
@@ -79,8 +79,7 @@ final class PromoLine
             'ecommerce' => true,
         ],
         // the Feinwerk Marketplace Connector from the Matomo Marketplace: tip line only, about every second time
-        // (choose()), its link depends on the user (connectorUrl()), so it has no fixed urls; docs/promotions.md
-        // "Planned message connector"
+        // (choose()), its link depends on the user (connectorUrl()), so it has no fixed urls
         'connector' => [
             'title' => 'FeinwerkDataExploration_PromoConnectorTitle',
             'text' => 'FeinwerkDataExploration_PromoConnectorText',
@@ -107,11 +106,10 @@ final class PromoLine
     ];
 
     /**
-     * Demo mode for Feinwerk's test instances, so they show the promotions too (docs/promotions.md "Demo mode for test
-     * instances"): `promotions_demo = 1` in [FeinwerkMarketplaceConnector] of config.ini.php, also without the
-     * connector. Every off switch still wins and the audience stays admins and super users; demo only lifts the
-     * conditions (installed products, build floors) and keeps a hidden notice away for the browser session instead of
-     * 30 days.
+     * Demo mode for Feinwerk's test instances, so they show the promotions too: `promotions_demo = 1` in
+     * [FeinwerkMarketplaceConnector] of config.ini.php, also without the connector. Every off switch still wins and the
+     * audience stays admins and super users; demo only lifts the conditions (installed products, build floors) and
+     * keeps a hidden notice away for the browser session instead of 30 days.
      */
     public const DEMO = 'promotions_demo';
 
@@ -121,7 +119,7 @@ final class PromoLine
     /** the message for the Feinwerk Marketplace Connector (shown about every second time while it is not installed) */
     public const CONNECTOR_MESSAGE = 'connector';
 
-    /** paid plugins prefer this message for their tip line (docs/promotions.md); free plugins rotate (null) */
+    /** paid plugins prefer this message for their tip line; free plugins rotate (null) */
     public const PREFERRED = null;
 
     /**
@@ -147,9 +145,9 @@ final class PromoLine
     private const CAMPAIGNS_CACHE = 'fwpromo.campaigns.';
 
     /**
-     * The off switches, in this order (docs/promo-kit.md, "Off switches"): promotions = 0 in the plugin's own config
-     * section, promotions = 0 in [FeinwerkMarketplaceConnector] (all Feinwerk plugins, read even without the
-     * connector), then the connector's setting in Matomo's UI. A failing connector switch counts as on.
+     * The off switches, in this order: promotions = 0 in the plugin's own config section, promotions = 0 in
+     * [FeinwerkMarketplaceConnector] (all Feinwerk plugins, read even without the connector), then the connector's
+     * setting in Matomo's UI. A failing connector switch counts as on.
      *
      * @param array<string, mixed> $section the plugin's config section
      * @param array<string, mixed> $connectorSection [FeinwerkMarketplaceConnector] of config.ini.php
