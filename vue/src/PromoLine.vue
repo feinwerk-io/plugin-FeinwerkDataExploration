@@ -2,11 +2,11 @@
   Matomo - free/libre analytics platform
   @license https://www.gnu.org/licenses/gpl-3.0.html GPL v3 or later
 
-  Tip line of the Feinwerk promotion kit (PageFilterReport docs/promo-kit.md, footer
-  variant A): one sentence, its link and the hide control, in the kit's markup and
-  classes. The shared javascripts/promo.js (loaded by Matomo's asset manager) finds it
-  through its MutationObserver, applies the 30-day hiding and the one-notice-per-page
-  rule and only then shows it (data-fwpromo-ready). The message comes from
+  Tip line of the Feinwerk promotion kit (footer variant A): one sentence, its link and
+  the hide control, in the kit's markup and classes. The shared javascripts/promo.js
+  (loaded by Matomo's asset manager) finds it through its MutationObserver, applies the
+  30-day hiding and the one-notice-per-page rule and only then shows it
+  (data-fwpromo-ready). The message comes from
   Promo\PromoLine::current() as a widget prop: null for users without admin access, in
   embeds and when promotions are switched off. The line starts with the Feinwerk Plugins
   logo of the kit's templates/_feinwerkLogo.twig (always shown): inline SVG and

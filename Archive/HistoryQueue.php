@@ -11,8 +11,10 @@ namespace Piwik\Plugins\FeinwerkDataExploration\Archive;
 
 use Piwik\Archive\ArchiveInvalidator;
 use Piwik\ArchiveProcessor\Rules;
+use Piwik\Common;
 use Piwik\Container\StaticContainer;
 use Piwik\Date;
+use Piwik\Db;
 use Piwik\Option;
 use Piwik\Plugins\FeinwerkDataExploration\Engine\RawDataRetention;
 use Piwik\Segment;
@@ -171,6 +173,20 @@ final class HistoryQueue
     public function isPending(int $idSaved): bool
     {
         return Option::get(self::QUEUE . $idSaved) !== false;
+    }
+
+    /**
+     * Whether the exploration's history is still to come: queued for the hourly run, or its days marked for Matomo's
+     * archiving, which has not built them yet (Matomo deletes an invalidation once it has archived its period). One
+     * lookup among the website's open invalidations (index idsite, date1, period).
+     */
+    public function isBuilding(ArchivedExploration $exploration): bool
+    {
+        if ($this->isPending($exploration->idSaved)) {
+            return true;
+        }
+        $sql = 'SELECT 1 FROM ' . Common::prefixTable('archive_invalidations') . ' WHERE idsite = ? AND report = ? LIMIT 1';
+        return Db::fetchOne($sql, [$exploration->idSite, $exploration->recordName()]) !== false;
     }
 
     /**

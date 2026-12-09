@@ -5,7 +5,7 @@
 import { AjaxHelper, Matomo, ReportingMenuStore } from 'CoreHome';
 import {
   Catalog, ComparisonColumn, DimensionInfo, ExplorationState, FunnelRow, FunnelStepState,
-  MetricInfo,
+  MetricInfo, RawCoverage,
 } from './types';
 import { toDefinition } from './state';
 import { toFunnelDefinition } from './funnelState';
@@ -69,6 +69,22 @@ export function loadSuggestedPeriod(): Promise<SuggestedPeriod> {
   return AjaxHelper.fetch<SuggestedPeriod>({
     method: 'FeinwerkDataExploration.getSuggestedPeriod',
   }, OPTIONS);
+}
+
+/**
+ * The raw data check of one period: missing and incomplete days, the website's first day with
+ * data.
+ */
+export function loadRawCoverage(
+  period: string,
+  date: string,
+  abortController: AbortController,
+): Promise<RawCoverage> {
+  return AjaxHelper.post<RawCoverage>(
+    { method: 'FeinwerkDataExploration.getRawDataCoverage', format: 'json' },
+    { period, date },
+    { ...OPTIONS, abortController },
+  );
 }
 
 /** A saved exploration as the API lists it (own ones and those shared by others). */

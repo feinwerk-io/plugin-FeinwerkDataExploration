@@ -18,7 +18,7 @@ use Piwik\Version;
  * banner below the result card, in place of the tip line under the result (WidgetProps). The
  * kit's rotation and fallback list; the page renders it (vue/src/PremiumBanner.vue).
  *
- * Who and from where (docs/promotions.md: admins too, and without a store connection):
+ * Who and from where (admins too, and without a store connection):
  * - the connector's live list first: Promotions::paidPluginRecommendations() (connector 5.5.0+; admins and super
  *   users; super users get its install link, admins the public store page), else Promotions::paidPluginsNotInstalled()
  *   (connector 5.4.0, super users only);
@@ -45,7 +45,7 @@ final class PremiumPromo
     public const CONNECTOR = 'FeinwerkMarketplaceConnector';
     public const HELPER = 'Piwik\\Plugins\\FeinwerkMarketplaceConnector\\Promotions';
 
-    /** campaign parameters of every store link (docs/promotions.md); mtm_content is rec-<slug> */
+    /** campaign parameters of every store link; mtm_content is rec-<slug> */
     public const CAMPAIGN = 'mtm_campaign=plugin-promo&mtm_source=FeinwerkDataExploration&mtm_content=rec-';
 
     /** @var array<int, array<string, string>>|null the candidates of this request */

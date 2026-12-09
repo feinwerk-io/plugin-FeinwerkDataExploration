@@ -146,6 +146,18 @@ of exactly these rows. The bar chart shows one bar per comparison column for eac
 (by the chart's metric), in the colours of Matomo's comparison; the trend shows one line per comparison column (the
 total of that column per day). Exports contain every column.
 
+**Missing raw data:** the page checks every period it shows, your own and each compared one, for days whose raw data is
+gone while Matomo's reports still count visits on them: raw data deleted with "Delete old raw data" (Administration →
+Privacy → Anonymize data) or by hand, and reports imported without raw data. The first day left after such a deletion
+counts as incomplete when it lost visits. A warning above the result names each affected period with its missing days,
+and the header of its comparison column carries a mark. When every period begins with the gap, **Show only complete
+days** moves all of them to the same later day, so they stay equally long. Days before the website's first data are not
+missing; a line below the warning names the first day with data. Not seen: raw data missing for only some hours of a
+later day, and visits deleted with Matomo's GDPR tools, which Matomo also takes out of its reports. The check reads
+Matomo's day archives and looks up one row per day in the raw data, so it takes about the same time on any website size.
+A saved exploration that is calculated from the raw data (not read from Matomo's archive) says the same in a note under
+its table.
+
 **Trend:** in the chart, switch from **Bars** to **Trend**. The first 5 rows of the table, in its sort and with its
 filters, become lines over the days of the period, or over the hours when the period is a single day, counted in the
 website's timezone as the dimensions "Date" and "Hour" count them. A table with a single row shows its trend right
@@ -154,7 +166,8 @@ choice is part of the link and of saved explorations.
 
 **Settings** (super users, **Administration → System → General settings → Feinwerk Data Exploration**): the longest
 period (up to 31 days), the row limit, the query time limit, the largest number of visits per exploration, the visits up
-to which longer periods of up to 12 months are explored (200,000; 0 turns them off), whether to use the read replica,
+to which longer periods of up to 12 months are explored (200,000; 0 turns them off; above it, saved reports of up to 31
+days read Matomo's archive where they would be calculated live), whether to use the read replica,
 and the role that may use explorations (default: view access).
 
 **Feedback and support:** below the result you can tell us whether the exploration is helpful (thumbs up or down).

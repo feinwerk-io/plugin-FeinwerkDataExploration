@@ -84,7 +84,7 @@ final class SavedExplorationCopier
             // Matomo's dialog preselects the current website
             $messages[] = self::translate('FeinwerkDataExploration_CopyChooseOtherSite', []);
         }
-        // what belongs to the source website is read once, not per target (house rule: no queries inside loops)
+        // what belongs to the source website is read once, not per target (no queries inside the loop)
         $sourceSegment = (string) $source['segment'];
         $usesGoals = self::goalIds($source['state']) !== [] || preg_match(self::SEGMENT_GOAL, $sourceSegment) === 1;
         $sourceGoals = $usesGoals ? ($this->goalsOf)($sourceSite) : null;

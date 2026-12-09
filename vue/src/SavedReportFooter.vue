@@ -48,7 +48,7 @@ export default defineComponent({
     return { embedded: embeddedPage(window.location.search), inDashboard: false };
   },
   computed: {
-    /** a dashboard widget has no support link (house rule), the report's own menu page keeps it */
+    /** a dashboard widget has no support link (too small), the report's own menu page keeps it */
     shownFeedback(): FeedbackSettings {
       return this.inDashboard ? { ...this.feedback, supportUrl: '' } : this.feedback;
     },

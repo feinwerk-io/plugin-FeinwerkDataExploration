@@ -15,7 +15,7 @@ use PHPUnit\Framework\TestCase;
  * stylesheets/promo.css keeps every notice hidden until promo.js has checked the dismissal and the one-per-page rule
  * (`.fwpromo-line:not([data-fwpromo-ready])`). A rule that shows a notice and weighs as much or more must require
  * `[data-fwpromo-ready]`, or it beats the hidden rule and the notice shows before the check (the first footer variant A
- * had `.fwpromo-line[data-fwpromo-placement="line"] { display: flex }`, docs/footer.md).
+ * had `.fwpromo-line[data-fwpromo-placement="line"] { display: flex }`).
  * The same holds for stylesheets/premium.css and javascripts/promocard.js: a banner item stays hidden until the script
  * has checked its 30 days and its turn (`.fwde-premium__item:not([data-fwpromo-ready])`).
  */

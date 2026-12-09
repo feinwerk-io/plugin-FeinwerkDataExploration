@@ -222,6 +222,8 @@ final class DimensionCatalog
         $dimensions = [];
         $mcrCampaignName = $this->hasPluginColumn('MarketingCampaignsReporting.CampaignName', 'campaign_name');
         $lowerCampaigns = null;
+        // Matomo knows the segment eventUrl only while its Events plugin is active
+        $eventUrl = ($this->coreDimensionName)('Events.EventUrl') !== null;
         foreach (self::positiveList() as $entry) {
             [$id, $group, $scope, $coreId, $nameKey, $labelKind, $keySql, $joins] = $entry;
             $coreName = $coreId === null ? null : ($this->coreDimensionName)($coreId);
@@ -247,7 +249,7 @@ final class DimensionCatalog
             $dimensions[$id] = new DimensionDefinition(
                 $id, $group, $scope, $name, $labelKind, $keySql, $joins, $this->labels, $entry[8] ?? null, self::ACTION_KINDS[$id] ?? [],
                 in_array($id, self::SANITIZED_TEXT, true),
-                self::segment($id, $campaignColumn)
+                self::segment($id, $campaignColumn, $eventUrl)
             );
         }
 
@@ -399,8 +401,9 @@ final class DimensionCatalog
      * none that matches the exploration's key (date, weekday and hour are computed in the site's timezone).
      *
      * @param string|null $campaignColumn the MarketingCampaignsReporting column a campaign dimension reads, if any
+     * @param bool $eventUrl whether Matomo has the segment eventUrl (its Events plugin is active)
      */
-    private static function segment(string $id, ?string $campaignColumn): ?\Closure
+    private static function segment(string $id, ?string $campaignColumn, bool $eventUrl): ?\Closure
     {
         $mcr = ['campaign_name' => 'campaignName', 'campaign_source' => 'campaignSource', 'campaign_medium' => 'campaignMedium'];
         if ($campaignColumn !== null) {
@@ -439,6 +442,11 @@ final class DimensionCatalog
                     return 'city==' . self::value($city) . ($region === '' ? '' : ';regionCode==' . self::value($region))
                         . ';countryCode==' . self::value($country);
                 };
+            case 'pageUrl':
+                // the row counts pageviews and events on the page; Matomo keeps an event's URL as its own action, which
+                // only the segment eventUrl matches
+                return static fn (string $raw): string => 'pageUrl==' . self::value($raw)
+                    . ($eventUrl ? ',eventUrl==' . self::value($raw) : '');
             case 'language':
                 // the exploration groups "de", "de-de" and "de-at"
                 return static fn (string $raw): string => 'languageCode==' . self::value($raw) . ',languageCode=^' . self::value($raw . '-');
@@ -480,7 +488,7 @@ final class DimensionCatalog
             'continent' => 'continentCode',
             'resolution' => 'resolution', 'entryPageUrl' => 'entryPageUrl', 'entryPageTitle' => 'entryPageTitle',
             'exitPageUrl' => 'exitPageUrl', 'exitPageTitle' => 'exitPageTitle', 'visitConverted' => 'visitConverted',
-            'pageUrl' => 'pageUrl', 'pageTitle' => 'pageTitle', 'eventCategory' => 'eventCategory',
+            'pageTitle' => 'pageTitle', 'eventCategory' => 'eventCategory',
             'eventAction' => 'eventAction', 'eventName' => 'eventName', 'downloadUrl' => 'downloadUrl',
             'outlinkUrl' => 'outlinkUrl', 'siteSearchKeyword' => 'siteSearchKeyword', 'channelGroup' => 'channelGrouping',
             'aiAgent' => 'aiAgentName',

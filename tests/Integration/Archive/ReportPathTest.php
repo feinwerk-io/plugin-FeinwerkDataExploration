@@ -220,7 +220,10 @@ class ReportPathTest extends IntegrationTestCase
         $params = ['idSite' => 1, 'period' => $period, 'date' => $date, 'idSaved' => $id];
         $_GET = array_merge($_GET, $params);
         try {
-            return \Piwik\ViewDataTable\Factory::build('table', 'FeinwerkDataExploration.getSavedReport', 'FeinwerkDataExploration.getSavedReport', true);
+            $view = \Piwik\ViewDataTable\Factory::build('table', 'FeinwerkDataExploration.getSavedReport', 'FeinwerkDataExploration.getSavedReport', true);
+            // the footer notes come with the data
+            $view->render();
+            return $view;
         } finally {
             foreach (['period', 'date', 'idSaved'] as $key) {
                 unset($_GET[$key]);

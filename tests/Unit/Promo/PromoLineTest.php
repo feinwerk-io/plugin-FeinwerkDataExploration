@@ -350,7 +350,7 @@ class PromoLineTest extends TestCase
 
     public function test_no_url_in_translations(): void
     {
-        // plugins on the Matomo Marketplace: URLs only in PHP (docs/promotions.md)
+        // plugins on the Matomo Marketplace: URLs only in PHP, never in the language files
         foreach (['en', 'de'] as $language) {
             $json = (string) file_get_contents(__DIR__ . '/../../../lang/' . $language . '.json');
             $this->assertStringNotContainsString('http', $json, $language);
@@ -365,10 +365,10 @@ class PromoLineTest extends TestCase
         });
     }
 
-    /** Every text of every message exists in both languages, without en or em dashes (house rule). */
+    /** Every text of every message exists in both languages, without en or em dashes. */
     public function test_texts_in_german_and_english(): void
     {
-        // no label key (PromoTip): this plugin has only the tip line, which shows no label (docs/footer.md)
+        // no label key (PromoTip): this plugin has only the tip line, which shows no label
         $keys = ['FeinwerkDataExploration_PromoDismiss'];
         foreach (PromoLine::MESSAGES as $message) {
             $keys[] = $message['title'];

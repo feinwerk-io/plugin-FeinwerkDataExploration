@@ -1,5 +1,19 @@
 # Changelog
 
+## 5.13.0
+
+- New warning for missing raw data: the free-form table checks the period you look at and every compared period for
+  days whose raw data was deleted (or never imported) while Matomo's reports still count visits on them. It names those
+  days above the result, marks the affected comparison column and offers to show only the complete days of all periods
+  alike. Saved explorations calculated from the raw data say the same under their table.
+- Saved explorations on websites with many visits no longer stop at the time limit for a week or a month: above 200,000
+  visits in the period they read Matomo's archive as soon as it holds a day of the period, and a calculation stopped for
+  its size falls back to the archive too. The note under the table says how many days the archive holds and that unique
+  visitors are left out ("Unique visitors (daily sum)" adds up the days). The note that the history is being prepared
+  now stays until Matomo's archiving has built it.
+- "Show these visits" of a page URL row now lists every visit the row counts, also visits with only an event on the page
+  (they count under "Visits with this action", not as unique pageviews).
+
 ## 5.12.0
 
 - New metric "Unique visitors (daily sum)": the unique visitors of each day, added up, the same as Matomo's own column

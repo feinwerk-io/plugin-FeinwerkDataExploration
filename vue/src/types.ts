@@ -140,3 +140,35 @@ export interface ComparisonColumn {
   /** own: the page's segment and period; period/both: changes against the page's period */
   kind: 'own'|'segment'|'period'|'both';
 }
+
+/** The raw data check of one period (API getRawDataCoverage). */
+export interface RawCoverage {
+  /** the period's first and last day, YYYY-MM-DD in the website's time zone */
+  first: string;
+  last: string;
+  /** the days checked, up to yesterday */
+  checkedDays: number;
+  /** no day missing or incomplete */
+  complete: boolean;
+  /**
+   * Matomo counted visits for checked days, but no day of the period (today included) has a raw
+   * visit
+   */
+  noRawData: boolean;
+  /** days Matomo counted visits for that have no raw visit left */
+  missingDays: number;
+  /**
+   * first and last day of each run of missing days; days without visits between two missing days
+   * join the run
+   */
+  missingRanges: [string, string][];
+  /** the day the raw data starts when it lacks visits (at most one) */
+  incompleteDays: string[];
+  /** the website's first day with data when it lies after the period's first day */
+  dataFrom: string|null;
+  /**
+   * checked days before the first complete day with visits when every gap lies there (all checked
+   * days without such a day, 0 without a gap); null when a gap follows a complete day
+   */
+  leadingGapDays: number|null;
+}

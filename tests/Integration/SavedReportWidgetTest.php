@@ -84,7 +84,7 @@ class SavedReportWidgetTest extends IntegrationTestCase
         $this->assertStringContainsString('vue-entry="FeinwerkDataExploration.SavedReportFooter"', $html);
         $this->assertStringContainsString('fwdeSaved=' . $shared, html_entity_decode($html));
         $this->assertStringContainsString('subcategory=FeinwerkDataExploration_FreeFormTable', html_entity_decode($html));
-        // the support link: the page hides it in a dashboard widget only (house rule)
+        // the support link: the page hides it in a dashboard widget only
         $this->assertStringContainsString('"supportUrl":"https:', html_entity_decode($html));
 
         // another user's private exploration: nothing

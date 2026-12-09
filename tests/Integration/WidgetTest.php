@@ -200,7 +200,7 @@ class WidgetTest extends IntegrationTestCase
     }
 
     /**
-     * Only admins and super users see a Feinwerk notice (docs/promotions.md), and `promotions = 0` silences both: the
+     * Only admins and super users see a Feinwerk notice, and `promotions = 0` silences both: the
      * banner's fallback list knows no audience of its own, PremiumPromo::plugins() asks PromoLine for it.
      */
     public function testNoBannerAndNoTipLineForViewersOrWithPromotionsOff(): void
