@@ -14,7 +14,7 @@ use Piwik\Plugins\FeinwerkDataExploration\Definition\FunnelStep;
 use Piwik\Plugins\FeinwerkDataExploration\Engine\StepActionResolver;
 
 /**
- * The funnel in one statement (spec 4, approach A), without CTEs or window functions (MySQL 5.7):
+ * The funnel in one statement, without CTEs or window functions (MySQL 5.7):
  *
  * - Level 1 gives each visit with a step-1 action (or conversion) in the period its earliest position.
  * - Level k keeps every visit of level k-1 and LEFT JOINs that visit's actions (or conversions) of step k after the

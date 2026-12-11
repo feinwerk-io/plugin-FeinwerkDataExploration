@@ -15,7 +15,7 @@ use Piwik\Site;
 use Piwik\Plugins\FeinwerkDataExploration\SystemSettings;
 
 /**
- * Who may run explorations: never anonymous users (spec 7.5), and only users with at least the role chosen in the
+ * Who may run explorations: never anonymous users, and only users with at least the role chosen in the
  * settings (default: view) on the site.
  */
 final class AccessPolicy

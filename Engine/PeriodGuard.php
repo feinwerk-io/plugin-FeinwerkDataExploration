@@ -13,7 +13,7 @@ use Piwik\Date;
 use Piwik\Period;
 
 /**
- * Explorations run on exactly one period of at most Limits::$maxDays days (spec 3.1), or of up to
+ * Explorations run on exactly one period of at most Limits::$maxDays days, or of up to
  * Limits::$longPeriodDays days while longer periods are on (then the period's visits decide, CostGuard).
  */
 final class PeriodGuard

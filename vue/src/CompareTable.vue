@@ -8,8 +8,9 @@
       <table
         class="dataTable fwde-table__table fwde-compare__table"
         :class="{
-          'fwde-table__table--natural': naturalFirst,
+          'fwde-table__table--natural': natural,
           'fwde-table__table--full': state.fullValues,
+          'fwde-table__table--joined': joined,
         }"
       >
         <thead>
@@ -21,10 +22,17 @@
                 label: true,
                 'fwde-table__dimension': true,
                 'fwde-table__dimension-last': dimension.key === lastDimension,
-                'fwde-table__dimension--fit': dimension.key === 'label' && firstColumnFits,
+                'fwde-table__dimension--fit': fitting.includes(dimension.key),
+                'fwde-table__joined': joined,
               }"
               rowspan="2"
-            >{{ dimension.label }}</th>
+            ><DimensionHeading
+              :label="dimension.label"
+              :second="dimension.second"
+              :host="dimension.host"
+              :second-host="dimension.secondHost"
+              :wraps="hostWraps"
+            /></th>
             <th
               v-for="metric in metricColumns"
               :key="metric.key"
@@ -83,7 +91,12 @@
                 <span
                   v-if="column.periodTitle"
                   class="fwde-compare__period"
-                >{{ column.periodTitle }}</span>
+                ><template
+                  v-for="(word, w) in column.periodTitle.split(/\s+/)"
+                  :key="w"
+                >{{ w > 0 ? ' ' : '' }}<span
+                  class="fwde-compare__word"
+                >{{ word }}</span></template></span>
                 <span
                   v-if="columnWarnings[n]"
                   class="fwde-compare__rawmark icon-warning"
@@ -108,7 +121,7 @@
                 'fwde-table__label': true,
                 'fwde-table__dimension': true,
                 'fwde-table__dimension-last': dimension.key === lastDimension,
-                'fwde-table__dimension--fit': dimension.key === 'label' && firstColumnFits,
+                'fwde-table__dimension--fit': fitting.includes(dimension.key),
               }"
             >{{ dimension.key === 'label' ? total.label : '' }}</td>
             <template
@@ -139,24 +152,21 @@
                 'fwde-table__label': true,
                 'fwde-table__dimension': true,
                 'fwde-table__dimension-last': dimension.key === lastDimension,
-                'fwde-table__dimension--fit': dimension.key === 'label' && firstColumnFits,
+                'fwde-table__dimension--fit': fitting.includes(dimension.key),
+                'fwde-table__dimension--opens': opensCell(row, dimension.key),
+                'fwde-table__joined': joined,
               }"
-              :title="String(row[dimension.key])"
+              :title="cellTitle(row, dimension.key)"
+              @click="toggleValue(row, dimension.key, $event)"
             >
-              <span
-                v-if="state.fullValues"
-                :class="fullValueClasses(row[dimension.key])"
-              ><template
-                v-for="(part, p) in fullValueParts(row[dimension.key])"
-                :key="p"
-              ><wbr v-if="p > 0">{{ part }}</template></span>
-              <span
-                v-else
-                :class="ellipsisClasses(row[dimension.key])"
-              >
-                <span class="fwde-ellipsis__head">{{ labelPart(row[dimension.key], 0) }}</span>
-                <span class="fwde-ellipsis__tail">{{ labelPart(row[dimension.key], 1) }}</span>
-              </span>
+              <DimensionValues
+                :row="row"
+                :keys="cellKeys(dimension.key)"
+                :value-keys="valueKeys"
+                :full-values="state.fullValues"
+                :opened="openValues"
+                :hosts="hosts"
+              />
             </td>
             <template
               v-for="metric in metricColumns"
@@ -201,8 +211,14 @@
       v-if="overcountKey"
       class="fwde-table__overcount"
     >{{ translate(overcountKey) }}</p>
+    <p
+      v-if="totalsNote"
+      class="fwde-table__overcount fwde-table__totals-note"
+    >{{ translate('FeinwerkDataExploration_TotalsNumberConditions') }}</p>
     <p class="fwde-table__footer">
       {{ translate(rowCountKey(dataRows.length), formatNumber(dataRows.length)) }}
+      <!-- the row limit, put here by the page -->
+      <slot name="limit" />
       <!-- long values in full on request, quietly at the foot -->
       <button
         v-if="offersFullValues"
@@ -230,16 +246,27 @@ import {
   formatDuration, formatMetric, Formatters, rowCountKey,
 } from './format';
 import { shouldSortClientSide, sortByLabel } from './sorting';
+import DimensionHeading from './DimensionHeading.vue';
+import DimensionValues from './DimensionValues.vue';
 import RowMenu from './RowMenu.vue';
 import TableScroller from './TableScroller.vue';
 import { roomyAfter, TableLayout } from './scrollEdges';
 import { canFilterTo } from './rows';
+import { hasNumberCondition } from './filterGroups';
 import {
   changeKey, shareKey, valueKey,
 } from './comparison';
-import { barMaximum, cellBarWidth, headAndTail } from './cellBars';
-import { LABEL_COLUMNS } from './labels';
-import { anyValueCut, breakParts } from './valueCut';
+import {
+  barMaximum, cellBarWidth, fittingDimensions, headAndTail, naturalWidth,
+} from './cellBars';
+import { LABEL_COLUMNS, LABEL_JOIN } from './labels';
+import {
+  joinedHeading, joinsDimensions, onPhone, toggleOpened,
+} from './joinedLabels';
+import {
+  headingHosts, joinedHosts, sharedHosts, shownRows, withoutHost,
+} from './urlHost';
+import { anyValueCut, opensOnClick, selectingIn } from './valueCut';
 import { MAX_DIMENSIONS } from './state';
 import { overcountUnit } from './additivity';
 
@@ -249,15 +276,23 @@ const SERIES_COLOURS = 10;
 export interface HeaderColumn {
   key: string;
   label: string;
+  /** the joined dimension column's second heading line (the other dimensions' names) */
+  second?: string;
+  /** the host all its URLs share, named below the name (or the joined column's first line) */
+  host?: string;
+  /** the host under the joined column's second line */
+  secondHost?: string;
 }
 
 /**
- * The free-form table while comparing (comparison design 3): one column group per metric, one
+ * The free-form table while comparing: one column group per metric, one
  * column per comparison, the total row first; counts and sums with their share and a bar, period
  * columns with the change of the page's period against them.
  */
 export default defineComponent({
-  components: { RowMenu, TableScroller },
+  components: {
+    DimensionHeading, DimensionValues, RowMenu, TableScroller,
+  },
   props: {
     /** the total row (fwde_total) first, then the own rows */
     rows: { type: Array as PropType<ResultRow[]>, required: true },
@@ -284,6 +319,8 @@ export default defineComponent({
       valuesCut: false,
       /** the link stays after shortening again (toggleFullValues) */
       holdCut: false,
+      /** values opened by a click or tap, by valueCellKey (toggleValue) */
+      openValues: {} as Record<string, boolean>,
     };
   },
   mounted() {
@@ -299,7 +336,8 @@ export default defineComponent({
      */
     offersFullValues(): boolean {
       const keys = LABEL_COLUMNS.slice(0, this.state.dimensions.length);
-      return this.state.fullValues || (this.valuesCut && this.dataRows.some((row) => keys.some(
+      const shown = shownRows(this.dataRows, this.hosts);
+      return this.state.fullValues || (this.valuesCut && shown.some((row) => keys.some(
         (key) => row[key] !== undefined && headAndTail(String(row[key]))[1] !== '',
       )));
     },
@@ -318,11 +356,37 @@ export default defineComponent({
         ? 'FeinwerkDataExploration_OvercountHintVisitor'
         : 'FeinwerkDataExploration_OvercountHintVisit';
     },
+    /** the host all values of a URL dimension share, by label column (shown once in the heading) */
+    hosts(): Record<string, string> {
+      const hosts = sharedHosts(this.rows, this.state.dimensions);
+      return this.joined ? joinedHosts(hosts, this.valueKeys) : hosts;
+    },
+    /** the rows as their cells show them (paths where the heading names the host) */
+    shownRows(): ResultRow[] {
+      return shownRows(this.rows, this.hosts);
+    },
+    /** the dimension columns that key an opened value (valueCellKey) */
+    valueKeys(): string[] {
+      return LABEL_COLUMNS.slice(0, this.state.dimensions.length);
+    },
+    /** on a phone the dimensions of a row share one column (joinsDimensions) */
+    joined(): boolean {
+      return joinsDimensions(this.boxWidth, this.state.dimensions.length);
+    },
+    /** on a phone a heading's host may break, so it never sets the column's width */
+    hostWraps(): boolean {
+      return onPhone(this.boxWidth);
+    },
     dimensionColumns(): HeaderColumn[] {
       const name = (id: string) => this.catalog.dimensions.find((d) => d.id === id)?.name || id;
-      return this.state.dimensions.map((id, i) => ({
+      const names = this.state.dimensions.map(name);
+      const lineHosts = headingHosts(this.hosts, this.valueKeys);
+      return (this.joined ? [joinedHeading(names)] : names.map((label) => [label, ''])).map(([label, second], i) => ({
         key: LABEL_COLUMNS[i],
-        label: name(id),
+        label,
+        second,
+        host: this.joined ? lineHosts[0] : this.hosts[LABEL_COLUMNS[i]] || '',
+        secondHost: this.joined ? lineHosts[1] : '',
       }));
     },
     metricColumns(): HeaderColumn[] {
@@ -335,30 +399,25 @@ export default defineComponent({
       });
     },
     lastDimension(): string {
-      return LABEL_COLUMNS[this.state.dimensions.length - 1];
+      return this.dimensionColumns[this.dimensionColumns.length - 1].key;
     },
-    /**
-     * With two dimensions and only short values in the first one, the first column is only as
-     * wide as its values: the free width goes behind the second dimension, so both dimensions stay
-     * together on the left. A first dimension with long values (page URLs)
-     * keeps the free width, it needs it.
-     */
-    firstDimensionFits(): boolean {
-      return this.state.dimensions.length > 1
-        && this.rows.every((row) => headAndTail(String(row.label))[1] === '');
+    /** the dimension columns only as wide as their values (all but the last) */
+    fitting(): string[] {
+      return fittingDimensions(
+        this.shownRows,
+        this.dimensionColumns.map((column) => column.key),
+        this.roomy,
+        this.state.fullValues,
+      );
     },
-    /**
-     * the first of two dimension columns is only as wide as its values: always for short values,
-     * for long ones while the table has room; the second dimension then takes the free width
-     */
-    firstColumnFits(): boolean {
-      return this.state.dimensions.length > 1
-        && (this.firstDimensionFits || (this.roomy && !this.state.fullValues));
-    },
-    /** long first values shown on one line at their natural width (up to the usual 32em) */
-    naturalFirst(): boolean {
-      return this.state.dimensions.length > 1 && !this.firstDimensionFits && this.roomy
-        && !this.state.fullValues;
+    /** long values of those columns shown on one line at their natural width */
+    natural(): boolean {
+      return naturalWidth(
+        this.shownRows,
+        this.dimensionColumns.map((column) => column.key),
+        this.roomy,
+        this.state.fullValues,
+      );
     },
     /**
      * What each count's bars are measured against: the metric's largest value in all its columns,
@@ -373,6 +432,10 @@ export default defineComponent({
     },
     total(): ResultRow|null {
       return this.rows.find((row) => row.fwde_total) || null;
+    },
+    /** the total row and the shares count the rows a number condition hides: say so */
+    totalsNote(): boolean {
+      return this.total !== null && hasNumberCondition(this.state.filters);
     },
     dataRows(): ResultRow[] {
       return this.rows.filter((row) => !row.fwde_total);
@@ -397,11 +460,28 @@ export default defineComponent({
     rows() {
       this.roomy = true;
       this.holdCut = false;
+      this.openValues = {};
+    },
+    // full values on or off: values opened one by one follow (shortened again)
+    'state.fullValues': function fullValuesChanged() {
+      this.openValues = {};
     },
   },
   methods: {
+    /** a long value that a click shows in full (not while every value shows in full) */
+    opensCell(row: Record<string, unknown>, key: string): boolean {
+      return !this.state.fullValues && this.cellKeys(key)
+        .some((part) => opensOnClick(withoutHost(row[part], this.hosts[part])));
+    },
+    /** the values a dimension cell shows: its own, or on a phone every dimension of the row */
+    cellKeys(key: string): string[] {
+      return this.joined ? this.valueKeys : [key];
+    },
+    cellTitle(row: Record<string, unknown>, key: string): string {
+      return this.cellKeys(key).map((part) => String(row[part])).join(LABEL_JOIN);
+    },
     onLayout(layout: TableLayout) {
-      this.roomy = roomyAfter(this.roomy, this.naturalFirst, layout, this.boxWidth);
+      this.roomy = roomyAfter(this.roomy, this.natural, layout, this.boxWidth);
       if (layout.width !== this.boxWidth) {
         this.holdCut = false;
       }
@@ -436,14 +516,23 @@ export default defineComponent({
       }
       return NumberFormatter.formatPercent(Number(share), 1, 0);
     },
-    /** head (0) or tail (1) of a dimension value, shortened in the middle by the stylesheet */
-    labelPart(value: unknown, part: 0|1): string {
-      return headAndTail(String(value))[part];
-    },
-    /** a long value's parts with a break chance between them; a short value whole */
-    fullValueParts(value: unknown): string[] {
-      const text = String(value);
-      return headAndTail(text)[1] !== '' ? breakParts(text) : [text];
+    /**
+     * one long value in full on a click or tap, shortened again on the next; not while
+     * selecting text. A phone's joined cell opens (or shortens) every long value of its row.
+     */
+    toggleValue(row: Record<string, unknown>, key: string, event: Event): void {
+      if (!this.opensCell(row, key) || selectingIn(event.currentTarget)) {
+        return;
+      }
+      this.openValues = toggleOpened(
+        this.openValues,
+        row,
+        this.valueKeys,
+        this.cellKeys(key),
+        shownRows([row], this.hosts)[0],
+      );
+      // only the scroller re-renders: look again whether another value is cut
+      this.$nextTick(this.measureCut);
     },
     /**
      * whether a shortened value is cut on screen; measured after each
@@ -467,18 +556,6 @@ export default defineComponent({
       }
       this.$emit('full-values', !this.state.fullValues);
     },
-    /**
-     * a value in full (full values switch): a long one wraps anywhere and is at least 12em wide so
-     * it never runs letter by letter; a short one stays on one line, as when shortened
-     */
-    fullValueClasses(value: unknown): Record<string, boolean> {
-      const long = headAndTail(String(value))[1] !== '';
-      return { 'fwde-fullvalue': true, 'fwde-fullvalue--long': long };
-    },
-    /** a long value (with a tail) may shrink when the table runs out of room; a short one never */
-    ellipsisClasses(value: unknown): Record<string, boolean> {
-      return { 'fwde-ellipsis': true, 'fwde-ellipsis--long': headAndTail(String(value))[1] !== '' };
-    },
     /** the cell's bar behind a count or sum of a column that has values; null otherwise */
     barStyle(row: ResultRow, metric: string, n: number): Record<string, string>|null {
       if (this.columnErrors[n] || row.fwde_total || !(metric in this.barMaxima)) {
@@ -501,7 +578,7 @@ export default defineComponent({
     },
     rowLabel(row: ResultRow): string {
       return LABEL_COLUMNS.filter((column) => row[column] !== undefined)
-        .map((column) => String(row[column])).join(' · ');
+        .map((column) => String(row[column])).join(LABEL_JOIN);
     },
     filterReason(row: ResultRow): string {
       return canFilterTo(row) ? '' : translate('FeinwerkDataExploration_NoFilterForRow');

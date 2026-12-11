@@ -62,3 +62,29 @@ export function funnelExportUrl(steps: FunnelStepState[], format: 'CSV'|'TSV'): 
   };
   return `${window.location.href.split(/[?#]/)[0]}?${MatomoUrl.stringify(params)}`;
 }
+
+/**
+ * The export of an archived result: Matomo's export of the saved exploration's report for the
+ * page's period, flat, one column per dimension. The report applies its own segment (the page's is
+ * the same one).
+ */
+export function archivedExportUrl(idSaved: number, format: 'CSV'|'TSV'): string {
+  const parsed = MatomoUrl.parsed.value;
+  const params: Record<string, unknown> = {
+    module: 'API',
+    method: 'FeinwerkDataExploration.getSavedReport',
+    format,
+    idSite: parsed.idSite,
+    period: parsed.period,
+    date: parsed.date,
+    idSaved,
+    flat: 1,
+    show_dimensions: 1,
+    translateColumnNames: 1,
+    filter_limit: -1,
+    language: Matomo.language,
+    token_auth: Matomo.token_auth,
+    force_api_session: 1,
+  };
+  return `${window.location.href.split(/[?#]/)[0]}?${MatomoUrl.stringify(params)}`;
+}

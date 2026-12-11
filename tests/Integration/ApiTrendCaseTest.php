@@ -17,7 +17,7 @@ use Piwik\Tests\Framework\Mock\FakeAccess;
 use Piwik\Tests\Framework\TestCase\IntegrationTestCase;
 
 /**
- * The trend lines belong to the rows as the database groups them (trend design 5): "Shoes" and "shoes" are one row.
+ * The trend lines belong to the rows as the database groups them: "Shoes" and "shoes" are one row.
  *
  * @group FeinwerkDataExploration
  */

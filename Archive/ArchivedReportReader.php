@@ -26,7 +26,9 @@ use Piwik\Plugins\FeinwerkDataExploration\Engine\Additivity;
 use Piwik\Plugins\FeinwerkDataExploration\Engine\Explorer;
 use Piwik\Plugins\FeinwerkDataExploration\Engine\LimitsProvider;
 use Piwik\Plugins\FeinwerkDataExploration\Engine\ReportLevels;
+use Piwik\Plugins\FeinwerkDataExploration\Query\StatementTimeLimit;
 use Piwik\Plugins\FeinwerkDataExploration\Saved\SavedReportTable;
+use Piwik\Segment;
 use Piwik\Site;
 
 /**
@@ -37,10 +39,24 @@ use Piwik\Site;
  */
 final class ArchivedReportReader
 {
+    /** Matomo's own datetime format, the only form a raw probe writes into its SQL */
+    private const DATETIME = '/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/';
+
+    /** seconds the raw check with a segment may take in a report's request (the page's own check of raw data: 5) */
+    private const SEGMENT_PROBE_SECONDS = 5;
+
+    /** how long the raw check with a segment is kept: an hour for past days, five minutes once yesterday is among them */
+    private const SEGMENT_PROBE_TTL_PAST = 3600;
+    private const SEGMENT_PROBE_TTL_RECENT = 300;
+
     /** @var array<string, DimensionDefinition|null> */
     private array $dimensionCache = [];
 
-    public function __construct(private readonly ?DimensionCatalog $catalog = null)
+    /**
+     * @param bool $buildsRanges whether source() may compare a period with a range of its days, which adds the whole
+     *                           period up once more: only in a scheduled run (Matomo's e-mails), never while a page waits
+     */
+    public function __construct(private readonly ?DimensionCatalog $catalog = null, private readonly bool $buildsRanges = false)
     {
     }
 
@@ -48,18 +64,22 @@ final class ArchivedReportReader
      * How many of the period's days are archived, and how many need to be: the period's days from the website's
      * creation to today (website's timezone), or, when fewer are archived, the days with visits among them (Matomo
      * runs no plugin's archiving for a day without visits, so such a day has no marker and needs none) and the days
-     * Matomo has not archived yet. The period is complete when the first number reaches the second.
+     * Matomo has not archived yet. The period is complete when the first number reaches the second. The third: how
+     * many of its parts were too large to add up within PHP's memory_limit (0: none; the same read).
      *
-     * @return array{0: int, 1: int}
+     * @return array{0: int, 1: int, 2: int}
      */
     public function coverage(ArchivedExploration $exploration, string $period, string $date, string $segment): array
     {
         $name = $exploration->markerName();
-        $covered = (int) round(self::numeric(Archive::build($exploration->idSite, $period, $date, $segment)->getNumeric($name), $name));
+        $memory = $exploration->memoryRefusedName();
+        $numerics = Archive::build($exploration->idSite, $period, $date, $segment)->getNumeric([$name, $memory]);
+        $covered = (int) round(self::numeric($numerics, $name));
+        $refused = (int) round(self::numeric($numerics, $memory));
         [$start, $end] = self::span($exploration->idSite, $period, $date);
         $days = $end < $start ? 0 : (int) round((strtotime($end . ' 00:00:00 UTC') - strtotime($start . ' 00:00:00 UTC')) / 86400) + 1;
         if ($covered >= $days || $days === 0) {
-            return [$covered, $days];
+            return [$covered, $days, $refused];
         }
         $withVisits = 0;
         $unknown = [];
@@ -75,15 +95,140 @@ final class ArchivedReportReader
         }
         // a day the archive counts no visits for: not archived yet (cron archiving before its run, imported logs) or
         // really without visits; the raw data tells, so a short period with such a day stays live instead of empty
-        return [$covered, $withVisits + self::daysWithRawVisits($exploration->idSite, $unknown)];
+        return [$covered, $withVisits + self::daysWithRawVisits($exploration->idSite, $unknown, $segment), $refused];
     }
 
     /**
-     * Which archive answers a period: its own, or, when that is incomplete, a range of the
-     * same days if that covers more. Matomo 5 rebuilds a period that contains today for all plugins without a plugin's
-     * newer partial day archives, so the current year lost the explorations' records; a range is built per plugin.
+     * The days of the period the report lacks, as runs: days with visits (in Matomo's day archives or, where those count
+     * none, in the raw data) without the exploration's record. Days without visits between two such days join their
+     * run, so a history not built yet is one run, not one per busy day. Reads the period's day archives: ask it only for
+     * a period whose coverage() is short.
      *
-     * @return array{0: string, 1: string, 2: int, 3: int} period, date, covered days, needed days
+     * @return list<array{0: string, 1: string}> first and last day (Y-m-d), ascending
+     */
+    public function missingRanges(ArchivedExploration $exploration, string $period, string $date, string $segment): array
+    {
+        [$start, $end] = self::span($exploration->idSite, $period, $date);
+        if ($end < $start) {
+            return [];
+        }
+        $name = $exploration->markerName();
+        // one read of the day archives for both: Matomo's visits and the exploration's marker
+        $tables = Archive::build($exploration->idSite, 'day', $start . ',' . $end, $segment)->getDataTableFromNumeric(['nb_visits', $name]);
+        $visits = self::perDay($tables, 'nb_visits', $start);
+        $markers = self::perDay($tables, $name, $start);
+        $missing = [];
+        $unknown = [];
+        foreach ($visits as $day => $count) {
+            if (($markers[$day] ?? 0) > 0) {
+                continue;
+            }
+            if ($count > 0) {
+                $missing[] = $day;
+            } else {
+                $unknown[] = $day;
+            }
+        }
+        // a day the archive counts no visits for: not archived yet, or really without visits; the raw data tells
+        $missing = array_merge($missing, self::rawVisitDays($exploration->idSite, $unknown, $segment));
+        sort($missing);
+        $ranges = [];
+        foreach ($missing as $day) {
+            $n = count($ranges);
+            if ($n > 0 && self::onlyQuietBetween($ranges[$n - 1][1], $day, $visits, $markers)) {
+                $ranges[$n - 1][1] = $day;
+            } else {
+                $ranges[] = [$day, $day];
+            }
+        }
+        return $ranges;
+    }
+
+    /**
+     * The period's days the archive built from incomplete raw data (ExplorationRecordBuilder marks them): `missing`
+     * days without raw data, `incomplete` days the raw data starts in, and `days`, how many days the period has (from
+     * the website's creation to today). Read from the archives without a segment (the mark belongs to the day) and
+     * without starting any archiving: one sum over the period, the days only when it is above zero. Nothing known: no
+     * days.
+     *
+     * @return array{missing: list<string>, incomplete: list<string>, days: int} days as Y-m-d, ascending
+     */
+    public function rawDataDays(ArchivedExploration $exploration, string $period, string $date): array
+    {
+        [$start, $end] = self::span($exploration->idSite, $period, $date);
+        if ($end < $start) {
+            return ['missing' => [], 'incomplete' => [], 'days' => 0];
+        }
+        $periodDays = (int) round((strtotime($end . ' 00:00:00 UTC') - strtotime($start . ' 00:00:00 UTC')) / 86400) + 1;
+        $name = $exploration->incompleteRawName();
+        $archive = Archive::build($exploration->idSite, $period, $date);
+        $archive->forceFetchingWithoutLaunchingArchiving();
+        if (self::numeric($archive->getNumeric($name), $name) <= 0) {
+            return ['missing' => [], 'incomplete' => [], 'days' => $periodDays];
+        }
+        $days = Archive::build($exploration->idSite, 'day', $start . ',' . $end);
+        $days->forceFetchingWithoutLaunchingArchiving();
+        $marks = self::perDay($days->getDataTableFromNumeric($name), $name, $start);
+        ksort($marks);
+        $missing = [];
+        $incomplete = [];
+        foreach ($marks as $day => $mark) {
+            if ($mark >= 2) {
+                $missing[] = (string) $day;
+            } elseif ($mark > 0) {
+                $incomplete[] = (string) $day;
+            }
+        }
+        return ['missing' => $missing, 'incomplete' => $incomplete, 'days' => $periodDays];
+    }
+
+    /**
+     * A numeric per day of a day range, by day (Y-m-d).
+     *
+     * @return array<string, float>
+     */
+    private static function perDay(DataTable\DataTableInterface $tables, string $name, string $start): array
+    {
+        $byDay = [];
+        foreach ($tables instanceof DataTable\Map ? $tables->getDataTables() : [$start => $tables] as $day => $table) {
+            if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', (string) $day)) {
+                continue;
+            }
+            $row = $table instanceof DataTable ? $table->getFirstRow() : false;
+            $byDay[(string) $day] = $row !== false ? (float) $row->getColumn($name) : 0.0;
+        }
+        return $byDay;
+    }
+
+    /**
+     * Between the two days lies no day with visits in Matomo's archive nor with the exploration's record.
+     *
+     * @param array<string, float> $visits
+     * @param array<string, float> $markers
+     */
+    private static function onlyQuietBetween(string $from, string $to, array $visits, array $markers): bool
+    {
+        for ($day = self::addDays($from, 1); $day < $to; $day = self::addDays($day, 1)) {
+            if (($visits[$day] ?? 0) > 0 || ($markers[$day] ?? 0) > 0) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static function addDays(string $day, int $days): string
+    {
+        return gmdate('Y-m-d', strtotime($day . ' 00:00:00 UTC') + $days * 86400);
+    }
+
+    /**
+     * Which archive answers a period: its own, or, in a run that may build ranges (see the constructor) when the own one
+     * is incomplete, a range of the same days if that covers more. Matomo 5 rebuilt a period that contains today for
+     * all plugins without a plugin's newer partial day archives; weeks, months and years now add up the newest archive
+     * of each sub-period (NewestSubperiodAggregation), so the range is a fallback for scheduled runs only.
+     *
+     * @return array{0: string, 1: string, 2: int, 3: int, 4: int} period, date, covered days, needed days, parts refused
+     *         for memory (coverage())
      */
     public function source(ArchivedExploration $exploration, string $period, string $date, string $segment): array
     {
@@ -104,12 +249,11 @@ final class ArchivedReportReader
         return 'FeinwerkDataExploration_source_' . md5((string) json_encode([$exploration->recordName(), $period, $date, $segment]));
     }
 
-    /** @return array{0: string, 1: string, 2: int, 3: int} */
+    /** @return array{0: string, 1: string, 2: int, 3: int, 4: int} */
     private function chooseSource(ArchivedExploration $exploration, string $period, string $date, string $segment): array
     {
-        [$covered, $needed] = $this->coverage($exploration, $period, $date, $segment);
-        $own = [$period, $date, $covered, $needed];
-        if ($covered >= $needed || $period === 'day' || $period === 'range') {
+        $own = [$period, $date, ...$this->coverage($exploration, $period, $date, $segment)];
+        if (!$this->buildsRanges || !self::triesRange($own)) {
             return $own;
         }
         [$start, $end] = self::span($exploration->idSite, $period, $date);
@@ -117,16 +261,26 @@ final class ArchivedReportReader
             return $own;
         }
         $range = $start . ',' . $end;
-        [$rangeCovered, $rangeNeeded] = $this->coverage($exploration, 'range', $range, $segment);
-        return self::better($own, ['range', $range, $rangeCovered, $rangeNeeded]);
+        return self::better($own, ['range', $range, ...$this->coverage($exploration, 'range', $range, $segment)]);
+    }
+
+    /**
+     * Whether a range of the same days may cover more than the period's own archive: only for an incomplete week, month
+     * or year none of whose parts was too large to add up (a range of its days would add up the same parts).
+     *
+     * @param array{0: string, 1: string, 2: int, 3: int, 4?: int} $own
+     */
+    public static function triesRange(array $own): bool
+    {
+        return $own[2] < $own[3] && $own[0] !== 'day' && $own[0] !== 'range' && (int) ($own[4] ?? 0) === 0;
     }
 
     /**
      * The source that covers more of its days (the range only when strictly better).
      *
-     * @param array{0: string, 1: string, 2: int, 3: int} $own
-     * @param array{0: string, 1: string, 2: int, 3: int} $range
-     * @return array{0: string, 1: string, 2: int, 3: int}
+     * @param array{0: string, 1: string, 2: int, 3: int, 4?: int} $own
+     * @param array{0: string, 1: string, 2: int, 3: int, 4?: int} $range
+     * @return array{0: string, 1: string, 2: int, 3: int, 4?: int}
      */
     public static function better(array $own, array $range): array
     {
@@ -398,37 +552,140 @@ final class ArchivedReportReader
     }
 
     /**
-     * How many of these days (the website's days, from its midnight to the next) have visits in the raw data: one indexed
-     * query (idsite, visit time) for all of them.
+     * How many of these days (the website's days, from its midnight to the next) have visits of the segment in the raw
+     * data.
      *
      * @param list<string> $days
      */
-    private static function daysWithRawVisits(int $idSite, array $days): int
+    private static function daysWithRawVisits(int $idSite, array $days, string $segment): int
     {
+        return count(self::rawVisitDays($idSite, $days, $segment));
+    }
+
+    /**
+     * Which of these days (the website's days, from its midnight to the next) have visits of the segment in the raw
+     * data: one indexed query (idsite, visit time) for the days not asked yet in this request. A report's table
+     * (coverage) and its notes (missingRanges) look at the same days, so the raw data is read once per request and
+     * segment.
+     *
+     * @param list<string> $days
+     * @return list<string>
+     */
+    private static function rawVisitDays(int $idSite, array $days, string $segment): array
+    {
+        $cache = Cache::getTransientCache();
+        $key = 'fwde_raw_visit_days_' . $idSite . '_' . md5(trim($segment));
+        $known = $cache->fetch($key);
+        $known = is_array($known) ? $known : [];
+        $ask = array_values(array_filter($days, static fn (string $day): bool => !array_key_exists($day, $known)));
+        foreach ($ask as $day) {
+            $known[$day] = false;
+        }
+        foreach (self::queryRawVisitDays($idSite, $ask, trim($segment)) as $day) {
+            $known[$day] = true;
+        }
+        if ($ask !== []) {
+            $cache->save($key, $known);
+        }
+        $found = array_values(array_filter($days, static fn (string $day): bool => $known[$day]));
+        sort($found);
+        return $found;
+    }
+
+    /**
+     * @param list<string> $days
+     * @param string $segment '' for every visit; else only the segment's visits count (a day the segment has none of is
+     *                        without visits for its report, also when others visited)
+     * @return list<string> the days with raw visits
+     */
+    private static function queryRawVisitDays(int $idSite, array $days, string $segment = ''): array
+    {
+        if ($segment === '' || $days === []) {
+            return self::queryRawDays($idSite, array_values($days), '');
+        }
+        // with a segment the check reads whole visits (and their actions), not only the index of visit times: kept for
+        // the next views, and on a slow database every visit counts instead (a day may then show as missing)
+        $cache = Cache::getLazyCache();
+        $key = 'FeinwerkDataExploration_raw_days_' . $idSite . '_' . md5($segment . '|' . implode(',', $days));
+        $cached = $cache->fetch($key);
+        if (is_array($cached)) {
+            return $cached;
+        }
+        try {
+            $found = self::queryRawDays($idSite, array_values($days), $segment);
+        } catch (RawProbeTooSlow $e) {
+            return self::queryRawDays($idSite, array_values($days), '');
+        }
+        $yesterday = Date::factoryInTimezone('yesterday', Site::getTimezoneFor($idSite))->toString();
+        $cache->save($key, $found, max($days) >= $yesterday ? self::SEGMENT_PROBE_TTL_RECENT : self::SEGMENT_PROBE_TTL_PAST);
+        return $found;
+    }
+
+    /**
+     * @param list<string> $days
+     * @return list<string>
+     * @throws RawProbeTooSlow when the check with a segment hits its time limit
+     */
+    private static function queryRawDays(int $idSite, array $days, string $segment): array
+    {
+        $days = array_values($days);
         if ($days === []) {
-            return 0;
+            return [];
         }
         $timezone = Site::getTimezoneFor($idSite);
         $cases = [];
         $ranges = [];
-        $caseBind = [];
         $rangeBind = [];
-        foreach (array_values($days) as $n => $day) {
+        foreach ($days as $n => $day) {
             // the website's midnight in UTC as Matomo's periods do it (setTimezone, not a factory timezone, which reads
-            // the string as UTC); the next day's midnight, so a day of the time change has 23 or 25 hours (patch 6.3.1)
+            // the string as UTC); the next day's midnight, so a day of the time change has 23 or 25 hours
             $from = Date::factory($day . ' 00:00:00')->setTimezone($timezone)->getDatetime();
             $to = Date::factory($day . ' 00:00:00')->addDay(1)->setTimezone($timezone)->getDatetime();
-            $cases[] = 'WHEN visit_last_action_time >= ? AND visit_last_action_time < ? THEN ' . $n;
-            $ranges[] = '(visit_last_action_time >= ? AND visit_last_action_time < ?)';
-            array_push($caseBind, $from, $to);
+            // literals in the CASE (Matomo's segment query takes the bind values of its WHERE only); both are
+            // Matomo's own 'Y-m-d H:i:s'
+            if (!preg_match(self::DATETIME, $from) || !preg_match(self::DATETIME, $to)) {
+                continue;
+            }
+            $cases[] = "WHEN log_visit.visit_last_action_time >= '" . $from . "' AND log_visit.visit_last_action_time < '" . $to . "' THEN " . $n;
+            $ranges[] = '(log_visit.visit_last_action_time >= ? AND log_visit.visit_last_action_time < ?)';
             array_push($rangeBind, $from, $to);
         }
-        $rows = Db::fetchAll(
-            'SELECT CASE ' . implode(' ', $cases) . ' END AS fwde_day FROM ' . Common::prefixTable('log_visit')
-                . ' WHERE idsite = ? AND (' . implode(' OR ', $ranges) . ') GROUP BY fwde_day',
-            array_merge($caseBind, [$idSite], $rangeBind)
-        );
-        return count($rows);
+        if ($cases === []) {
+            return [];
+        }
+        $select = 'CASE ' . implode(' ', $cases) . ' END AS fwde_day';
+        $where = 'log_visit.idsite = ? AND (' . implode(' OR ', $ranges) . ')';
+        $bind = array_merge([$idSite], $rangeBind);
+        if ($segment === '') {
+            $rows = Db::fetchAll(
+                'SELECT ' . $select . ' FROM ' . Common::prefixTable('log_visit') . ' AS log_visit WHERE ' . $where . ' GROUP BY fwde_day',
+                $bind
+            );
+        } else {
+            // the days' own span, so Matomo checks "without" conditions on actions (!=, !@) against a visit's actions
+            // of those days, not one action at a time
+            $first = Date::factory(min($days) . ' 00:00:00')->setTimezone($timezone);
+            $last = Date::factory(max($days) . ' 00:00:00')->addDay(1)->setTimezone($timezone)->subSeconds(1);
+            $query = (new Segment($segment, [$idSite], $first, $last))->getSelectQuery($select, 'log_visit', $where, $bind, false, 'fwde_day');
+            $db = Db::get();
+            $sql = StatementTimeLimit::apply(StatementTimeLimit::tag($query['sql']), self::SEGMENT_PROBE_SECONDS, (string) $db->getServerVersion());
+            try {
+                $rows = $db->fetchAll($sql, $query['bind']);
+            } catch (\Exception $e) {
+                if (StatementTimeLimit::isTimeoutError($e, $db)) {
+                    throw new RawProbeTooSlow();
+                }
+                throw $e;
+            }
+        }
+        $found = [];
+        foreach ($rows as $row) {
+            if ($row['fwde_day'] !== null && isset($days[(int) $row['fwde_day']])) {
+                $found[] = $days[(int) $row['fwde_day']];
+            }
+        }
+        sort($found);
+        return $found;
     }
 
     /**

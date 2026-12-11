@@ -82,7 +82,7 @@ export interface ExplorationState {
   view: ChartView|null;
   /** the metric of the chart, null: the default (chartMetricFor) */
   chartMetric: string|null;
-  /** bars or the trend (trend design 3), null: bars */
+  /** bars or the trend, null: bars */
   chartType: ChartType|null;
   /** how the filter groups combine (before filter groups: how the filters combine) */
   match: FilterMatch;

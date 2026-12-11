@@ -10,7 +10,7 @@
 namespace Piwik\Plugins\FeinwerkDataExploration\Engine;
 
 /**
- * The limits that protect the instance (spec 3). The defaults are those of the free version.
+ * The limits that protect the instance. The defaults are those of the free version.
  */
 final class Limits
 {
@@ -39,7 +39,18 @@ final class Limits
          * most this many visits (never more than maxVisits); 0 keeps every exploration within maxDays.
          */
         public readonly int $longPeriodVisits = 200000,
-        public readonly int $longPeriodDays = 366
+        public readonly int $longPeriodDays = 366,
+        /**
+         * When one call's statements must have finished (Unix time), 0 for no budget: set by startingAt() where a call
+         * begins, so archiving and other callers keep the time limit per statement only.
+         */
+        public readonly float $deadline = 0.0,
+        /**
+         * Saved explorations shown as reports read Matomo's archive for a period of up to maxDays days when it has more
+         * visits than this (never more than maxVisits) and the archive holds a day of it; 0: only when a live run is
+         * refused. Explorations of visits alone stay live up to maxVisits.
+         */
+        public readonly int $archiveVisits = 200000
     ) {
     }
 
@@ -69,11 +80,46 @@ final class Limits
         return $long ? min($this->longPeriodVisits, $this->maxVisits) : $this->maxVisits;
     }
 
+    /**
+     * The visits above which a saved report of up to maxDays days reads the archive: archiveVisits, never more than
+     * maxVisits; maxVisits for an exploration of visits alone; 0 for none.
+     */
+    public function archiveThreshold(bool $onlyVisits): int
+    {
+        if ($onlyVisits) {
+            return $this->maxVisits;
+        }
+        return $this->archiveVisits > 0 ? min($this->archiveVisits, $this->maxVisits) : 0;
+    }
+
     /** The same limits with another statement time limit (archived reports: archive_query_seconds). */
     public function withTimeoutSeconds(int $seconds): self
     {
         $values = get_object_vars($this);
         $values['timeoutSeconds'] = max(1, $seconds);
+        return new self(...$values);
+    }
+
+    /**
+     * Seconds one call may take for its statements and its wait for a slot: twice the time limit (a table and its
+     * totals, or a cost check and the table), so a web request ends near that (proxies often give up after 60
+     * seconds). 0 without a time limit.
+     */
+    public function requestSeconds(): int
+    {
+        return $this->timeoutSeconds > 0 ? 2 * $this->timeoutSeconds : 0;
+    }
+
+    /**
+     * The same limits with the call's budget started at $now (Unix time); none without a time limit.
+     *
+     * @param int $extraSeconds seconds on top, for a run without a proxy in front (Matomo's scheduled e-mails wait long
+     *                          for a slot)
+     */
+    public function startingAt(float $now, int $extraSeconds = 0): self
+    {
+        $values = get_object_vars($this);
+        $values['deadline'] = $this->requestSeconds() > 0 ? $now + $this->requestSeconds() + max(0, $extraSeconds) : 0.0;
         return new self(...$values);
     }
 

@@ -70,7 +70,7 @@ describe('KPI card', () => {
     expect(wrapper.find('.fwde-kpi__change').text()).toBe('▲ 12 %');
     expect(wrapper.find('.fwde-kpi__change').classes()).toContain('fwde-kpi__change--good');
     expect(wrapper.find('.fwde-kpi__baseline').text())
-      .toBe('FeinwerkDataExploration_KpiVsAverageWeekdays Intl_Day_Long_StandAlone_1 3');
+      .toBe('FeinwerkDataExploration_KpiVsAverageDay1 3');
   });
 
   it('draws the line with a gap and marks the comparison days that have a value', () => {

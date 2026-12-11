@@ -18,16 +18,17 @@ use Piwik\Plugins\FeinwerkDataExploration\Saved\SavedReportTable;
  */
 class SavedReportTableTest extends TestCase
 {
-    /** final review: a report waits as long as two statements at the time limit may hold the slots */
-    public function testSlotWaitFollowsTheTimeLimit(): void
+    /**
+     * a widget waits about 20 seconds for a slot, whatever the time limit (proxies often give up after 60 seconds); a
+     * scheduler run (Matomo's e-mails) as long as two statements at the time limit may hold the slots, at least 120
+     */
+    public function testSlotWait(): void
     {
-        $this->assertSame(65, SavedReportTable::slotWait(new Limits(timeoutSeconds: 30), false));
+        foreach ([30, 5, 300, 0] as $seconds) {
+            $this->assertSame(20, SavedReportTable::slotWait(new Limits(timeoutSeconds: $seconds), false), (string) $seconds);
+        }
         $this->assertSame(125, SavedReportTable::slotWait(new Limits(timeoutSeconds: 30), true));
-        $this->assertSame(20, SavedReportTable::slotWait(new Limits(timeoutSeconds: 5), false));
-        $this->assertSame(605, SavedReportTable::slotWait(new Limits(timeoutSeconds: 300), false));
-        // no time limit: the plain waits
-        $this->assertSame([20, 120], [SavedReportTable::slotWait(new Limits(timeoutSeconds: 0), false),
-            SavedReportTable::slotWait(new Limits(timeoutSeconds: 0), true)]);
+        $this->assertSame(120, SavedReportTable::slotWait(new Limits(timeoutSeconds: 0), true));
     }
 
     public function testSegmentsJoinBothWays(): void

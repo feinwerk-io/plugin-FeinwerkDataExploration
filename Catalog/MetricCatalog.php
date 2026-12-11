@@ -14,7 +14,7 @@ use Piwik\Common;
 use Piwik\Site;
 
 /**
- * The tested positive list of metrics (spec 2.3), in the order the UI lists them.
+ * The tested positive list of metrics, in the order the UI lists them.
  */
 final class MetricCatalog
 {

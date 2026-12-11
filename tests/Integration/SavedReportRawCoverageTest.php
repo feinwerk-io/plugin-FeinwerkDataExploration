@@ -94,10 +94,26 @@ class SavedReportRawCoverageTest extends IntegrationTestCase
         $this->deleteRaw('2026-03-01 00:00:00', '2026-03-04 00:00:00');
 
         $this->assertEmpty($this->report($id, 'range', '2026-03-01,2026-03-10')->getMetadata('fwde_archived'), 'answered live');
-        $message = (string) $this->view($id, 'range', '2026-03-01,2026-03-10')->config->show_footer_message;
+        $message = (string) $this->view($id, 'range', '2026-03-01,2026-03-10')->config->show_header_message;
         $this->assertStringContainsString("Raw data is missing for 3 of the period's 10 days", $message);
+        $this->assertStringStartsWith('<div class="alert alert-warning">', $message, 'the figures are too low: a warning');
         $this->assertStringContainsString('Mar 1, 2026', $message);
         $this->assertStringContainsString('Mar 3, 2026', $message);
+    }
+
+    /** an expanded row is a table of its own in the same report: the note stands once, above the first level */
+    public function testAnExpandedRowRepeatsNoNote(): void
+    {
+        $this->archiveDays('2026-03-01', '2026-03-10');
+        $id = (new SavedExplorationStore())->add(1, 'superUserLogin', 'Browsers', ['fwdeDims' => 'browser,deviceType', 'fwdeMetrics' => 'nb_visits'], '', true);
+        $this->deleteRaw('2026-03-01 00:00:00', '2026-03-04 00:00:00');
+
+        $this->assertStringContainsString('Raw data is missing', (string) $this->view($id, 'range', '2026-03-01,2026-03-10')->config->show_header_message);
+        $sub = (int) $this->report($id, 'range', '2026-03-01,2026-03-10')->getFirstRow()->getIdSubDataTable();
+        $this->assertGreaterThan(0, $sub);
+        $nested = $this->view($id, 'range', '2026-03-01,2026-03-10', $sub);
+        $this->assertSame('', (string) $nested->config->show_header_message);
+        $this->assertSame('', (string) $nested->config->show_footer_message);
     }
 
     public function testLiveReportNamesTheDaysWhenEveryDayLacksRawData(): void
@@ -112,8 +128,8 @@ class SavedReportRawCoverageTest extends IntegrationTestCase
         // 1 March without raw data, 2 March with one of its two visits
         $this->deleteRaw('2026-03-01 00:00:00', '2026-03-02 11:00:00');
 
-        $message = (string) $this->view($id, 'range', '2026-03-01,2026-03-02')->config->show_footer_message;
-        $this->assertStringContainsString('Raw data is missing for this period (Mar 1, 2026, Mar 2, 2026 incomplete)', $message);
+        $message = (string) $this->view($id, 'range', '2026-03-01,2026-03-02')->config->show_header_message;
+        $this->assertStringContainsString('Raw data is missing for this period (Mar 1, 2026; Mar 2, 2026 incomplete)', $message);
         $this->assertStringNotContainsString("of the period's", $message);
     }
 
@@ -123,7 +139,7 @@ class SavedReportRawCoverageTest extends IntegrationTestCase
         $id = $this->save();
         $this->deleteRaw('2026-03-01 00:00:00', '2026-03-11 00:00:00');
 
-        $message = (string) $this->view($id, 'range', '2026-03-01,2026-03-10')->config->show_footer_message;
+        $message = (string) $this->view($id, 'range', '2026-03-01,2026-03-10')->config->show_header_message;
         $this->assertStringContainsString('There is no raw data for this period, so the table is empty.', $message);
         $this->assertStringNotContainsString('too low', $message);
     }
@@ -133,7 +149,7 @@ class SavedReportRawCoverageTest extends IntegrationTestCase
         $this->archiveDays('2026-03-01', '2026-03-10');
         $id = $this->save();
 
-        $this->assertSame('', (string) $this->view($id, 'range', '2026-03-01,2026-03-10')->config->show_footer_message);
+        $this->assertSame('', (string) $this->view($id, 'range', '2026-03-01,2026-03-10')->config->show_header_message);
     }
 
     public function testArchivedMonthHasNoRawDataNote(): void
@@ -144,7 +160,7 @@ class SavedReportRawCoverageTest extends IntegrationTestCase
         $this->deleteRaw('2026-03-01 00:00:00', '2026-03-04 00:00:00');
 
         $this->assertTrue((bool) $this->report($id, 'month', '2026-03-15')->getMetadata('fwde_archived'), 'read from the archive');
-        $this->assertStringNotContainsString('Raw data', (string) $this->view($id, 'month', '2026-03-15')->config->show_footer_message);
+        $this->assertStringNotContainsString('Raw data', (string) $this->view($id, 'month', '2026-03-15')->config->show_header_message);
     }
 
     public function testAFailingCheckLeavesTheReportAsItIs(): void
@@ -155,7 +171,7 @@ class SavedReportRawCoverageTest extends IntegrationTestCase
         self::$checkFails = true;
 
         $view = $this->view($id, 'range', '2026-03-01,2026-03-10');
-        $this->assertSame('', (string) $view->config->show_footer_message);
+        $this->assertSame('', (string) $view->config->show_header_message);
         $this->assertCount(1, $this->report($id, 'range', '2026-03-01,2026-03-10')->getRows(), 'the report still answers');
     }
 
@@ -196,19 +212,22 @@ class SavedReportRawCoverageTest extends IntegrationTestCase
         return API::getInstance()->getSavedReport(1, $period, $date, $id);
     }
 
-    private function view(int $id, string $period, string $date): \Piwik\Plugin\ViewDataTable
+    private function view(int $id, string $period, string $date, int $idSubtable = 0): \Piwik\Plugin\ViewDataTable
     {
         Cache::getTransientCache()->flushAll();
         Cache::getLazyCache()->flushAll();
         $params = ['idSite' => 1, 'period' => $period, 'date' => $date, 'idSaved' => $id];
+        if ($idSubtable > 0) {
+            $params['idSubtable'] = $idSubtable;
+        }
         $_GET = array_merge($_GET, $params);
         try {
             $view = \Piwik\ViewDataTable\Factory::build('table', 'FeinwerkDataExploration.getSavedReport', 'FeinwerkDataExploration.getSavedReport', true);
-            // the footer notes come with the data
+            // the notes come with the data
             $view->render();
             return $view;
         } finally {
-            foreach (['period', 'date', 'idSaved'] as $key) {
+            foreach (['period', 'date', 'idSaved', 'idSubtable'] as $key) {
                 unset($_GET[$key]);
             }
         }

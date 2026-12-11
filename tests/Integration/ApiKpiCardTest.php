@@ -9,8 +9,12 @@
 
 namespace Piwik\Plugins\FeinwerkDataExploration\tests\Integration;
 
+use Piwik\API\Request;
+use Piwik\ArchiveProcessor\Rules;
 use Piwik\Cache;
+use Piwik\Common;
 use Piwik\Date;
+use Piwik\Db;
 use Piwik\Plugins\FeinwerkDataExploration\API;
 use Piwik\Plugins\FeinwerkDataExploration\Catalog\DimensionCatalog;
 use Piwik\Plugins\FeinwerkDataExploration\Catalog\MetricCatalog;
@@ -121,6 +125,39 @@ class ApiKpiCardTest extends IntegrationTestCase
 
         $this->assertSame(2, $card['comparison']['used']);
         $this->assertEqualsWithDelta((2 + 1) / 2, $card['comparison']['baseline'], 0.0001);
+    }
+
+    /**
+     * a comparison day or period whose raw data is gone although Matomo counted its visits (imported reports, a deletion
+     * inside the data) is left out of the average, as a day before the website's data, instead of counting as 0; the
+     * line has no value there either
+     */
+    public function testDaysWithoutRawDataAreLeftOutOfTheAverage(): void
+    {
+        Request::processRequest('VisitsSummary.get', ['idSite' => 1, 'period' => 'day', 'date' => '2026-10-15,2026-11-23']);
+        Rules::setBrowserTriggerArchiving(false);
+        try {
+            // the raw visits of Wednesday 10-28 (New York, UTC-4 until November 1) are gone, Matomo's day archive counts 4
+            Db::query('DELETE FROM ' . Common::prefixTable('log_visit') . ' WHERE idsite = 1 AND visit_last_action_time >= ? AND visit_last_action_time < ?', ['2026-10-28 04:00:00', '2026-10-29 04:00:00']);
+
+            $day = $this->card(1, 'day', '2026-11-18', ['nb_visits']);
+            // 11-11: 3, 11-04: 0 (no visits at all), 10-21: 2
+            $this->assertSame(3, $day['comparison']['used']);
+            $this->assertEqualsWithDelta(5 / 3, $day['comparison']['baseline'], 0.0001);
+            $this->assertNull($day['comparison']['spans'][2]['value'], '10-28 has no raw data');
+            $this->assertSame(0, $day['comparison']['spans'][1]['value'], '11-04 had no visits: a real 0');
+            $line = array_column($day['line'], 'value', 'day');
+            $this->assertNull($line['2026-10-28']);
+            $this->assertSame(0, $line['2026-11-04']);
+
+            // the week of 10-26 lacks a day: left out whole
+            $week = $this->card(1, 'week', '2026-11-18', ['nb_visits']);
+            $this->assertSame(3, $week['comparison']['used']);
+            $this->assertNull($week['comparison']['spans'][2]['value']);
+            $this->assertSame('2026-10-26', $week['comparison']['spans'][2]['firstDay']);
+        } finally {
+            Rules::setBrowserTriggerArchiving(true);
+        }
     }
 
     /** review focus 1: "so far" ends at the same local time on the day and on every comparison day */

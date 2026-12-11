@@ -87,6 +87,17 @@ export function loadRawCoverage(
   );
 }
 
+/**
+ * A saved table's history as a Matomo report: archived (from its first day once queued), being
+ * built, or not archived: over the limit per website (limit: that number), metrics that cannot be
+ * added up across days or archiving switched off (limit: the most days its report covers).
+ */
+export interface SavedHistory {
+  state: 'archived'|'building'|'cap'|'live'|'off';
+  from: string|null;
+  limit: number|null;
+}
+
 /** A saved exploration as the API lists it (own ones and those shared by others). */
 export interface SavedExploration {
   id: number;
@@ -108,6 +119,8 @@ export interface SavedExploration {
   canPlace?: boolean;
   /** archived by Matomo, its report covers any period */
   archived?: boolean;
+  /** how far back its report reaches (tables only; null for KPI cards and funnels) */
+  history?: SavedHistory|null;
 }
 
 /** A section of Matomo's reporting menu a saved exploration can be placed in. */
@@ -153,6 +166,20 @@ function withMenuReload<T>(change: Promise<T>): Promise<T> {
     }
     return result;
   });
+}
+
+/**
+ * Resolves once Matomo's menu has loaded, including a reload a change has just started. Matomo
+ * cancels every running request when the page changes, so a page of the menu opened right after
+ * a change waits for this first (else the page waits for the cancelled reload). Never rejects: a
+ * menu that cannot be loaded leaves the page to Matomo.
+ */
+export function menuLoaded(): Promise<void> {
+  try {
+    return ReportingMenuStore.fetchMenuItems().then(() => undefined, () => undefined);
+  } catch (e) {
+    return Promise.resolve();
+  }
 }
 
 export function addSaved(fields: SaveFields): Promise<{ id: number }> {
@@ -208,6 +235,36 @@ export function runExploration(
   return AjaxHelper.post<ResultRow[]>(
     { method: 'FeinwerkDataExploration.getExploration', format: 'json', filter_limit: -1 },
     { definition: JSON.stringify(toDefinition(state)) },
+    { ...OPTIONS, abortController },
+  );
+}
+
+/**
+ * A saved exploration's archived result for a period the page refuses: its report's rows in the
+ * table's shape, the metrics the archive leaves out and the report's notes. The exploration as
+ * saved, with its own segment (the server ignores the page's).
+ */
+export interface ArchivedResult {
+  source: string;
+  rows: ResultRow[];
+  leftOut: string[];
+  notes: { type: string, text: string }[];
+}
+
+export function loadArchivedExploration(
+  idSaved: number,
+  shown: { sort: string, order: string, limit: number },
+  abortController: AbortController,
+): Promise<ArchivedResult> {
+  return AjaxHelper.fetch<ArchivedResult>(
+    {
+      method: 'FeinwerkDataExploration.getArchivedExploration',
+      idSaved: String(idSaved),
+      sort: shown.sort,
+      sortOrder: shown.order,
+      limit: String(shown.limit),
+      filter_limit: -1,
+    },
     { ...OPTIONS, abortController },
   );
 }
@@ -269,7 +326,7 @@ export function runComparison(
 }
 
 /**
- * The trend (trend design): without a column the first rows of the table per day or hour; with a
+ * The trend: without a column the first rows of the table per day or hour; with a
  * comparison column the own total (line 0) and that column's total (line 1).
  */
 export function runTrend(

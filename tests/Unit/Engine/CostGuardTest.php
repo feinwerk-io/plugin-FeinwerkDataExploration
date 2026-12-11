@@ -80,6 +80,16 @@ class CostGuardTest extends TestCase
         $this->assertSame(366, (new Limits())->longPeriodDays);
     }
 
+    /** saved reports' archive threshold: its own number, capped by maxVisits; visits alone: maxVisits; 0: none */
+    public function testTheArchiveThresholdIsItsOwnSetting(): void
+    {
+        $this->assertSame(200000, (new Limits())->archiveThreshold(false));
+        $this->assertSame(5, (new Limits(longPeriodVisits: 0, archiveVisits: 5))->archiveThreshold(false), 'longer periods off keep it');
+        $this->assertSame(100, (new Limits(maxVisits: 100, archiveVisits: 500))->archiveThreshold(false));
+        $this->assertSame(0, (new Limits(archiveVisits: 0))->archiveThreshold(false));
+        $this->assertSame(100, (new Limits(maxVisits: 100, archiveVisits: 5))->archiveThreshold(true));
+    }
+
     private static function runner(int $visits): QueryRunner
     {
         return new class ($visits) extends QueryRunner {

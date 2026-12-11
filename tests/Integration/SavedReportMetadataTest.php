@@ -230,6 +230,21 @@ class SavedReportMetadataTest extends IntegrationTestCase
             $metadata['metricTypes']['bounce_rate'], $metadata['metricTypes']['goal_1_revenue'], $metadata['metricTypes']['avg_time_on_site']]);
     }
 
+    /**
+     * The description is the report's help text (Matomo's report documentation, shown as HTML), so e-mails, Email
+     * Reports Pro and API clients get it: escaped, its line breaks kept. Without one, no help text.
+     */
+    public function testTheDescriptionIsTheReportsHelpText(): void
+    {
+        $id = $this->save('anna', 'Described', ['fwdeDims' => 'browser', 'fwdeMetrics' => 'nb_visits',
+            'fwdeDescription' => "Spring <b>campaign</b> & co\nlanding pages"]);
+        $plain = $this->save('anna', 'Plain', ['fwdeDims' => 'browser', 'fwdeMetrics' => 'nb_visits']);
+
+        $this->assertSame("Spring &lt;b&gt;campaign&lt;/b&gt; &amp; co<br />\nlanding pages",
+            $this->metadataOf('anna', $id)['documentation']);
+        $this->assertEmpty($this->metadataOf('anna', $plain)['documentation'] ?? null);
+    }
+
     /** rows and pivot: one dimension per level, the pivot last */
     public function testMetadataOfThreeDimensionsAndAPivot(): void
     {

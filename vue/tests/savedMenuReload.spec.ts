@@ -4,18 +4,19 @@
  */
 import { flushPromises } from '@vue/test-utils';
 import {
-  addSaved, deleteSaved, setSavedMenu, updateSaved,
+  addSaved, deleteSaved, menuLoaded, setSavedMenu, updateSaved,
 } from '../src/api';
 
-const { post, reload } = vi.hoisted(() => ({
+const { post, reload, fetchMenu } = vi.hoisted(() => ({
   post: vi.fn((): Promise<unknown> => Promise.resolve({ id: 3 })),
   reload: vi.fn((): Promise<unknown> => Promise.resolve([])),
+  fetchMenu: vi.fn((): Promise<unknown> => Promise.resolve([])),
 }));
 
 vi.mock('CoreHome', () => ({
   AjaxHelper: { post },
   Matomo: {},
-  ReportingMenuStore: { reloadMenuItems: reload },
+  ReportingMenuStore: { reloadMenuItems: reload, fetchMenuItems: fetchMenu },
 }));
 
 const fields = {
@@ -51,5 +52,33 @@ describe('Matomo\'s menu after a change to a saved exploration', () => {
     reload.mockImplementationOnce(() => Promise.reject(new Error('offline')));
     await expect(setSavedMenu(3, '')).resolves.toEqual({ id: 3 });
     await flushPromises();
+  });
+});
+
+// Matomo cancels every running request when the page changes: a page of the menu opened right
+// after a change has to wait for the reloaded menu, or it waits forever for the cancelled reload
+describe('opening a page of the reloaded menu', () => {
+  it('waits until the menu has loaded', async () => {
+    let loaded: () => void = () => undefined;
+    fetchMenu.mockImplementationOnce(() => new Promise((resolve) => {
+      loaded = () => resolve([]);
+    }));
+    let opened = false;
+    const flow = setSavedMenu(3, 'FeinwerkDataExploration_Explorations')
+      .then(() => menuLoaded())
+      .then(() => {
+        opened = true;
+      });
+    await flushPromises();
+    expect(reload).toHaveBeenCalled();
+    expect(opened).toBe(false);
+    loaded();
+    await flow;
+    expect(opened).toBe(true);
+  });
+
+  it('goes on when the menu cannot be loaded', async () => {
+    fetchMenu.mockImplementationOnce(() => Promise.reject(new Error('offline')));
+    await expect(menuLoaded()).resolves.toBeUndefined();
   });
 });

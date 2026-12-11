@@ -81,3 +81,35 @@ describe('metric picker (more metrics)', () => {
     ]);
   });
 });
+
+// the archived result leaves out metrics it cannot add up: the list says so where they stay chosen
+describe('metric picker under an archived result', () => {
+  function archivedPicker(leftOut: string[]) {
+    return mount(MetricPicker, {
+      props: {
+        catalog: CATALOG,
+        state: parseState({ fwdeDims: 'browser', fwdeMetrics: 'nb_visits,nb_actions' }, CATALOG, LIMITS),
+        actionScope: false,
+        leftOut,
+      },
+    });
+  }
+
+  it('marks a chosen metric the result leaves out, which stays choosable', () => {
+    const wrapper = archivedPicker(['nb_actions']);
+    const list = (wrapper.vm as unknown as { items: ListItem[] }).items;
+    const actions = list.find((i) => i.key === 'nb_actions');
+    expect(actions?.note).toBe('FeinwerkDataExploration_ArchivedLeftOutMetric');
+    expect(actions?.reason).toBeNull();
+    expect(list.find((i) => i.key === 'nb_visits')?.note).toBeUndefined();
+    const input = wrapper.find('input[data-key="nb_actions"]');
+    expect((input.element as HTMLInputElement).disabled).toBe(false);
+    expect(input.element.closest('label')?.textContent).toContain('FeinwerkDataExploration_ArchivedLeftOutMetric');
+    expect(input.element.closest('label')?.getAttribute('title')).toContain('FeinwerkDataExploration_ArchivedLeftOutMetric');
+  });
+
+  it('marks nothing outside an archived result', () => {
+    const list = (archivedPicker([]).vm as unknown as { items: ListItem[] }).items;
+    expect(list.every((i) => i.note === undefined)).toBe(true);
+  });
+});

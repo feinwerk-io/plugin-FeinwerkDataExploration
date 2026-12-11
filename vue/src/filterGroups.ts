@@ -57,6 +57,14 @@ export function isValidFilter(
   return false;
 }
 
+/**
+ * Whether a condition is about a number (a metric): it picks rows, while total rows count every
+ * row the text conditions let through
+ */
+export function hasNumberCondition(filters: RowFilter[]): boolean {
+  return filters.some((filter) => NUMBER_OPERATORS.includes(filter.operator));
+}
+
 const GROUP_PREFIX = /^(all|any):/;
 
 /**

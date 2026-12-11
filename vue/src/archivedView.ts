@@ -1,0 +1,109 @@
+/*!
+ * Matomo - free/libre analytics platform
+ * @license https://www.gnu.org/licenses/gpl-3.0.html GPL v3 or later
+ */
+import { SavedExploration } from './api';
+import { DailySumOffer } from './dailySum';
+import { archivedResultFits } from './archiveShape';
+
+/** a note of the saved exploration's report (type as the server names it, text as it reads) */
+export interface ArchivedNote {
+  type: string;
+  text: string;
+}
+
+/** what the archived result shows above its table */
+export interface ArchivedLayout {
+  /** the line that names the archive as the source, with the shorter period */
+  source: boolean;
+  /** an empty archive whose history is being built: this text in one info box instead */
+  pending: string;
+  /** the warnings, in one box */
+  notes: ArchivedNote[];
+  /** the generic line for a result without rows */
+  emptyLine: boolean;
+}
+
+/** notes that say why the archive answers without rows */
+const EXPLAIN_EMPTY = ['history_pending', 'archive_coverage', 'archive_memory', 'raw_data'];
+/** notes that stay beside the pending box: it does not say them */
+const BESIDE_PENDING = ['archive_memory', 'raw_data'];
+
+/**
+ * The archived result's boxes. An archive without rows while its history is being built says so
+ * once (the report's own pending text), with only the notes that add something; otherwise the
+ * source line and every note. The generic empty line stays where no note explains the empty
+ * result (a left-out metric or a number condition does not).
+ */
+export function archivedLayout(rowCount: number, notes: ArchivedNote[]): ArchivedLayout {
+  const pending = notes.find((note) => note.type === 'history_pending');
+  if (rowCount === 0 && pending) {
+    return {
+      source: false,
+      pending: pending.text,
+      notes: notes.filter((note) => BESIDE_PENDING.includes(note.type)),
+      emptyLine: false,
+    };
+  }
+  return {
+    source: true,
+    pending: '',
+    notes,
+    emptyLine: rowCount === 0 && !notes.some((note) => EXPLAIN_EMPTY.includes(note.type)),
+  };
+}
+
+/**
+ * The left-out note's way out: add the daily sum and save, for who may change the exploration,
+ * while unique visitors are left out and the daily sum can be added (`offer`, as the save panel
+ * has it).
+ */
+export function offersDailySum(
+  saved: SavedExploration|null,
+  leftOut: string[],
+  offer: DailySumOffer|null,
+): boolean {
+  return !!saved && saved.canEdit && !!offer && leftOut.includes('nb_uniq_visitors');
+}
+
+/**
+ * The way back after a change the archive does not hold: the saved setup (with the page's period),
+ * offered while the period is refused and the saved setup would show from the archive.
+ */
+export function offersSavedSetup(
+  saved: SavedExploration|null,
+  changed: boolean,
+  comparing: boolean,
+  refused: boolean,
+): boolean {
+  return refused && changed && archivedResultFits(saved, false, comparing);
+}
+
+/** the setup column's fold on wide screens; `auto`: the archived view folded it itself */
+export interface SetupFold {
+  folded: boolean;
+  auto: boolean;
+}
+
+/**
+ * Wide screens: the archived view starts with the setup folded (each control in it would leave
+ * the view), without touching the remembered choice. When the view ends, a folded setup takes the
+ * remembered choice again (the view's own toggles last for the view); a setup the user opened
+ * stays open.
+ *
+ * @param remembered the remembered choice (folded or not)
+ */
+export function foldOnArchived(
+  wasArchived: boolean,
+  isArchived: boolean,
+  fold: SetupFold,
+  remembered: boolean,
+): SetupFold {
+  if (!wasArchived && isArchived) {
+    return fold.folded ? fold : { folded: true, auto: true };
+  }
+  if (wasArchived && !isArchived) {
+    return { folded: fold.folded && remembered, auto: false };
+  }
+  return fold;
+}

@@ -15,10 +15,32 @@
     >{{ loadError }}</Alert>
     <div
       v-if="catalog && state"
-      class="fwde-page__layout"
+      :class="['fwde-page__layout', {
+        'fwde-page__layout--setup-open': setupOpen,
+        'fwde-page__layout--folded': setupFolded,
+      }]"
     >
+      <!-- narrow screens: the result comes first, the setup opens with this button above it -->
+      <button
+        type="button"
+        class="fwde-button fwde-setup-toggle"
+        aria-controls="fwde-setup"
+        :aria-expanded="setupOpen ? 'true' : 'false'"
+        @click="setupOpen = !setupOpen"
+      >
+        <span
+          class="icon-configure"
+          aria-hidden="true"
+        />
+        {{ translate('FeinwerkDataExploration_Setup') }}
+        <span
+          :class="setupOpen ? 'icon-chevron-up' : 'icon-chevron-down'"
+          aria-hidden="true"
+        />
+      </button>
       <aside
-        class="fwde-card fwde-sidebar"
+        id="fwde-setup"
+        :class="['fwde-card', 'fwde-sidebar', { 'fwde-sidebar--closed': !setupOpen }]"
         :aria-label="translate('FeinwerkDataExploration_Setup')"
       >
         <section
@@ -30,7 +52,6 @@
             :current="currentSaved"
             :login="login"
             :can-copy="canCopy"
-            :can-manage="canManage"
             :menu-sections="menuSections"
             @open="openSaved"
             @deleted="savedDeleted($event)"
@@ -70,6 +91,7 @@
             :catalog="catalog"
             :state="state"
             :action-scope="actionScope"
+            :left-out="leftOutMetrics"
             @change="update({ metrics: $event })"
           />
         </section>
@@ -107,11 +129,38 @@
             @apply="update($event)"
           />
         </section>
+        <!-- narrow screens: while the setup is open, a bar at the bottom of the screen
+             leads back to the result -->
+        <div class="fwde-setup-done">
+          <button
+            type="button"
+            class="fwde-button fwde-setup-done__button"
+            @click="showResult"
+          >{{ translate('FeinwerkDataExploration_ShowResult') }}</button>
+        </div>
       </aside>
       <div class="fwde-page__content">
         <section class="fwde-card fwde-main">
           <header class="fwde-card__header">
             <div class="fwde-card__heading">
+              <!-- wide screens: folds the setup column away, so the result gets the whole width -->
+              <button
+                type="button"
+                class="fwde-button fwde-setup-fold"
+                aria-controls="fwde-setup"
+                :aria-expanded="setupFolded ? 'false' : 'true'"
+                @click="toggleSetupFold"
+              >
+                <span
+                  class="icon-configure"
+                  aria-hidden="true"
+                />
+                {{ translate('FeinwerkDataExploration_Setup') }}
+                <span
+                  :class="setupFolded ? 'icon-chevron-right' : 'icon-chevron-left'"
+                  aria-hidden="true"
+                />
+              </button>
               <h2 class="fwde-card__title">{{ title }}</h2>
               <span
                 v-if="savedChanged"
@@ -121,59 +170,148 @@
             <ExplorationToolbar
               class="fwde-card__actions"
               :state="state"
-              :max-rows="maxRows"
               :view="view"
               :can-chart="canChart"
-              :export-url-for="comparing ? compareExportUrl : undefined"
-              @limit="update({ limit: $event })"
+              :export-url-for="exportUrlFor()"
               @view="update({ view: $event })"
-            />
-            <SaveDialog
-              v-if="savedLoaded"
-              class="fwde-card__save"
-              :current="currentSaved"
-              :suggested-name="resultName"
-              :can-share="canShare"
-              :busy="saveBusy"
-              :error="saveError"
-              :menu-sections="menuSections"
-              :metrics="saveMetrics"
-              :history-lost-from="historyLostFrom"
-              @open="saveError = ''"
-              @save="saveExploration"
-              @delete="deleteCurrent"
-            />
+            >
+              <SaveDialog
+                v-if="savedLoaded"
+                ref="saveDialog"
+                class="fwde-card__save"
+                :current="currentSaved"
+                :suggested-name="resultName"
+                :can-share="canShare"
+                :busy="saveBusy"
+                :error="saveError"
+                :menu-sections="menuSections"
+                :metrics="saveMetrics"
+                :history-lost-from="historyLostFrom"
+                :daily-sum="dailySumOffer"
+                @open="saveError = ''"
+                @add-daily-sum="addDailySum"
+                @save="saveExploration"
+                @delete="deleteCurrent"
+              />
+            </ExplorationToolbar>
           </header>
+          <!-- what the open saved exploration is for, in its owner's words -->
+          <p
+            v-if="savedText"
+            class="fwde-card__description"
+          >{{ savedText }}</p>
           <div
-            v-if="chips"
-            class="fwde-card__chips"
+            v-if="chips || filterChip"
+            :class="['fwde-card__chips', { 'fwde-card__chips--narrow': !chips }]"
           >
-            <span class="fwde-chip fwde-chip--period">
+            <template v-if="chips">
+              <span class="fwde-chip fwde-chip--period">
+                <span
+                  class="icon-calendar"
+                  aria-hidden="true"
+                />{{ chips.period }}
+              </span>
+              <span class="fwde-chip fwde-chip--segment">
+                <span
+                  class="icon-segment"
+                  aria-hidden="true"
+                />{{ chips.segment }}
+              </span>
+            </template>
+            <button
+              v-if="filterChip"
+              type="button"
+              class="fwde-chip fwde-chip--filters"
+              :title="filterChip.title"
+              aria-haspopup="dialog"
+              @click="filtersOpen = true"
+            >
               <span
-                class="icon-calendar"
+                class="icon-funnel"
                 aria-hidden="true"
-              />{{ chips.period }}
-            </span>
-            <span class="fwde-chip fwde-chip--segment">
-              <span
-                class="icon-segment"
-                aria-hidden="true"
-              />{{ chips.segment }}
-            </span>
+              />{{ filterChip.text }}
+            </button>
           </div>
           <div class="fwde-card__body">
             <RawCoverageWarning
+              v-if="!archived"
               :warning="coverageWarning"
-              :can-cut="coverageCut !== null"
+              :cut="coverageCutButton"
               @cut="showCompleteDays"
             />
             <Alert
-              v-if="largePeriodHint"
+              v-if="largePeriodHint && !archived"
               severity="warning"
             >{{ largePeriodHint }}</Alert>
             <Alert
+              v-if="shortenedNote"
+              severity="info"
+            >{{ shortenedNote }}</Alert>
+            <!-- a period the page refuses, answered by the saved exploration's report -->
+            <Alert
+              v-if="archivedView && archivedView.source"
+              severity="info"
+              class="fwde-archived-result"
+            >
+              {{ translate('FeinwerkDataExploration_ArchivedResultNote') }}
+              <template v-if="suggestedPeriod && suggestedPeriod.date">
+                {{ translate('FeinwerkDataExploration_ArchivedResultShorter') }}
+                <button
+                  type="button"
+                  class="fwde-alert-link fwde-suggested-period"
+                  @click="showFrom(suggestedPeriod.date)"
+                >{{ suggestedPeriodLabel }}</button>
+              </template>
+              <template v-else-if="suggestedPeriod">{{ translate(noSmallerPeriodKey) }}</template>
+            </Alert>
+            <!-- an empty archive while its history is built: said once, with the shorter period -->
+            <Alert
+              v-if="archivedView && archivedView.pending"
+              severity="info"
+              class="fwde-archived-pending"
+            >
+              {{ archivedView.pending }}
+              <button
+                v-if="suggestedPeriod && suggestedPeriod.date"
+                type="button"
+                class="fwde-alert-link fwde-suggested-period"
+                @click="showFrom(suggestedPeriod.date)"
+              >{{ suggestedPeriodLabel }}</button>
+              <template v-else-if="suggestedPeriod">{{ translate(noSmallerPeriodKey) }}</template>
+            </Alert>
+            <!-- the report's notes in one box, a list when there are several -->
+            <Alert
+              v-if="archivedView && archivedView.notes.length"
+              severity="warning"
+              class="fwde-archived-notes"
+            >
+              <ul
+                :class="['fwde-archived-notes__list', {
+                  'fwde-archived-notes__list--one': archivedView.notes.length === 1,
+                }]"
+              >
+                <li
+                  v-for="(note, n) in archivedView.notes"
+                  :key="`archived-note-${n}`"
+                  class="fwde-archived-note"
+                >
+                  {{ note.text }}
+                  <!-- the daily sum adds up: added and saved through the save panel, which says
+                       what its history keeps -->
+                  <button
+                    v-if="note.type === 'left_out' && dailySumFromArchive"
+                    type="button"
+                    class="fwde-alert-link fwde-archived-dailysum"
+                    aria-haspopup="dialog"
+                    @click="addDailySumAndSave"
+                  >{{ translate('FeinwerkDataExploration_ArchivedAddDailySum') }}</button>
+                </li>
+              </ul>
+            </Alert>
+            <!-- a period the page cannot explore is no failure: a calm box with the way out -->
+            <Alert
               v-if="error"
-              severity="danger"
+              :severity="refusal.severity"
             >
               {{ error }}
               <button
@@ -182,13 +320,70 @@
                 class="fwde-alert-link fwde-retry"
                 @click="run"
               >{{ translate('FeinwerkDataExploration_TryAgain') }}</button>
+              <!-- refused for its period, an archived saved exploration's report covers it:
+                   one click instead of an error -->
+              <div
+                v-if="archivedAction"
+                class="fwde-archived-hint"
+              >
+                <button
+                  v-if="archivedAction === 'open'"
+                  type="button"
+                  class="fwde-alert-link fwde-archived-report"
+                  @click="openArchivedReport"
+                >{{ translate('FeinwerkDataExploration_ArchivedOpenReport') }}</button>
+                <button
+                  v-else
+                  type="button"
+                  class="fwde-alert-link fwde-archived-show"
+                  :disabled="placingArchived"
+                  @click="showArchivedReport"
+                >{{ translate(
+                  'FeinwerkDataExploration_ArchivedShowAndOpen',
+                  translate('FeinwerkDataExploration_Explorations'),
+                ) }}</button>
+              </div>
+              <!-- a change the archive does not hold: back to the saved setup, same period -->
+              <div
+                v-if="savedSetupBack"
+                class="fwde-archived-hint"
+              >
+                <button
+                  type="button"
+                  class="fwde-alert-link fwde-back-to-saved"
+                  @click="backToSavedSetup"
+                >{{ translate('FeinwerkDataExploration_ArchivedBackToSaved') }}</button>
+              </div>
+              <!-- or a period the exploration covers, in the same box -->
+              <div
+                v-if="refusal.shorter && suggestedPeriod"
+                class="fwde-archived-hint"
+              >
+                <template v-if="refusal.shorter === 'offer' && suggestedPeriod.date">
+                  {{ translate('FeinwerkDataExploration_SmallerPeriodHint') }}
+                  <button
+                    type="button"
+                    class="fwde-alert-link fwde-suggested-period"
+                    @click="showFrom(suggestedPeriod.date)"
+                  >{{ suggestedPeriodLabel }}</button>
+                </template>
+                <template v-else>{{ translate(noSmallerPeriodKey) }}</template>
+              </div>
+              <div
+                v-if="refusal.place"
+                class="fwde-archived-hint"
+              >
+                <span class="fwde-archived-place">{{
+                  translate('FeinwerkDataExploration_ArchivedPlaceInMenu') }}</span>
+              </div>
             </Alert>
             <Alert
-              v-if="slowHint"
+              v-if="slowHint && !archived"
               severity="info"
             >{{ slowHint }}</Alert>
+            <!-- the archived result's own line offers the shorter period -->
             <Alert
-              v-if="suggestedPeriod"
+              v-if="suggestedPeriod && refusal.separate && !archived"
               severity="info"
             >
               <template v-if="suggestedPeriod.date">
@@ -201,9 +396,9 @@
               </template>
               <template v-else>{{ translate(noSmallerPeriodKey) }}</template>
               <!-- archived saved explorations: their report covers any
-                   period; on its own line -->
+                   period; on its own line (in the error's box when it offers it) -->
               <div
-                v-if="archivedHint"
+                v-if="archivedHint && !archivedAction"
                 class="fwde-archived-hint"
               >
                 <button
@@ -212,6 +407,16 @@
                   class="fwde-alert-link fwde-archived-report"
                   @click="openArchivedReport"
                 >{{ translate('FeinwerkDataExploration_ArchivedOpenReport') }}</button>
+                <button
+                  v-else-if="archivedHint === 'show'"
+                  type="button"
+                  class="fwde-alert-link fwde-archived-show"
+                  :disabled="placingArchived"
+                  @click="showArchivedReport"
+                >{{ translate(
+                  'FeinwerkDataExploration_ArchivedShowAndOpen',
+                  translate('FeinwerkDataExploration_Explorations'),
+                ) }}</button>
                 <span
                   v-else
                   class="fwde-archived-place"
@@ -232,7 +437,8 @@
               severity="warning"
             >{{ message }}</Alert>
             <div
-              v-if="!loading && !error && ownRows && !ownRows.length"
+              v-if="!loading && !error && ownRows && !ownRows.length
+                && (!archivedView || archivedView.emptyLine)"
               class="pk-emptyDataTable fwde-empty"
             >
               <p class="fwde-empty__message">{{ translate(empty.message) }}</p>
@@ -264,7 +470,7 @@
               v-if="!error && ownRows && ownRows.length && view !== 'table'"
               :rows="fullRows && fullRowsKey === lastDefinition ? fullRows : ownRows"
               :row-limit="fullRows && fullRowsKey === lastDefinition ? maxRows : 0"
-              :state="state"
+              :state="shownState || state"
               :catalog="catalog"
               :metric="chartMetric"
               :action-scope="actionScope"
@@ -285,6 +491,17 @@
               @metric="update({ chartMetric: $event })"
               @chart-type="update({ chartType: $event })"
             />
+            <!-- a chart alone: the row limit at its foot (with a table, in the table's footer) -->
+            <p
+              v-if="!error && ownRows && ownRows.length && view === 'chart'"
+              class="fwde-table__footer fwde-chart__footer"
+            >
+              <RowLimit
+                :limit="state.limit"
+                :max-rows="maxRows"
+                @limit="update({ limit: $event })"
+              />
+            </p>
             <CompareTable
               v-if="comparing && !error && rows && ownRows && ownRows.length && view !== 'chart'"
               :rows="rows"
@@ -302,7 +519,15 @@
               @row-filter="filterToRow"
               @row-breakdown="breakDownRow"
               @row-visits="showRowVisits"
-            />
+            >
+              <template #limit>
+                <RowLimit
+                  :limit="state.limit"
+                  :max-rows="maxRows"
+                  @limit="update({ limit: $event })"
+                />
+              </template>
+            </CompareTable>
             <PivotTable
               v-if="pivoting && !error && rows && ownRows && ownRows.length && view !== 'chart'"
               :rows="rows"
@@ -317,11 +542,19 @@
               @row-filter="filterToRow"
               @row-breakdown="breakDownRow"
               @row-visits="showRowVisits"
-            />
+            >
+              <template #limit>
+                <RowLimit
+                  :limit="state.limit"
+                  :max-rows="maxRows"
+                  @limit="update({ limit: $event })"
+                />
+              </template>
+            </PivotTable>
             <ResultTable
               v-if="!comparing && !pivoting && !error && rows && rows.length && view !== 'chart'"
               :rows="rows"
-              :state="state"
+              :state="shownState || state"
               :catalog="catalog"
               :action-scope="actionScope"
               :currency-symbol="currencySymbol"
@@ -329,6 +562,8 @@
               :cut="tableCut"
               :others="others"
               :others-state="othersState"
+              :filter-blocked="archived
+                ? translate('FeinwerkDataExploration_ArchivedNoRowFilter') : ''"
               :class="{ 'fwde-main__stale': loading }"
               @sort="sortBy"
               @full-values="update({ fullValues: $event })"
@@ -336,7 +571,15 @@
               @row-breakdown="breakDownRow"
               @row-visits="showRowVisits"
               @others-calculate="calculateOthers"
-            />
+            >
+              <template #limit>
+                <RowLimit
+                  :limit="state.limit"
+                  :max-rows="maxRows"
+                  @limit="update({ limit: $event })"
+                />
+              </template>
+            </ResultTable>
             <FeedbackBar
               v-if="!error && rows"
               :id-site="idSite"
@@ -363,23 +606,30 @@
 </template>
 
 <script lang="ts">
-import { defineComponent, PropType } from 'vue';
+import { defineComponent, markRaw, PropType } from 'vue';
 import {
   ActivityIndicator, Alert, ComparisonsStoreInstance, Matomo, MatomoUrl, translate,
 } from 'CoreHome';
-import { RUN_DELAY_MS, needsSmallerPeriod } from './hints';
 import {
-  largePeriodHint, noSmallerPeriodKeyForUser, retryAllowed, slowHint, suggestedPeriodLabel,
+  RUN_DELAY_MS, needsSmallerPeriod, RefusalBox, refusalBox, shortenedDays,
+} from './hints';
+import {
+  browserStorage, rememberSetupFolded, setupFolded as storedSetupFolded,
+} from './setupFold';
+import {
+  largePeriodHint, noSmallerPeriodKeyForUser, periodRefused, retryAllowed, slowHint,
+  suggestedPeriodLabel,
 } from './pageHints';
 import RawCoverageWarning from './RawCoverageWarning.vue';
+import RowLimit from './RowLimit.vue';
 import {
   columnWarnings, coverageLine, coverageLines, CoverageRequest, coverageRequests,
-  createCoverageLoader, cutDays, cutHash,
+  createCoverageLoader, cutButton, cutDays, cutHash,
 } from './rawCoverage';
 import DimensionPicker from './DimensionPicker.vue';
 import MetricPicker from './MetricPicker.vue';
 import FilterPanel from './FilterPanel.vue';
-import { filterSummaryLines, SummaryLine } from './filterSummary';
+import { filterChip, filterSummaryLines, SummaryLine } from './filterSummary';
 import { viewChips } from './viewChips';
 import { emptyState } from './emptyState';
 import ResultTable from './ResultTable.vue';
@@ -391,10 +641,17 @@ import {
   comparisonColumns, isComparing, mergeColumn, remainingColumns, requestColumns,
   withoutComparisonColumns,
 } from './comparison';
-import { exportUrl } from './exportLink';
+import { archivedExportUrl, exportUrl } from './exportLink';
 import ExplorationToolbar from './ExplorationToolbar.vue';
 import SavedPicker from './SavedPicker.vue';
-import { archivedReportHint, historyLostFrom } from './archiveShape';
+import {
+  archivedReportHint, archivedResultFits, historyLostFrom, reportPageHash, stillShowing,
+} from './archiveShape';
+import { DailySumOffer, dailySumOffer, withDailySum } from './dailySum';
+import {
+  ArchivedLayout, archivedLayout, foldOnArchived, offersDailySum, offersSavedSetup,
+} from './archivedView';
+import { metricReasons } from './availability';
 import { formatLongDate } from './format';
 import SaveDialog from './SaveDialog.vue';
 import FeedbackBar from './FeedbackBar.vue';
@@ -403,8 +660,9 @@ import PremiumBanner from './PremiumBanner.vue';
 import { PremiumProps } from './premium';
 import { FeedbackSettings } from './feedback';
 import {
-  CardSettings, differsFromSaved, findSaved, linkNamesOnlySaved, savedHashParams, savedKind,
-  STATE_KEYS, stateToSave, withCard, withMenu,
+  archiveShapeChanged, CardSettings, differsFromSaved, findSaved, linkNamesOnlySaved,
+  savedHashParams, savedKind, savedDescription, STATE_KEYS, stateToSave, withCard, withDescription,
+  withMenu,
 } from './saved';
 import ResultChart from './ResultChart.vue';
 import {
@@ -426,14 +684,19 @@ import { periodDays as daysOfPeriod } from './period';
 import { createRequestGuard } from './requestGuard';
 import { createRunQueue } from './runQueue';
 import {
-  addSaved, deleteSaved, errorText, loadCatalog, loadPeriodVisits, loadRawCoverage, loadSaved,
-  loadSuggestedPeriod, MenuSection, PeriodVisits, ResultRow, runComparison, runExploration,
-  runOthers, runTrend,
-  SavedExploration, SuggestedPeriod, TrendRow, updateSaved,
+  addSaved, ArchivedResult, deleteSaved, errorText, loadArchivedExploration, loadCatalog,
+  loadPeriodVisits,
+  loadRawCoverage, loadSaved,
+  loadSuggestedPeriod, menuLoaded, MenuSection, PeriodVisits, ResultRow, runComparison,
+  runExploration, runOthers, runTrend,
+  SavedExploration, setSavedMenu, SuggestedPeriod, TrendRow, updateSaved,
 } from './api';
 
+/** no metric left out: one array for every render */
+const NONE_LEFT_OUT: string[] = [];
+
 const HASH_KEYS = STATE_HASH_KEYS.concat([
-  // Matomo's comparison of segments and periods (comparison design)
+  // Matomo's comparison of segments and periods
   'compareSegments', 'comparePeriods', 'compareDates',
 ]);
 
@@ -455,16 +718,29 @@ interface Data {
   MAX_DIMENSIONS: number;
   saved: SavedExploration[];
   savedLoaded: boolean;
+  /** the first load of the saved list (a refused period waits for it before it asks the archive) */
+  savedListLoad: Promise<void>|null;
   saveBusy: boolean;
   saveError: string;
   catalog: Catalog|null;
   state: ExplorationState|null;
   rows: ResultRow[]|null;
+  /** what the saved exploration's report adds to rows it answered for a period the page refuses */
+  archived: Omit<ArchivedResult, 'rows'>|null;
   loading: boolean;
   error: string;
   loadError: string;
   /** the filter panel is open */
   filtersOpen: boolean;
+  /** the archived exploration is being placed under Explorations before its report opens */
+  placingArchived: boolean;
+  /** a saved exploration the page asks its refused period again for, once the link names it */
+  rerunFor: number;
+  /** narrow screens: the setup column is open (it starts closed, below the result) */
+  setupOpen: boolean;
+  setupFolded: boolean;
+  /** the archived view folded the setup itself (its remembered choice stays) */
+  setupAutoFolded: boolean;
   /** the definition of the last request, as JSON: view and chart changes need no new request */
   lastDefinition: string;
   /** the period's visits and limits, null until known (or when they cannot be read) */
@@ -485,7 +761,7 @@ interface Data {
   unmounted: boolean;
   /** by comparison column index: why that column could not be computed */
   columnErrors: Record<number, string>;
-  /** the trend's lines (trend design), null until loaded */
+  /** the trend's lines, null until loaded */
   trendRows: TrendRow[]|null;
   trendLoading: boolean;
   /** why the trend could not be loaded (without comparing) */
@@ -515,6 +791,7 @@ export default defineComponent({
     ActivityIndicator,
     Alert,
     RawCoverageWarning,
+    RowLimit,
     DimensionPicker,
     MetricPicker,
     FilterPanel,
@@ -537,8 +814,6 @@ export default defineComponent({
     /** at least write access to the site: may share saved explorations */
     canShare: { type: Boolean, default: false },
     canCopy: { type: Boolean, default: false },
-    /** admin access to the website: manage its shared explorations */
-    canManage: { type: Boolean, default: false },
     /** Matomo's sections a saved exploration can show in as a report */
     menuSections: { type: Array as PropType<MenuSection[]>, default: () => [] },
     archiveHistoryFrom: { type: String, default: null },
@@ -570,15 +845,23 @@ export default defineComponent({
       MAX_DIMENSIONS,
       saved: [],
       savedLoaded: false,
+      savedListLoad: null,
       saveBusy: false,
       saveError: '',
       catalog: null,
       state: null,
       rows: null,
+      archived: null,
       loading: false,
       error: '',
       loadError: '',
       filtersOpen: false,
+      /** narrow screens only: whether the setup shows above the result */
+      setupOpen: false,
+      setupFolded: storedSetupFolded(browserStorage()),
+      setupAutoFolded: false,
+      placingArchived: false,
+      rerunFor: 0,
       lastDefinition: '',
       periodVisits: null,
       elapsedMs: null,
@@ -607,7 +890,7 @@ export default defineComponent({
     };
   },
   created() {
-    this.loadSavedList(true);
+    this.savedListLoad = markRaw(this.loadSavedList(true));
     loadCatalog().then((catalog) => {
       this.catalog = catalog;
       this.readState();
@@ -647,7 +930,8 @@ export default defineComponent({
     },
     /** the table was cut: the row limit is reached or a number filter removed rows */
     tableCut(): boolean {
-      if (!this.state || !this.rows) {
+      // an archived result has no rest to calculate (the page's own run is refused for the period)
+      if (!this.state || !this.rows || this.archived) {
         return false;
       }
       const shown = this.rows.filter((row) => !row.fwde_total).length;
@@ -673,6 +957,17 @@ export default defineComponent({
     /** a pivot applies: chosen and Matomo does not compare */
     pivoting(): boolean {
       return !!this.state && !!this.state.pivot && !this.comparing;
+    },
+    /** unique visitors without their daily sum: the save panel offers it */
+    dailySumOffer(): DailySumOffer|null {
+      const { catalog, state } = this;
+      if (!catalog || !state) {
+        return null;
+      }
+      return dailySumOffer(state.metrics, catalog.metrics, {
+        actionScope: this.actionScope,
+        reasons: metricReasons(state, catalog),
+      });
     },
     /** the exploration's metrics with the names the table shows: a KPI card picks one of them */
     saveMetrics(): { id: string, name: string }[] {
@@ -719,6 +1014,13 @@ export default defineComponent({
         translate('General_Unknown'),
       );
     },
+    /** "2 filters" in the result header, for narrow screens where the setup starts closed */
+    filterChip(): { text: string, title: string } | null {
+      if (!this.state || !this.catalog) {
+        return null;
+      }
+      return filterChip(this.state, this.catalog, this.actionScope, translate);
+    },
     /** the applied filters for the left column (with filter groups) */
     filterLines(): SummaryLine[] {
       if (!this.state || !this.catalog) {
@@ -734,6 +1036,10 @@ export default defineComponent({
       return this.state ? canChart(this.ownRows ? this.ownRows.length : 0, this.state) : false;
     },
     chartType(): ChartType {
+      // an archived result: bars (a trend and a donut's rest would run on the raw data)
+      if (this.archived) {
+        return 'bar';
+      }
       return this.state
         ? effectiveChartType(
           this.state,
@@ -748,7 +1054,8 @@ export default defineComponent({
      * chart is already a line over time (one row: its trend)
      */
     showTypeSwitch(): boolean {
-      return !!this.state && canTrend(this.state) && !!this.ownRows && this.ownRows.length >= 2;
+      return !this.archived && !!this.state && canTrend(this.state) && !!this.ownRows
+        && this.ownRows.length >= 2;
     },
     /** why the donut cannot show the chart metric (a lang key), null when it can */
     donutReason(): string|null {
@@ -802,7 +1109,8 @@ export default defineComponent({
     },
     /** the definition whose every row the chart's time lines need ('' none) */
     fullRowsRequestKey(): string {
-      if (!this.state || this.loading || this.error || !this.ownRows || this.view === 'table') {
+      if (!this.state || this.loading || this.error || !this.ownRows || this.view === 'table'
+        || this.archived) {
         return '';
       }
       const { length } = this.ownRows;
@@ -811,7 +1119,68 @@ export default defineComponent({
         : '';
     },
     chartMetric(): string {
-      return this.state ? chartMetricFor(this.state) : '';
+      return this.shownState ? chartMetricFor(this.shownState) : '';
+    },
+    /** the setup as the result shows it: without the metrics an archived result leaves out */
+    shownState(): ExplorationState|null {
+      const { state, archived } = this;
+      if (!state || !archived || !archived.leftOut.length) {
+        return state;
+      }
+      const metrics = state.metrics.filter((metric) => !archived.leftOut.includes(metric));
+      return metrics.length ? { ...state, metrics } : state;
+    },
+    /** the archived result's boxes: source line, pending box, notes, empty line */
+    archivedView(): ArchivedLayout|null {
+      const { archived } = this;
+      return archived ? archivedLayout(this.rows ? this.rows.length : 0, archived.notes) : null;
+    },
+    /** the left-out note offers to add the daily sum and save (through the save panel) */
+    dailySumFromArchive(): boolean {
+      return !!this.archived
+        && offersDailySum(this.currentSaved, this.archived.leftOut, this.dailySumOffer);
+    },
+    /** a changed setup the archive does not hold: the way back to the saved one */
+    savedSetupBack(): boolean {
+      return offersSavedSetup(
+        this.currentSaved,
+        this.archiveShapeDiffers,
+        this.comparing,
+        !!this.error && periodRefused(this.error),
+      );
+    },
+    isArchived(): boolean {
+      return !!this.archived;
+    },
+    /** the metrics the archived result leaves out, for the metric list */
+    leftOutMetrics(): string[] {
+      return this.archived ? this.archived.leftOut : NONE_LEFT_OUT;
+    },
+    /**
+     * the open saved exploration answers a period the page refuses from its archive: an archived
+     * table without a pivot, nothing compared, and a setup that keeps what its archive holds
+     */
+    archivedFits(): boolean {
+      return archivedResultFits(this.currentSaved, this.archiveShapeDiffers, this.comparing);
+    },
+    /** the setup changes what the open saved exploration's archive holds (not sort or view) */
+    archiveShapeDiffers(): boolean {
+      if (!this.currentSaved || !this.state || !this.catalog) {
+        return true;
+      }
+      const limits = { defaultRows: this.defaultRows, maxRows: this.maxRows };
+      return archiveShapeChanged(
+        this.currentSaved,
+        toHashParams(this.state),
+        String(MatomoUrl.parsed.value.segment || ''),
+        this.catalog,
+        limits,
+      );
+    },
+    /** "Open in exploration" shortened a report's period: say so while the page shows that range */
+    shortenedNote(): string {
+      const days = shortenedDays(MatomoUrl.parsed.value as Record<string, unknown>);
+      return days > 0 ? translate('FeinwerkDataExploration_OpenedShortened', String(days)) : '';
     },
     largePeriodHint(): string {
       return largePeriodHint(this.periodVisits);
@@ -837,6 +1206,10 @@ export default defineComponent({
     },
     resultName(): string {
       return this.catalog && this.state ? resultTitle(this.state, this.catalog) : '';
+    },
+    /** the open saved exploration's description, '' without one */
+    savedText(): string {
+      return this.currentSaved ? savedDescription(this.currentSaved) : '';
     },
     currentSaved(): SavedExploration|null {
       // a KPI card opens as its exploration on this page
@@ -911,12 +1284,35 @@ export default defineComponent({
       const results = this.coverageRequestList.map((request) => this.coverage[request.key]);
       return results.every((result) => result) ? cutDays(results) : null;
     },
+    /** the cut button's label and title, null when no cut is offered */
+    coverageCutButton(): { label: string, title: string }|null {
+      if (this.coverageCut === null) {
+        return null;
+      }
+      const results = this.coverageRequestList.map((request) => this.coverage[request.key]);
+      return cutButton(results, this.coverageCut, Matomo.language, translate);
+    },
     coverageColumnWarnings(): Record<number, string> {
       return columnWarnings(this.coverageRequestList, this.coverageLineByKey);
     },
-    /** the archived exploration's report hint for a period it cannot cover (archived reports) */
-    archivedHint(): ''|'open'|'place' {
-      return archivedReportHint(this.currentSaved);
+    /** a refusal for the period stands calm, with the shorter period in its box */
+    refusal(): RefusalBox {
+      return refusalBox(periodRefused(this.error), this.suggestedPeriod, this.archivedHint);
+    },
+    /**
+     * The archived report's one click in the error's box, which is calm then: the exploration was
+     * refused for its period and its saved version's report covers any period.
+     */
+    archivedAction(): ''|'open'|'show' {
+      const hint = this.archivedHint;
+      return (hint === 'open' || hint === 'show') && periodRefused(this.error) ? hint : '';
+    },
+    /**
+     * the archived exploration's report hint for a period it cannot cover (archived reports); none
+     * while the setup differs from the saved one, which its report holds
+     */
+    archivedHint(): ''|'open'|'show'|'place' {
+      return archivedReportHint(this.currentSaved, this.savedChanged);
     },
     /**
      * the first day a changed archived exploration rebuilds (archive_history_months or the raw
@@ -929,6 +1325,32 @@ export default defineComponent({
     },
   },
   watch: {
+    /** a new exploration saved after a refusal: its period is asked again (saveExploration) */
+    currentSaved(saved: SavedExploration|null) {
+      if (saved && this.rerunFor && saved.id === this.rerunFor) {
+        this.rerunFor = 0;
+        if (this.error && periodRefused(this.error)) {
+          this.run();
+        }
+      }
+    },
+    /** wide screens: the archived view starts with the setup folded (foldOnArchived) */
+    isArchived(isArchived: boolean, wasArchived: boolean) {
+      const fold = foldOnArchived(
+        wasArchived,
+        isArchived,
+        { folded: this.setupFolded, auto: this.setupAutoFolded },
+        storedSetupFolded(browserStorage()),
+      );
+      // the setup folds away under the focus (a metric chosen back): it goes to the Setup button
+      const active = document.activeElement;
+      const inSetup = !!active && !!(this.$el as HTMLElement).querySelector('#fwde-setup')?.contains(active);
+      this.setupFolded = fold.folded;
+      this.setupAutoFolded = fold.auto;
+      if (fold.folded && inSetup) {
+        this.$nextTick(() => this.focusSetupButton());
+      }
+    },
     donutNeedsOthers(needed: boolean) {
       if (needed) {
         this.calculateOthers();
@@ -1021,12 +1443,78 @@ export default defineComponent({
     openArchivedReport() {
       const saved = this.currentSaved;
       if (saved && saved.menu) {
-        MatomoUrl.updateHash({
-          ...MatomoUrl.hashParsed.value,
-          category: saved.menu,
-          subcategory: `fwdeSaved${saved.id}`,
-        });
+        this.openReportPage(saved.menu, saved.id);
       }
+    },
+    /**
+     * Places the archived exploration under Explorations and opens its report there once Matomo's
+     * menu has loaded again (opening the page cancels a reload still running, and the new page is
+     * then never found).
+     */
+    showArchivedReport() {
+      const saved = this.currentSaved;
+      if (!saved || this.placingArchived) {
+        return;
+      }
+      const menu = 'FeinwerkDataExploration_Explorations';
+      this.placingArchived = true;
+      setSavedMenu(saved.id, menu)
+        .then(() => menuLoaded())
+        .then(() => {
+          const hash = MatomoUrl.hashParsed.value as Record<string, unknown>;
+          if (stillShowing(saved.id, hash, this.unmounted)) {
+            this.openReportPage(menu, saved.id);
+          }
+        })
+        .catch((e) => {
+          this.error = errorText(e);
+        })
+        .finally(() => {
+          this.placingArchived = false;
+        });
+    },
+    /** the save panel's offer: the daily sum right after unique visitors (the table runs again) */
+    addDailySum() {
+      if (this.state) {
+        this.update({ metrics: withDailySum(this.state.metrics) });
+      }
+    },
+    /**
+     * The archived view's left-out note: the daily sum added, then the save panel, which names
+     * what the exploration's history keeps and offers to save it as a new one
+     */
+    addDailySumAndSave() {
+      this.addDailySum();
+      const dialog = this.$refs.saveDialog as { open: boolean, toggle(): void }|undefined;
+      if (dialog && !dialog.open) {
+        dialog.toggle();
+      }
+    },
+    /**
+     * back to the saved exploration's setup after a change, for the page's period; the focus
+     * goes to the Setup button (the box with this link goes with the refusal)
+     */
+    backToSavedSetup() {
+      if (this.currentSaved) {
+        this.focusSetupButton();
+        this.openSaved(this.currentSaved);
+      }
+    },
+    /** the Setup button the screen shows: the fold on wide screens, the toggle on narrow ones */
+    focusSetupButton() {
+      const root = this.$el as HTMLElement;
+      const button = [...root.querySelectorAll<HTMLElement>('.fwde-setup-fold, .fwde-setup-toggle')]
+        .find((el) => el.offsetParent !== null);
+      if (button) {
+        button.focus();
+      }
+    },
+    openReportPage(menu: string, id: number) {
+      const saved = this.saved.find((one) => one.id === id);
+      const hash = MatomoUrl.hashParsed.value as Record<string, unknown>;
+      MatomoUrl.updateHash(saved
+        ? reportPageHash(hash, saved, menu)
+        : { ...hash, category: menu, subcategory: `fwdeSaved${id}` });
     },
     /** A period's name in the raw data warning: Matomo's title of the period as compared. */
     coverageTitle(request: CoverageRequest, periods: { title: string }[]): string {
@@ -1094,7 +1582,8 @@ export default defineComponent({
       MatomoUrl.updateHash({ ...hash, fwdeSaved: '' });
     },
     saveExploration(event: {
-      name: string, shared: boolean, asNew: boolean, menu: string, card?: CardSettings,
+      name: string, shared: boolean, asNew: boolean, menu: string, description: string,
+      card?: CardSettings,
     }) {
       if (!this.state) {
         return;
@@ -1102,9 +1591,12 @@ export default defineComponent({
       const explored = stateToSave(toHashParams(this.state));
       const fields = {
         name: event.name,
-        // the menu place goes into the saved state, never into the link (saved reports); a KPI card
-        // keeps its settings instead and has no menu place
-        state: event.card ? withCard(explored, event.card) : withMenu(explored, event.menu),
+        // the menu place and the description go into the saved state, never into the link (saved
+        // reports); a KPI card keeps its settings instead and has no menu place
+        state: withDescription(
+          event.card ? withCard(explored, event.card) : withMenu(explored, event.menu),
+          event.description,
+        ),
         segment: String(MatomoUrl.parsed.value.segment || ''),
         shared: event.shared,
       };
@@ -1117,7 +1609,19 @@ export default defineComponent({
       this.saveBusy = true;
       this.saveError = '';
       request.then((id) => this.loadSavedList().then(() => {
-        MatomoUrl.updateHash({ ...MatomoUrl.hashParsed.value, fwdeSaved: String(id) });
+        const hash = MatomoUrl.hashParsed.value;
+        const same = String(hash.fwdeSaved || '') === String(id);
+        // a period refused for the changed setup is asked again, now that a saved exploration
+        // holds it (its archive answers, or its history is prepared): at once when the link stays
+        // the same, else once it names the new exploration (watcher currentSaved)
+        if (this.error && periodRefused(this.error)) {
+          if (same) {
+            this.run();
+          } else {
+            this.rerunFor = Number(id);
+          }
+        }
+        MatomoUrl.updateHash({ ...hash, fwdeSaved: String(id) });
       })).catch((e) => {
         this.saveError = errorText(e);
       }).finally(() => {
@@ -1152,8 +1656,35 @@ export default defineComponent({
       this.filterToRow(row);
       this.openNextDimension();
     },
+    /**
+     * Narrow screens: close the setup and bring the result into view, the focus on the setup
+     * button above it.
+     */
+    showResult() {
+      this.setupOpen = false;
+      this.$nextTick(() => {
+        const toggle = (this.$el as HTMLElement).querySelector<HTMLElement>('.fwde-setup-toggle');
+        if (toggle) {
+          toggle.scrollIntoView({ block: 'start' });
+          toggle.focus({ preventScroll: true });
+        }
+      });
+    },
+    /** wide screens: the setup column folded away or shown, remembered for the next visit */
+    toggleSetupFold() {
+      this.setupFolded = !this.setupFolded;
+      this.setupAutoFolded = false;
+      // the archived view's choice lasts for the view: the one remembered stays
+      if (!this.archived) {
+        rememberSetupFolded(browserStorage(), this.setupFolded);
+      }
+    },
     /** the dimension picker's next empty slot ("break down", "Explore this row") */
     openNextDimension() {
+      this.setupOpen = true;
+      // shown for this step, the remembered choice stays
+      this.setupFolded = false;
+      this.setupAutoFolded = false;
       this.$nextTick(() => {
         const picker = this.$refs.dimensionPicker as PickerRef|undefined;
         if (picker) {
@@ -1196,7 +1727,7 @@ export default defineComponent({
       }
     },
     /**
-     * The comparison table, column by column (comparison design 5): first the own view with its
+     * The comparison table, column by column: first the own view with its
      * total and shares (asked as its own column 1), then each comparison in its own request; a
      * column that fails gets a hint, the others stay.
      */
@@ -1228,7 +1759,7 @@ export default defineComponent({
       });
     },
     /**
-     * The trend (trend design 3): only while it is visible, after the table; without comparing one
+     * The trend: only while it is visible, after the table; without comparing one
      * request for the first rows, otherwise one per comparison column. A newer setup makes older
      * answers void; a failing column keeps the other lines.
      */
@@ -1316,6 +1847,16 @@ export default defineComponent({
         }
       });
     },
+    /** the export: the saved report's for an archived result, all columns while comparing */
+    exportUrlFor(): ((format: 'CSV'|'TSV') => string)|undefined {
+      if (this.archived) {
+        return this.archivedExport;
+      }
+      return this.comparing ? this.compareExportUrl : undefined;
+    },
+    archivedExport(format: 'CSV'|'TSV'): string {
+      return this.currentSaved ? archivedExportUrl(this.currentSaved.id, format) : '';
+    },
     compareExportUrl(format: 'CSV'|'TSV'): string {
       return this.state ? exportUrl(this.state, format, this.comparison.columns) : '';
     },
@@ -1351,13 +1892,48 @@ export default defineComponent({
       const started = Date.now();
       this.elapsedMs = null;
       const latest = () => this.guard.isLatest(id) && !this.queue.isPending();
-      const request = this.comparing
-        ? this.runCompared(this.state, latest, abortController)
-        : runExploration(this.state, abortController).then((rows) => {
+      const current = this.state;
+      // a setup the archive does not hold runs on its own: the archived view ends now
+      if (this.archived && !this.archivedFits) {
+        this.archived = null;
+        this.rows = null;
+      }
+      const own = this.comparing
+        ? this.runCompared(current, latest, abortController)
+        : runExploration(current, abortController).then((rows) => {
           if (latest()) {
             this.rows = rows;
           }
         });
+      const request = own.then(() => {
+        if (latest()) {
+          this.archived = null;
+        }
+      }).catch((e) => {
+        // a period the page refuses: an archived saved exploration answers it from its report
+        // (once the saved list is there); if that fails too, the page's own refusal stays
+        if (!periodRefused(errorText(e))) {
+          throw e;
+        }
+        return (this.savedListLoad || Promise.resolve()).then(() => {
+          const saved = this.currentSaved;
+          if (!saved || !this.archivedFits || !latest() || abortController.signal.aborted) {
+            throw e;
+          }
+          const { sort, sortOrder, limit } = current;
+          const shown = { sort, order: sortOrder, limit };
+          return loadArchivedExploration(saved.id, shown, abortController).then((result) => {
+            if (latest()) {
+              this.rows = result.rows;
+              this.archived = {
+                source: result.source, leftOut: result.leftOut || [], notes: result.notes || [],
+              };
+            }
+          }, () => {
+            throw e;
+          });
+        });
+      });
       request.then(() => {
         if (latest()) {
           this.elapsedMs = Date.now() - started;
@@ -1365,6 +1941,7 @@ export default defineComponent({
       }).catch((e) => {
         if (this.guard.isLatest(id) && !this.queue.isPending() && !abortController.signal.aborted) {
           this.error = errorText(e);
+          this.archived = null;
         }
       }).finally(() => {
         if (this.queue.finish()) {

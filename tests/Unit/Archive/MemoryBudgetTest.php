@@ -14,6 +14,7 @@ use Piwik\Plugins\FeinwerkDataExploration\Archive\ArchiveMemoryLimit;
 use Piwik\Plugins\FeinwerkDataExploration\Archive\ArchiveRun;
 use Piwik\Plugins\FeinwerkDataExploration\Archive\ArchiveSettings;
 use Piwik\Plugins\FeinwerkDataExploration\Archive\MemoryBudget;
+use Piwik\Plugins\FeinwerkDataExploration\Archive\PhpMemory;
 
 /**
  * The memory one exploration may use for one day while Matomo archives it (patch 6.3.1 / 5.7.1): running out of memory
@@ -102,8 +103,9 @@ class MemoryBudgetTest extends TestCase
         // what PHP holds before (a long test run leaves partly used chunks; only wholly freed ones go back)
         gc_mem_caches();
         $before = memory_get_usage(true);
+        // rows until PHP has really taken 40 MB more: in a long run the first ones fill memory earlier tests freed
         $rows = [];
-        for ($i = 0; $i < 200000; $i++) {
+        for ($i = 0; $i < 2000000 && memory_get_usage(true) <= $before + 40 * self::MB; $i++) {
             $rows[] = ['label' => 'row ' . $i, 'value' => (string) $i];
         }
         $this->assertGreaterThan($before + 40 * self::MB, memory_get_usage(true));
@@ -130,9 +132,109 @@ class MemoryBudgetTest extends TestCase
         }
     }
 
+    /**
+     * Weeks, months and years: adding up stops before PHP runs out of memory, which would end the period's archive for
+     * every plugin. Only PHP's memory_limit counts (archive_memory_mb is the day's budget): without a limit nothing
+     * is checked, as in Matomo's own aggregation.
+     */
+    public function testAPeriodHasNoBudgetWithoutPhpLimit(): void
+    {
+        $this->assertNull(MemoryBudget::forPeriod(self::php('-1', 300)));
+        $this->assertNull(MemoryBudget::forPeriod(self::php('', 300)));
+    }
+
+    /** the sum may take 70 % of what PHP's limit leaves; the rest is for storing it (sorting, serializing, compressing) */
+    public function testAPeriodMayTakeMostOfWhatPhpHasLeft(): void
+    {
+        $budget = MemoryBudget::forPeriod(self::php('1000M', 300));
+        $this->assertNotNull($budget);
+        $this->assertSame((int) (700 * self::MB * 0.7), $budget->bytes);
+        // more in use than the limit (a limit lowered meanwhile): nothing may be added
+        $this->assertSame(0, MemoryBudget::forPeriod(self::php('256M', 300))?->bytes);
+    }
+
+    public function testCheckSumRefusesPastTheBudget(): void
+    {
+        $php = self::php('1000M', 300);
+        $budget = MemoryBudget::forPeriod($php);
+        $this->assertNotNull($budget);
+        $this->assertSame(1, $php->freed, 'freed memory is given back before the start is taken');
+        $php->now = 780 * self::MB;
+        $budget->checkSum();
+        $php->now = 800 * self::MB;
+        try {
+            $budget->checkSum();
+            $this->fail('expected a refusal');
+        } catch (ArchiveMemoryLimit $e) {
+            $this->assertStringContainsString('memory_limit', $e->getMessage());
+            $this->assertStringNotContainsString('archive_memory_mb', $e->getMessage());
+        }
+    }
+
+    /** PHP's memory as a fake: the limit as configured, the memory in use in MB */
+    private static function php(string $limit, int $usedMb): PhpMemory
+    {
+        return new class ($limit, $usedMb * self::MB) extends PhpMemory {
+            public int $freed = 0;
+
+            public function __construct(private readonly string $configured, public int $now)
+            {
+            }
+
+            public function limit(): string
+            {
+                return $this->configured;
+            }
+
+            public function usage(): int
+            {
+                return $this->now;
+            }
+
+            public function freeCaches(): void
+            {
+                $this->freed++;
+            }
+        };
+    }
+
     /** @return callable(): int memory in use, in MB */
     private function usage(int $mb): callable
     {
         return static fn (): int => $mb * self::MB;
+    }
+
+    /**
+     * a host may list gc_mem_caches in disable_functions (PHP 8 then throws on the call): the budget still forms, so
+     * the days are built instead of all refused
+     */
+    public function test_the_budget_forms_where_gc_mem_caches_is_disabled(): void
+    {
+        // the child registers its own autoloader for the plugin's classes (MemoryBudget needs nothing else)
+        $code = <<<'PHP'
+<?php
+$root = $argv[1];
+spl_autoload_register(static function (string $class) use ($root): void {
+    $prefix = 'Piwik\Plugins\FeinwerkDataExploration\\';
+    if (strncmp($class, $prefix, strlen($prefix)) === 0) {
+        require $root . '/' . str_replace('\\', '/', substr($class, strlen($prefix))) . '.php';
+    }
+});
+$budget = \Piwik\Plugins\FeinwerkDataExploration\Archive\MemoryBudget::forDay(
+    new \Piwik\Plugins\FeinwerkDataExploration\Archive\ArchiveSettings(),
+    '512M'
+);
+echo $budget->bytes > 0 ? 'budget' : 'none';
+PHP;
+        $script = (string) tempnam(sys_get_temp_dir(), 'fwde-budget');
+        file_put_contents($script, $code);
+        try {
+            $command = escapeshellarg(PHP_BINARY) . ' -n -d disable_functions=gc_mem_caches -d display_errors=1 '
+                . escapeshellarg($script) . ' ' . escapeshellarg(dirname(__DIR__, 3)) . ' 2>&1';
+            $output = (string) shell_exec($command);
+        } finally {
+            unlink($script);
+        }
+        $this->assertSame('budget', trim($output), $output);
     }
 }

@@ -28,6 +28,7 @@ use Piwik\Plugins\FeinwerkDataExploration\ConnectorInstaller\ConnectorInstaller;
 use Piwik\Plugins\FeinwerkDataExploration\Engine\AccessPolicy;
 use Piwik\Plugins\FeinwerkDataExploration\Feedback\PluginFeedback;
 use Piwik\Plugins\FeinwerkDataExploration\Saved\ReportVisibility;
+use Piwik\Plugins\FeinwerkDataExploration\Promo\PromoLine;
 use Piwik\Plugins\FeinwerkDataExploration\Widgets\WidgetProps;
 use Piwik\Translation\Translator;
 use Piwik\Url;
@@ -60,15 +61,22 @@ class Controller extends \Piwik\Plugin\Controller
             // the website's own viewers see an embed: no feedback line, no link into Matomo
             return '';
         }
-        [$period, $date] = self::explorablePeriod($idSite, Common::getRequestVar('period', 'day', 'string'),
+        [$period, $date, $shortened] = self::explorablePeriod($idSite, Common::getRequestVar('period', 'day', 'string'),
             Common::getRequestVar('date', 'yesterday', 'string'));
         $params = ['idSite' => $idSite, 'period' => $period, 'date' => $date];
         $hash = $params + ['category' => 'FeinwerkDataExploration_Explorations', 'subcategory' => 'FeinwerkDataExploration_FreeFormTable',
-            'fwdeSaved' => $idSaved];
+            'fwdeSaved' => $idSaved] + ($shortened ? ['fwdeShortened' => $date] : []);
         $view = new View('@FeinwerkDataExploration/reportFooter');
         $view->idSite = $idSite;
         $view->exploreUrl = 'index.php?' . Url::getQueryStringFromParameters(['module' => 'CoreHome', 'action' => 'index'] + $params)
             . '#?' . Url::getQueryStringFromParameters($hash);
+        // the tip line for admins and super users (null for others and with promotions off); the page leaves it out
+        // in a dashboard widget (SavedReportFooter.vue)
+        $view->promo = WidgetProps::promotions(false, static function (): ?array {
+            return null;
+        }, static function () use ($idSite): ?array {
+            return PromoLine::current($idSite);
+        })['promo'];
         // the page drops the support link in a dashboard widget only (it would crowd the small widget), the report's
         // menu page keeps it (SavedReportFooter.vue)
         $view->feedback = PluginFeedback::clientProps(
@@ -95,11 +103,11 @@ class Controller extends \Piwik\Plugin\Controller
         if (!in_array($idSaved, $visible, true)) {
             return '';
         }
-        [$period, $date] = self::explorablePeriod($idSite, Common::getRequestVar('period', 'day', 'string'),
+        [$period, $date, $shortened] = self::explorablePeriod($idSite, Common::getRequestVar('period', 'day', 'string'),
             Common::getRequestVar('date', 'yesterday', 'string'));
         $params = ['idSite' => $idSite, 'period' => $period, 'date' => $date];
         $hash = $params + ['category' => 'FeinwerkDataExploration_Explorations', 'subcategory' => 'FeinwerkDataExploration_FreeFormTable',
-            'fwdeSaved' => $idSaved];
+            'fwdeSaved' => $idSaved] + ($shortened ? ['fwdeShortened' => $date] : []);
         $feedback = PluginFeedback::clientProps(
             StaticContainer::get(PluginFeedback::class)->isEnabled(),
             (string) StaticContainer::get(Translator::class)->getCurrentLanguage(),
@@ -123,19 +131,20 @@ class Controller extends \Piwik\Plugin\Controller
      * several periods (a KPI card's line) and anything Matomo cannot read stay as they are. A period over maxDays that an
      * exploration covers as a longer period (up to longPeriodDays and within its visit threshold) stays too.
      *
-     * @return array{0: string, 1: string} period and date
+     * @return array{0: string, 1: string, 2: bool} period, date and whether the period was shortened (the page then says
+     *         so while it shows that range: hash key fwdeShortened)
      */
     private static function explorablePeriod(int $idSite, string $period, string $date): array
     {
         try {
             if (Period::isMultiplePeriod($date, $period)) {
-                return [$period, $date];
+                return [$period, $date, false];
             }
             $limits = (new LimitsProvider())->get();
             $maxDays = $limits->maxDays;
             $days = SavedReportTable::periodDays($idSite, $period, $date);
             if ($days <= $maxDays || ($days <= $limits->allowedDays() && self::fitsAsLongPeriod($idSite, $period, $date, $limits))) {
-                return [$period, $date];
+                return [$period, $date, false];
             }
             $timezone = Site::getTimezoneFor($idSite);
             $built = PeriodFactory::makePeriodFromQueryParams($timezone, $period, $date);
@@ -148,9 +157,9 @@ class Controller extends \Piwik\Plugin\Controller
             if ($built->getDateStart()->isLater($start)) {
                 $start = $built->getDateStart();
             }
-            return ['range', $start->toString() . ',' . $end->toString()];
+            return ['range', $start->toString() . ',' . $end->toString(), true];
         } catch (\Throwable $e) {
-            return [$period, $date];
+            return [$period, $date, false];
         }
     }
 

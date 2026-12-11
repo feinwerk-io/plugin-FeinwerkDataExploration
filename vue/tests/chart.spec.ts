@@ -5,7 +5,7 @@
 import {
   needsFullTimeRows,
   axisLabelStep, canChart, chartMetricFor, chartModel, compareBarModel, compareChartHint, effectiveView, linePath,
-  niceScale, resultTitle, truncateLabel, donutBlocker, donutModel, donutNeedsOthers, effectiveChartType, othersAnswered,
+  niceScale, resultTitle, truncateLabel, truncateLabels, donutBlocker, donutModel, donutNeedsOthers, effectiveChartType, othersAnswered,
 } from '../src/chart';
 import { ResultRow } from '../src/api';
 import { ComparisonColumn } from '../src/types';
@@ -180,6 +180,16 @@ describe('chartModel, bars', () => {
     expect(model.categories).toEqual(['Chrome · /shop', 'Firefox · /']);
   });
 
+  it('names a bar by its path where every URL shares one host, the tooltip keeps the URL', () => {
+    const model = chartModel([
+      { label: 'shop.example/boots', secondary_label: 'Chrome', nb_visits: 3 },
+      { label: 'shop.example', secondary_label: 'Firefox', nb_visits: 1 },
+    ], state({ fwdeDims: 'pageUrl,browser' }), 'nb_visits', options({ hosts: { label: 'shop.example' } }));
+    expect(model.categories).toEqual(['/boots · Chrome', '/ · Firefox']);
+    expect(model.series[0].points.map((p) => p.label))
+      .toEqual(['shop.example/boots · Chrome', 'shop.example · Firefox']);
+  });
+
   it('uses as many ticks as fit', () => {
     const model = chartModel(rows, state({ fwdeDims: 'browser' }), 'nb_visits', options({ tickCount: 2 }));
     expect(model.scale.ticks).toEqual([0, 20, 40]);
@@ -315,6 +325,75 @@ describe('truncateLabel', () => {
     expect(truncateLabel('outdoor-shop.example/wandern/', 10)).toBe('outdo…ern/');
     expect(truncateLabel('abc', 0)).toBe('…');
   });
+
+  it('cuts each dimension of a joined label on its own, so rows that differ in a middle one stay apart', () => {
+    const smartphone = truncateLabel('Search Engines · Smartphone · Mobile Safari', 30);
+    const tablet = truncateLabel('Search Engines · Tablet · Mobile Safari', 30);
+    expect(smartphone).not.toBe(tablet);
+    expect(smartphone.length).toBeLessThanOrEqual(30);
+    expect(tablet.length).toBeLessThanOrEqual(30);
+    expect(tablet).toContain('Tablet');
+    // every dimension keeps its start
+    expect(smartphone.split(' · ').map((part) => part[0])).toEqual(['S', 'S', 'M']);
+    // a short dimension stays whole and leaves its room to the others
+    expect(truncateLabel('Search Engines · Desktop', 20)).toBe('Searc…ines · Desktop');
+    expect(truncateLabel('Search Engines · Desktop', 20).length).toBeLessThanOrEqual(20);
+  });
+
+  it('cuts the whole label in the middle when there is no room for six characters of every dimension', () => {
+    expect(truncateLabel('Search Engines · Smartphone · Mobile Safari', 17)).toBe('Search E…e Safari');
+  });
+});
+
+describe('truncateLabels', () => {
+  const rows = [
+    'Search Engines · Smartphone · Mobile Safari',
+    'Search Engines · Desktop · Chrome',
+    'Direct Entry · Desktop · Chrome',
+  ];
+
+  it('keeps labels that fit whole', () => {
+    expect(truncateLabels(rows, 43)).toEqual(rows);
+  });
+
+  it('cuts only the longest dimension when that is enough, and by at least three characters', () => {
+    // one character too long: "Search…ngines" would save a single one
+    expect(truncateLabels(['Search Engines · Direct Entry · Mobile Safari'], 44))
+      .toEqual(['Searc…gines · Direct Entry · Mobile Safari']);
+  });
+
+  it('shortens a value alike in every row, a value just over its dimension\'s room by three characters too', () => {
+    const shown = truncateLabels(rows, 40).map((label) => label.split(' · '));
+    expect(shown[0][0]).toBe('Searc…gines');
+    expect(shown[1][0]).toBe(shown[0][0]);
+    // "Direct Entry" is one character over the room of 11: "Direc…Entry" would save nothing
+    expect(shown[2][0]).toBe('Dire…ntry');
+    expect(shown.map((parts) => parts.slice(1))).toEqual([['Smartphone', 'Mobile Safari'], ['Desktop', 'Chrome'], ['Desktop', 'Chrome']]);
+    truncateLabels(rows, 40).forEach((label) => expect(label.length).toBeLessThanOrEqual(40));
+  });
+
+  it('keeps every label whole that fits, though the longest values of the dimensions sit in different rows', () => {
+    const apart = ['Search Engines · Desktop · Chrome', 'Websites · Smartphone · Mobile Safari'];
+    expect(truncateLabels(apart, 37)).toEqual(apart);
+  });
+
+  it('cuts a label with a dot inside a value on its own, the others alike in every row', () => {
+    const titles = [
+      'Hiking boots for every trail · Smartphone',
+      'Hiking boots for every trail · Desktop',
+      'Tents and sleeping bags · Desktop',
+      'Shop · Gear · Desktop',
+    ];
+    const shown = truncateLabels(titles, 36, 2);
+    expect(shown[1].split(' · ')[0]).toBe(shown[0].split(' · ')[0]);
+    expect(shown[0]).toContain('…');
+    expect(shown[3]).toBe('Shop · Gear · Desktop');
+    shown.forEach((label) => expect(label.length).toBeLessThanOrEqual(36));
+  });
+
+  it('takes at least three characters from a label of one dimension too', () => {
+    expect(truncateLabels(['Search Engines'], 13)).toEqual(['Searc…gines']);
+  });
 });
 
 const column = (title: string, kind: ComparisonColumn['kind']): ComparisonColumn => ({
@@ -353,6 +432,16 @@ describe('compareBarModel', () => {
     const model = compareBarModel(many, columns.slice(0, 2), 'nb_visits', {});
     expect(model.categories).toHaveLength(10);
     expect(model.omittedRows).toBe(4);
+  });
+
+  it('names a bar by its path where every URL shares one host, the tooltip keeps the URL', () => {
+    const urls: ResultRow[] = [
+      { label: 'shop.example/a', nb_visits: 2, nb_visits__c1: 1 },
+      { label: 'shop.example/b', nb_visits: 1, nb_visits__c1: 1 },
+    ];
+    const model = compareBarModel(urls, columns.slice(0, 2), 'nb_visits', { hosts: { label: 'shop.example' } });
+    expect(model.categories).toEqual(['/a', '/b']);
+    expect(model.series[1].points.map((p) => p.label)).toEqual(['shop.example/a', 'shop.example/b']);
   });
 
   it('a missing column gives null points, never NaN', () => {
@@ -522,6 +611,19 @@ describe('rows and pivot', () => {
     expect(model.series.map((s) => s.label).sort()).toEqual(['France', 'Germany']);
     const germany = model.series.find((s) => s.label === 'Germany');
     expect(germany?.points.map((p) => p.value)).toEqual([3, 1]);
+  });
+
+  it('names a pivot\'s bar by its path where every URL shares one host', () => {
+    const rows: ResultRow[] = [
+      { label: 'shop.example/a', nb_visits: 12, nb_visits__p1: 8, nb_visits__p2: 3 },
+      { label: 'shop.example/b', nb_visits: 8, nb_visits__p1: 4, nb_visits__p2: 3 },
+    ];
+    const pivoted = state({ fwdeDims: 'pageUrl', fwdeMetrics: 'nb_visits', fwdePivot: 'country' });
+    const model = chartModel(rows, pivoted, 'nb_visits', options({
+      pivotValues: values, hosts: { label: 'shop.example' },
+    }));
+    expect(model.categories).toEqual(['/a', '/b']);
+    expect(model.series[0].points.map((p) => p.label)).toEqual(['shop.example/a', 'shop.example/b']);
   });
 
   it('names a row of three dimensions by all three labels', () => {

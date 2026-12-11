@@ -44,7 +44,7 @@
       <button
         type="submit"
         form="fwde-filterpanel-form"
-        class="btn fwde-filters__apply"
+        class="btn fwde-primary fwde-filters__apply"
       >{{ translate('General_Apply') }}</button>
     </template>
   </SidePanel>

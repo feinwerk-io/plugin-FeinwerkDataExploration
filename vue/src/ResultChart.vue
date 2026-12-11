@@ -95,6 +95,11 @@
       v-else-if="chartType !== 'trend' || model.series.length"
       class="fwde-chart__plot"
     >
+      <!-- the bars name URLs by their paths: their host once, as the table's heading does -->
+      <p
+        v-if="hostCaption"
+        class="fwde-chart__host"
+      >{{ hostCaption }}</p>
       <svg
         class="fwde-chart__svg"
         :width="width"
@@ -135,11 +140,11 @@
             >
               <text
                 class="fwde-chart__category"
-                :x="labelWidth"
-                :y="barY(index) + bandHeight / 2"
-                text-anchor="end"
+                :x="labelX"
+                :y="labelsAbove ? barY(index) + LABEL_LINE / 2 : barY(index) + bandHeight / 2"
+                :text-anchor="labelsAbove ? 'start' : 'end'"
                 dominant-baseline="central"
-              >{{ truncateLabel(category, labelChars) }}</text>
+              >{{ shownLabels[index] }}</text>
               <g
                 v-for="(series, seriesIndex) in model.series"
                 :key="`group${index}-${seriesIndex}`"
@@ -172,15 +177,15 @@
             <title>{{ point.label }}: {{ format(point.value) }}</title>
             <text
               class="fwde-chart__category"
-              :x="labelWidth"
-              :y="barY(index) + BAR_HEIGHT / 2"
-              text-anchor="end"
+              :x="labelX"
+              :y="labelsAbove ? barY(index) + LABEL_LINE / 2 : barY(index) + BAR_HEIGHT / 2"
+              :text-anchor="labelsAbove ? 'start' : 'end'"
               dominant-baseline="central"
-            >{{ truncateLabel(point.label, labelChars) }}</text>
+            >{{ shownLabels[index] }}</text>
             <rect
               class="fwde-chart__bar fwde-chart__series-1"
               :x="Math.min(barX(0), barX(point.value || 0))"
-              :y="barY(index) + 3"
+              :y="barTop(index) + 3"
               :width="Math.max(1, Math.abs(barX(point.value || 0) - barX(0)))"
               :height="BAR_HEIGHT - 6"
               rx="2"
@@ -188,7 +193,7 @@
             <text
               class="fwde-chart__value"
               :x="Math.max(barX(0), barX(point.value || 0)) + 6"
-              :y="barY(index) + BAR_HEIGHT / 2"
+              :y="barTop(index) + BAR_HEIGHT / 2"
               dominant-baseline="central"
             >{{ format(point.value) }}</text>
           </g>
@@ -342,7 +347,10 @@ import {
 import {
   axisLabelStep, canTrend, ChartModel, chartModel, ChartPoint, ChartSeries, compareBarModel,
   donutArc, DonutModel, donutModel, DonutSlice, linePath, TIME_DIMENSIONS, truncateLabel,
+  truncateLabels,
 } from './chart';
+import { NARROW_PAGE_QUERY, NARROW_WIDTH } from './labels';
+import { sharedHosts } from './urlHost';
 
 const TOP = 8;
 const BAR_HEIGHT = 26;
@@ -350,6 +358,10 @@ const BAR_HEIGHT = 26;
 const GROUP_BAR_HEIGHT = 16;
 const GROUP_GAP = 10;
 const AXIS_HEIGHT = 26;
+/** the height of that line */
+const LABEL_LINE = 18;
+/** where the labels and bars start on a narrow chart */
+const NARROW_LEFT = 4;
 // Matomo's evolution graph: a flat plot, three value ticks, a date label about every 150 pixels
 const LINE_HEIGHT = 210;
 const LINE_TICKS = 2;
@@ -359,6 +371,9 @@ const LINE_TOP = 12;
 const LINE_BOTTOM = 34;
 const VALUE_SPACE = 80;
 const CHAR_WIDTH = 7;
+/** the labels beside the bars take at most this share of the chart, at least LABEL_MIN pixels */
+const LABEL_SHARE = 0.45;
+const LABEL_MIN = 60;
 /** colours of lines and legend (--fwde-series-1 to -10, with dark variants) */
 const SERIES_COLOURS = 10;
 
@@ -378,7 +393,7 @@ export default defineComponent({
     currencySymbol: { type: String, required: true },
     hourLabels: { type: Array as PropType<string[]>, default: () => [] },
     periodDays: { type: Array as PropType<string[]|null>, default: null },
-    /** bars or the trend (trend design 3); the page decides (chartTypeFor) */
+    /** bars or the trend; the page decides (chartTypeFor) */
     chartType: { type: String as PropType<ChartType>, default: 'bar' },
     /** the "Bars | Trend" switch: a trend is possible and the table has two rows or more */
     showTypeSwitch: { type: Boolean, default: false },
@@ -406,10 +421,13 @@ export default defineComponent({
   data() {
     return {
       width: 800,
+      /** the page shows one column (NARROW_PAGE_QUERY), measured with the chart's width */
+      narrowPage: false,
       observer: null as ResizeObserver|null,
       TOP,
       BAR_HEIGHT,
       GROUP_BAR_HEIGHT,
+      LABEL_LINE,
       LINE_HEIGHT,
       LINE_LEFT,
       LINE_RIGHT,
@@ -451,33 +469,29 @@ export default defineComponent({
           }),
         } : trend;
       }
-      const weekdays = [1, 2, 3, 4, 5, 6, 7]
-        .map((day) => translate(`Intl_Day_Long_StandAlone_${day}`));
-      const options = {
-        weekdayNames: weekdays,
-        hourLabels: this.hourLabels,
-        periodDays: this.periodDays,
-        complete: this.rows.length < (this.rowLimit || this.state.limit),
-        // about 70 pixels per axis label; the line chart's axis is vertical and always fits five
-        tickCount: this.state.dimensions.some((id) => TIME_DIMENSIONS.includes(id))
-          ? LINE_TICKS
-          : Math.min(5, Math.max(2, Math.floor(this.barPlotWidth / 70))),
-        maxSeries: this.maxLines,
-        pivotValues: this.pivotValues,
-      };
-      if (this.compareColumns.length > 1) {
-        const { dimensions } = this.state;
-        if (TIME_DIMENSIONS.includes(dimensions[0]) && dimensions.length === 1) {
-          return compareTimeModel(this.rows, this.compareColumns, this.state, this.metric, options);
-        }
-        if (!dimensions.some((id) => TIME_DIMENSIONS.includes(id))) {
-          return compareBarModel(this.rows, this.compareColumns, this.metric, {
-            maxBars: 10,
-            tickCount: options.tickCount,
-          });
-        }
+      // about 70 pixels per axis label; the line chart's axis is vertical and always fits five
+      return this.rowsModel(this.state.dimensions.some((id) => TIME_DIMENSIONS.includes(id))
+        ? LINE_TICKS
+        : Math.min(5, Math.max(2, Math.floor(this.barPlotWidth / 70))));
+    },
+    /**
+     * the labels of the bars drawn (the top rows only), from a model with any axis: the model's
+     * axis reads the plot width, which the labels' width decides
+     */
+    drawnLabels(): string[] {
+      return this.chartType === 'trend' ? [] : this.rowsModel(LINE_TICKS).categories;
+    },
+    /** URL columns whose values all share one host (bars name them by the path) */
+    hosts(): Record<string, string> {
+      return sharedHosts(this.rows, this.state.dimensions);
+    },
+    /** the host the bars leave out of their labels, '' where they keep the whole URLs */
+    hostCaption(): string {
+      if (this.chartType === 'donut' || this.model.type !== 'bar') {
+        return '';
       }
-      return chartModel(this.rows, this.state, this.metric, options);
+      const hosts = Object.values(this.hosts);
+      return hosts.filter((host, i) => hosts.indexOf(host) === i).join(' · ');
     },
     /** lines of several rows, values or comparison columns: a legend and the line's name */
     showsLegend(): boolean {
@@ -490,7 +504,23 @@ export default defineComponent({
     /** the height of one row: a single bar, or one bar per comparison column */
     bandHeight(): number {
       const count = this.model.series.length;
-      return count > 1 ? count * GROUP_BAR_HEIGHT + GROUP_GAP : BAR_HEIGHT;
+      const bars = count > 1 ? count * GROUP_BAR_HEIGHT + GROUP_GAP : BAR_HEIGHT;
+      return bars + (this.labelsAbove ? LABEL_LINE : 0);
+    },
+    /**
+     * a bar chart on a phone or tablet (or narrower than a phone line anywhere): each label on its
+     * own line above its bar or group of bars (decided without the chart's model, which reads the
+     * plot width; line charts ignore it)
+     */
+    labelsAbove(): boolean {
+      return this.chartType !== 'trend' && (this.narrowPage || this.width < NARROW_WIDTH);
+    },
+    labelX(): number {
+      return this.labelsAbove ? NARROW_LEFT : this.labelWidth;
+    },
+    /** where the value axis starts */
+    plotLeft(): number {
+      return this.labelsAbove ? NARROW_LEFT : this.labelWidth + 12;
     },
     /** the donut disabled with its reason as tooltip */
     typeSwitch(): { value: string, label: string, disabled: boolean, title?: string }[] {
@@ -547,14 +577,24 @@ export default defineComponent({
       }
       return TOP + this.model.categories.length * this.bandHeight + AXIS_HEIGHT;
     },
+    /** the width of the labels beside the bars: the longest one drawn, at most LABEL_SHARE */
     labelWidth(): number {
-      return Math.min(Math.round(this.width * 0.4), 280);
+      const longest = Math.max(0, ...this.drawnLabels.map((label) => label.length));
+      const wanted = Math.max(LABEL_MIN, longest * CHAR_WIDTH + 8);
+      return Math.min(Math.round(this.width * LABEL_SHARE), wanted);
+    },
+    /** the bars' labels, shortened per dimension alike in every row where they do not fit */
+    shownLabels(): string[] {
+      return truncateLabels(this.model.categories, this.labelChars, this.state.dimensions.length);
     },
     labelChars(): number {
+      if (this.labelsAbove) {
+        return Math.max(4, Math.floor((this.width - NARROW_LEFT) / CHAR_WIDTH));
+      }
       return Math.max(4, Math.floor((this.labelWidth - 8) / CHAR_WIDTH));
     },
     barPlotWidth(): number {
-      return Math.max(40, this.width - this.labelWidth - 12 - VALUE_SPACE);
+      return Math.max(40, this.width - this.plotLeft - VALUE_SPACE);
     },
     barAreaBottom(): number {
       return TOP + this.model.categories.length * this.bandHeight;
@@ -690,12 +730,43 @@ export default defineComponent({
   methods: {
     translate,
     linePath,
-    truncateLabel,
+    /** the chart's model of the rows with an axis of tickCount values (bars, or lines over time) */
+    rowsModel(tickCount: number): ChartModel {
+      const weekdays = [1, 2, 3, 4, 5, 6, 7]
+        .map((day) => translate(`Intl_Day_Long_StandAlone_${day}`));
+      const options = {
+        weekdayNames: weekdays,
+        hourLabels: this.hourLabels,
+        periodDays: this.periodDays,
+        complete: this.rows.length < (this.rowLimit || this.state.limit),
+        tickCount,
+        maxSeries: this.maxLines,
+        pivotValues: this.pivotValues,
+        hosts: this.hosts,
+      };
+      if (this.compareColumns.length > 1) {
+        const { dimensions } = this.state;
+        if (TIME_DIMENSIONS.includes(dimensions[0]) && dimensions.length === 1) {
+          return compareTimeModel(this.rows, this.compareColumns, this.state, this.metric, options);
+        }
+        if (!dimensions.some((id) => TIME_DIMENSIONS.includes(id))) {
+          return compareBarModel(this.rows, this.compareColumns, this.metric, {
+            maxBars: 10,
+            tickCount,
+            hosts: this.hosts,
+          });
+        }
+      }
+      return chartModel(this.rows, this.state, this.metric, options);
+    },
     measure(root: HTMLElement) {
       const width = Math.round(root.clientWidth);
       if (width > 0 && width !== this.width) {
         this.width = width;
       }
+      // the chart's width changes when the page crosses its breakpoint, so this follows it too
+      this.narrowPage = typeof window.matchMedia === 'function'
+        && window.matchMedia(NARROW_PAGE_QUERY).matches;
     },
     onMetric(event: Event) {
       this.$emit('metric', (event.target as HTMLSelectElement).value);
@@ -780,14 +851,18 @@ export default defineComponent({
     },
     barX(value: number): number {
       const { min, max } = this.model.scale;
-      return this.labelWidth + 12 + ((value - min) / (max - min)) * this.barPlotWidth;
+      return this.plotLeft + ((value - min) / (max - min)) * this.barPlotWidth;
     },
     barY(index: number): number {
       return TOP + index * this.bandHeight;
     },
+    /** the top of a row's bars, below its label on a narrow chart */
+    barTop(index: number): number {
+      return this.barY(index) + (this.labelsAbove ? LABEL_LINE : 0);
+    },
     /** the top of a comparison column's bar in its row */
     groupBarY(index: number, seriesIndex: number): number {
-      return this.barY(index) + GROUP_GAP / 2 + seriesIndex * GROUP_BAR_HEIGHT;
+      return this.barTop(index) + GROUP_GAP / 2 + seriesIndex * GROUP_BAR_HEIGHT;
     },
     /** a grouped bar's tooltip: column, row, value, and a compared period's change */
     groupTitle(series: ChartSeries, point: ChartPoint): string {

@@ -48,6 +48,24 @@
           maxlength="100"
           required
         >
+        <!-- what the report says, which campaign it belongs to: shown with the exploration, in
+             Manage explorations and as the report's help text -->
+        <label
+          class="fwde-field__label"
+          for="fwde-savedialog-description"
+        >{{ translate('FeinwerkDataExploration_SavedDescription') }}</label>
+        <textarea
+          id="fwde-savedialog-description"
+          v-model="description"
+          class="browser-default fwde-input fwde-savedialog__description"
+          rows="3"
+          :maxlength="maxDescription"
+          aria-describedby="fwde-savedialog-description-help"
+        />
+        <p
+          id="fwde-savedialog-description-help"
+          class="fwde-savedialog__help"
+        >{{ translate('FeinwerkDataExploration_SavedDescriptionHelp', String(maxDescription)) }}</p>
         <div
           v-if="metrics.length"
           class="fwde-savedialog__kind"
@@ -129,6 +147,22 @@
               :value="section.id"
             >{{ section.name }}</option>
           </select>
+          <!-- a report leaves unique visitors out of long periods: the daily sum adds up -->
+          <div
+            v-if="dailySum && menu"
+            class="fwde-savedialog__dailysum"
+            role="note"
+          >
+            {{ translate(
+              'FeinwerkDataExploration_SaveDailySumHint', dailySum.replaces, dailySum.name,
+            ) }}
+            <button
+              type="button"
+              class="fwde-button fwde-savedialog__dailysum-add"
+              :disabled="busy"
+              @click="addDailySum"
+            >{{ translate('FeinwerkDataExploration_SaveDailySumAdd', dailySum.name) }}</button>
+          </div>
         </div>
         <fieldset class="fwde-savedialog__visibility">
           <legend class="fwde-field__label">
@@ -218,7 +252,7 @@
           <button
             :type="historyLostFrom ? 'submit' : 'button'"
             :form="historyLostFrom ? 'fwde-savedialog-form' : undefined"
-            :class="historyLostFrom ? 'btn' : 'btn btn-outline'"
+            :class="historyLostFrom ? 'btn fwde-primary' : 'btn btn-outline'"
             class="fwde-savedialog__asnew"
             :disabled="busy"
             @click="historyLostFrom ? undefined : save(true)"
@@ -226,7 +260,7 @@
           <button
             :type="historyLostFrom ? 'button' : 'submit'"
             :form="historyLostFrom ? undefined : 'fwde-savedialog-form'"
-            :class="historyLostFrom ? 'btn btn-outline' : 'btn'"
+            :class="historyLostFrom ? 'btn btn-outline' : 'btn fwde-primary'"
             class="fwde-savedialog__changes"
             :disabled="busy"
             @click="historyLostFrom ? save(false) : undefined"
@@ -236,7 +270,7 @@
           v-else
           type="submit"
           form="fwde-savedialog-form"
-          class="btn fwde-savedialog__new"
+          class="btn fwde-primary fwde-savedialog__new"
           :disabled="busy"
         >{{ translate('General_Save') }}</button>
       </template>
@@ -248,8 +282,9 @@
 import { defineComponent, PropType } from 'vue';
 import { translate } from 'CoreHome';
 import { MenuSection, SavedExploration } from './api';
+import { DailySumOffer } from './dailySum';
 import {
-  cardDefaults, CardSettings, dialogDefaults, savedKind,
+  cardDefaults, CardSettings, dialogDefaults, MAX_DESCRIPTION, savedKind,
 } from './saved';
 import SidePanel from './SidePanel.vue';
 import SegmentedSwitch, { SegmentedOption } from './SegmentedSwitch.vue';
@@ -273,14 +308,21 @@ export default defineComponent({
      * the first day that can be rebuilt; empty otherwise
      */
     historyLostFrom: { type: String, default: '' },
+    /**
+     * unique visitors without their daily sum: the panel offers to add it once the exploration
+     * gets a menu place (its report leaves unique visitors out of long periods); null: no offer
+     */
+    dailySum: { type: Object as PropType<DailySumOffer|null>, default: null },
   },
-  emits: ['save', 'delete', 'open'],
+  emits: ['save', 'delete', 'open', 'add-daily-sum'],
   data() {
     return {
       open: false,
       name: '',
       shared: false,
       menu: '',
+      description: '',
+      maxDescription: MAX_DESCRIPTION,
       confirmDelete: false,
       /** an exploration or a KPI card */
       saveAs: 'table' as 'table'|'kpi',
@@ -355,7 +397,9 @@ export default defineComponent({
         this.close();
         return;
       }
-      ({ name: this.name, shared: this.shared, menu: this.menu } = dialogDefaults(
+      ({
+        name: this.name, shared: this.shared, menu: this.menu, description: this.description,
+      } = dialogDefaults(
         this.current,
         this.suggestedName,
         this.canShare,
@@ -411,6 +455,17 @@ export default defineComponent({
         }
       });
     },
+    /**
+     * the daily sum is added; its offer then goes, so the focus moves to the name first (it would
+     * fall out of the panel)
+     */
+    addDailySum() {
+      this.$emit('add-daily-sum');
+      const input = this.$refs.name as HTMLInputElement|undefined;
+      if (input) {
+        input.focus();
+      }
+    },
     /** the panel asks to close: Escape, the dimmed page or its close button */
     onPanel(isOpen: boolean) {
       if (!isOpen) {
@@ -426,6 +481,7 @@ export default defineComponent({
         shared: this.shared,
         asNew,
         menu: this.menuSections.length && this.saveAs !== 'kpi' ? this.menu : '',
+        description: this.description.trim(),
       };
       if (this.saveAs === 'kpi') {
         event.card = { ...this.card };

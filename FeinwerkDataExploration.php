@@ -15,6 +15,7 @@ use Piwik\Plugins\FeinwerkDataExploration\Feedback\PluginFeedback;
 use Piwik\Plugins\FeinwerkDataExploration\Reports\OpenInExploration;
 use Piwik\Plugins\FeinwerkDataExploration\Saved\SavedExplorationStore;
 use Piwik\Plugins\FeinwerkDataExploration\SavedReport\SavedReport;
+use Piwik\Plugins\FeinwerkDataExploration\SavedReport\ProcessedReportNotes;
 use Piwik\Plugins\FeinwerkDataExploration\SavedReport\SavedReports;
 
 class FeinwerkDataExploration extends \Piwik\Plugin
@@ -34,6 +35,10 @@ class FeinwerkDataExploration extends \Piwik\Plugin
             'Report.addReports' => 'addSavedReports',
             'Category.addSubcategories' => 'addSavedSubcategories',
             'ScheduledReports.processReports' => 'filterSavedReports',
+            // what a saved report's figures lack, for e-mails and API clients (ProcessedReportNotes)
+            'API.API.getProcessedReport' => 'processedReportStarts',
+            'API.FeinwerkDataExploration.getSavedReport.end' => 'savedReportAnswered',
+            'API.API.getProcessedReport.end' => 'processedReportEnds',
             // KPI cards: no graph over runs of weeks or months, which a card does not answer
             'API.getReportMetadata.end' => ['function' => 'graphsOnlyForDays', 'after' => true],
             // archived saved explorations: one record builder per exploration of the archived website
@@ -64,6 +69,24 @@ class FeinwerkDataExploration extends \Piwik\Plugin
         } catch (\Throwable $e) {
             // the menu never fails because of explorations
         }
+    }
+
+    /** API.getProcessedReport starts: the notes of the saved reports it reads are collected for it. */
+    public function processedReportStarts(&$parameters)
+    {
+        ProcessedReportNotes::start();
+    }
+
+    /** A saved report answered: its notes join the getProcessedReport call that asked for it. */
+    public function savedReportAnswered(&$returnedValue, $info)
+    {
+        ProcessedReportNotes::answered($returnedValue, (array) $info);
+    }
+
+    /** API.getProcessedReport ends: its report's metadata gets the notes (fwdeNotes, fwdeSource). */
+    public function processedReportEnds(&$returnedValue, $info)
+    {
+        ProcessedReportNotes::end($returnedValue, (array) $info);
     }
 
     /** A scheduled e-mail keeps only the explorations its owner may still see. */
@@ -200,7 +223,7 @@ class FeinwerkDataExploration extends \Piwik\Plugin
     public static function clientCoreKeys(): array
     {
         $keys = [
-            'General_Unknown', 'CoreHome_ThereIsNoDataForThisReport', 'General_Export', 'General_Search',
+            'General_Unknown', 'CoreHome_ThereIsNoDataForThisReport', 'General_Export', 'General_More', 'General_Search',
             'General_Save', 'General_Cancel', 'General_Delete', 'General_Name', 'General_LoadingData',
             // the side panel's close button and the filter panel's Apply
             'General_Close', 'General_Apply',

@@ -46,7 +46,8 @@ final class LimitsProvider
                 timeoutSeconds: (int) $settings->timeoutSeconds->getValue(),
                 maxVisits: (int) $settings->maxVisits->getValue(),
                 useReader: (bool) $settings->useReader->getValue(),
-                longPeriodVisits: (int) $settings->longPeriodVisits->getValue()
+                longPeriodVisits: (int) $settings->longPeriodVisits->getValue(),
+                archiveVisits: (int) $settings->archiveVisits->getValue()
             );
         } catch (\Throwable $e) {
             return new Limits();

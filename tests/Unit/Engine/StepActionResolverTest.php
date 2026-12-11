@@ -15,7 +15,7 @@ use Piwik\Plugins\FeinwerkDataExploration\Engine\Remember;
 use Piwik\Plugins\FeinwerkDataExploration\Engine\StepActionResolver;
 
 /**
- * Text steps of a funnel become log_action ids (spec 4), so the funnel query compares ids instead of joining texts.
+ * Text steps of a funnel become log_action ids, so the funnel query compares ids instead of joining texts.
  *
  * @group FeinwerkDataExploration
  */

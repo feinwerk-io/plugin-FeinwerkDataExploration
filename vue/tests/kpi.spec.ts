@@ -85,8 +85,8 @@ describe('comparisonLabel', () => {
     expect(label('previous', 'week')).toBe('FeinwerkDataExploration_KpiVsPreviousWeek');
     expect(label('weekday', 'month')).toBe('FeinwerkDataExploration_KpiVsPreviousMonth');
     expect(label('weekday', 'day')).toBe('FeinwerkDataExploration_KpiVsWeekday Intl_Day_Long_StandAlone_3');
-    expect(label('average4', 'day', 3))
-      .toBe('FeinwerkDataExploration_KpiVsAverageWeekdays Intl_Day_Long_StandAlone_3 3');
+    // "vs. average of the last 3 Wednesdays": one text per weekday, as languages need its plural
+    expect(label('average4', 'day', 3)).toBe('FeinwerkDataExploration_KpiVsAverageDay3 3');
     expect(label('average4', 'week')).toBe('FeinwerkDataExploration_KpiVsAverageWeeks 4');
     expect(label('average4', 'month', 2)).toBe('FeinwerkDataExploration_KpiVsAverageMonths 2');
     expect(comparisonLabel({ ...card(), comparison: null }, translate)).toBe('');

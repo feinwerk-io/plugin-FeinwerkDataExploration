@@ -109,6 +109,7 @@ class ArchivedExplorationTest extends TestCase
         $this->assertSame(1, preg_match('/^FeinwerkDataExploration_saved7_[0-9a-f]{8}$/', $e->recordName()), $e->recordName());
         $this->assertSame($e->recordName() . '_days', $e->markerName());
         $this->assertSame($e->recordName() . '_pt', $e->pivotTotalsName());
+        $this->assertSame($e->recordName() . '_rawshort', $e->incompleteRawName());
         $this->assertSame(7, $e->idSaved);
         $this->assertSame('anna', $e->owner);
     }

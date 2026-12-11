@@ -21,7 +21,7 @@ use Piwik\Tests\Framework\Mock\FakeAccess;
 use Piwik\Tests\Framework\TestCase\IntegrationTestCase;
 
 /**
- * Saved explorations through the API: who sees, changes and deletes what (spec section 13).
+ * Saved explorations through the API: who sees, changes and deletes what.
  *
  * @group FeinwerkDataExploration
  */
@@ -92,6 +92,45 @@ class ApiSavedExplorationsTest extends IntegrationTestCase
         }
     }
 
+    /**
+     * the history of each table for the manage list: archived (being prepared until the hourly run has queued and
+     * Matomo has built it, from its first day once queued), not
+     * archived over the limit per website, live only for what cannot be archived, or archiving off; none for KPI cards
+     */
+    public function testHistoryField(): void
+    {
+        $this->as('anna', [1], [1]);
+        $this->api()->addSavedExploration(1, 'Table', self::STATE);
+        $this->api()->addSavedExploration(1, 'Card', json_encode(['fwdeDims' => 'browser', 'fwdeMetrics' => 'nb_visits', 'fwdeKind' => 'kpi']));
+        $this->api()->addSavedExploration(1, 'Unique', json_encode(['fwdeDims' => 'browser', 'fwdeMetrics' => 'nb_uniq_visitors']));
+        $history = fn (): array => array_column(array_column($this->api()->getSavedExplorations(1), null, 'name'), 'history', 'name');
+
+        $byName = $history();
+        $this->assertSame(['state' => 'building', 'from' => null, 'limit' => null], $byName['Table'], 'the hourly run has not queued it yet');
+        $this->assertNull($byName['Card']);
+        $this->assertSame(['state' => 'live', 'from' => null, 'limit' => 31], $byName['Unique'], 'unique visitors alone are not archived');
+
+        // the hourly run queues its history: being prepared, from the first day it queued
+        FakeAccess::$superUser = true;
+        (new \Piwik\Plugins\FeinwerkDataExploration\Tasks())->archiveHistory();
+        $this->as('anna', [1], [1]);
+        $table = $history()['Table'];
+        $this->assertSame('building', $table['state']);
+        $this->assertSame(1, preg_match('/^\d{4}-\d{2}-\d{2}$/', (string) $table['from']), 'a day: ' . $table['from']);
+
+        \Piwik\Config::getInstance()->FeinwerkDataExploration = ['archive_max_explorations_per_site' => 1];
+        try {
+            $this->api()->addSavedExploration(1, 'Newer', self::STATE);
+            $byName = $history();
+            $this->assertSame(['state' => 'cap', 'from' => null, 'limit' => 1], $byName['Table'], 'the newest one is archived');
+            $this->assertSame('building', $byName['Newer']['state'], 'archived, its history to come');
+            \Piwik\Config::getInstance()->FeinwerkDataExploration = ['archive_reports' => 0];
+            $this->assertSame(['state' => 'off', 'from' => null, 'limit' => 31], $history()['Table']);
+        } finally {
+            \Piwik\Config::getInstance()->FeinwerkDataExploration = [];
+        }
+    }
+
     public function testOthersCannotChangeOrDeleteButSuperUsersCan(): void
     {
         $this->as('bert', [1], [1]);
@@ -154,6 +193,23 @@ class ApiSavedExplorationsTest extends IntegrationTestCase
         $this->assertSame('Goals_Goals', $listed['Placed']['menu']);
         $this->assertNull($listed['Older']['menu']);
         $this->assertTrue($listed['Placed']['canPlace']);
+    }
+
+    /** a description per saved exploration: listed on its own for API clients, kept when an admin moves it */
+    public function testDescriptionIsListedAndKeptWhenTheMenuPlaceChanges(): void
+    {
+        $this->as('bert', [1], [1]);
+        $state = json_encode(['fwdeDims' => 'browser', 'fwdeMetrics' => 'nb_visits', 'fwdeDescription' => "Spring campaign\n<b>pages</b>"]);
+        $shared = $this->api()->addSavedExploration(1, 'Described', $state, '', 1)['id'];
+        $this->api()->addSavedExploration(1, 'Plain', self::STATE);
+
+        $listed = array_column($this->api()->getSavedExplorations(1), null, 'name');
+        $this->assertSame("Spring campaign\n<b>pages</b>", $listed['Described']['description']);
+        $this->assertSame('', $listed['Plain']['description']);
+
+        FakeAccess::clearAccess(false, [1], [1], 'carla');
+        $this->api()->setSavedExplorationMenu(1, $shared, 'General_Visitors');
+        $this->assertSame("Spring campaign\n<b>pages</b>", (new SavedExplorationStore())->get($shared)['state']['fwdeDescription']);
     }
 
     /** site admins may change a shared exploration's place, never its content */

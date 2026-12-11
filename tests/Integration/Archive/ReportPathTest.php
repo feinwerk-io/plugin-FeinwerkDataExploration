@@ -13,7 +13,9 @@ use Piwik\Archive;
 use Piwik\Cache;
 use Piwik\Config;
 use Piwik\DataTable;
+use Piwik\Piwik;
 use Piwik\Plugins\FeinwerkDataExploration\API;
+use Piwik\Plugins\FeinwerkDataExploration\Engine\Limits;
 use Piwik\Plugins\FeinwerkDataExploration\Saved\SavedExplorationStore;
 use Piwik\Plugins\FeinwerkDataExploration\Saved\SavedReportUnavailable;
 use Piwik\Plugins\PrivacyManager\IPAnonymizer;
@@ -22,9 +24,9 @@ use Piwik\Tests\Framework\Mock\FakeAccess;
 use Piwik\Tests\Framework\TestCase\IntegrationTestCase;
 
 /**
- * Which way a saved report answers: from the archive when the period is complete there, live while
- * an archive of 31 days or less is incomplete, from the archive with a coverage note when a longer one is, and refused
- * for long periods when the exploration is not archived.
+ * Which way a saved report answers: from the archive when the period is complete there, live while the archive holds a
+ * period incompletely or the exploration is not archived (as the page: up to 31 days, longer ones up to 366 days with few
+ * visits), from the archive with a coverage note when a long incomplete period has more visits, and refused beyond.
  *
  * @group FeinwerkDataExploration
  */
@@ -138,10 +140,27 @@ class ReportPathTest extends IntegrationTestCase
         $this->assertEquals(1, $table->getRowFromLabel('Firefox')->getColumn('nb_visits'), 'live answers what the archive lacks');
     }
 
+    /**
+     * a long period the archive does not hold completely yet (its history is being built) answers live as the page
+     * does, while it has no more visits than longer periods allow
+     */
+    public function testIncompleteLongIsLiveWithFewVisits(): void
+    {
+        $this->archiveBefore('2026-03-27');
+        $id = $this->save();
+        $table = $this->report($id, 'year', '2026-03-27');
+        $this->assertEmpty($table->getMetadata('fwde_archived'), 'live');
+        $this->assertEmpty($table->getMetadata('fwde_archive_coverage'));
+        $this->assertEquals(2, $table->getRowFromLabel('Firefox')->getColumn('nb_visits'), 'every day, also the one the archive lacks');
+        $this->assertEquals(1, $table->getRowFromLabel('Chrome')->getColumn('nb_visits'));
+    }
+
+    /** with more visits than longer periods allow it reads the archive and says what it holds */
     public function testIncompleteLongHasNote(): void
     {
         $this->archiveBefore('2026-03-27');
         $id = $this->save();
+        $this->limits(new Limits(longPeriodVisits: 2));
         $table = $this->report($id, 'year', '2026-03-27');
         $this->assertTrue((bool) $table->getMetadata('fwde_archived'));
         $this->assertSame([2, 3], $table->getMetadata('fwde_archive_coverage'));
@@ -151,23 +170,54 @@ class ReportPathTest extends IntegrationTestCase
     {
         $this->archiveBefore('2026-03-27');
         $id = $this->save();
-        // 33 days: longer than an exploration, from the archive with the note
-        $long = $this->report($id, 'range', '2026-02-24,2026-03-28');
-        $this->assertSame([1, 2], $long->getMetadata('fwde_archive_coverage'));
         // 2 days: live
         $this->assertEmpty($this->report($id, 'range', '2026-03-27,2026-03-28')->getMetadata('fwde_archived'));
+        // 33 days with more visits than longer periods allow: from the archive with the note
+        $this->limits(new Limits(longPeriodVisits: 1));
+        $long = $this->report($id, 'range', '2026-02-24,2026-03-28');
+        $this->assertSame([1, 2], $long->getMetadata('fwde_archive_coverage'));
     }
 
+    /** not archived: a long period runs live as on the page, while it has few visits */
+    public function testNotArchivedLongIsLiveWithFewVisits(): void
+    {
+        Config::getInstance()->FeinwerkDataExploration = ['archive_reports' => 0];
+        $id = $this->save();
+        $table = $this->report($id, 'range', '2026-02-01,2026-03-28');
+        $this->assertEmpty($table->getMetadata('fwde_archived'));
+        $this->assertEquals(2, $table->getRowFromLabel('Firefox')->getColumn('nb_visits'));
+        $this->assertEquals(1, $table->getRowFromLabel('Chrome')->getColumn('nb_visits'));
+    }
+
+    /** not archived, a long period with more visits than longer periods allow: refused with the page's message */
+    public function testNotArchivedLongWithManyVisitsRefused(): void
+    {
+        Config::getInstance()->FeinwerkDataExploration = ['archive_reports' => 0];
+        $id = $this->save();
+        $this->limits(new Limits(longPeriodVisits: 2));
+        try {
+            $this->report($id, 'range', '2026-02-01,2026-03-28');
+            $this->fail('expected a refusal');
+        } catch (SavedReportUnavailable $e) {
+            $this->assertStringStartsWith('FeinwerkDataExploration_ErrorLongPeriodTooManyVisits', $e->getTranslationKey());
+            $this->assertSame(400, $e->getCode());
+            $this->assertStringContainsString('choose a shorter period', $e->getMessage());
+        }
+    }
+
+    /** not archived, with longer periods switched off: refused, the message names the days */
     public function testNotArchivedLongRefused(): void
     {
         Config::getInstance()->FeinwerkDataExploration = ['archive_reports' => 0];
         $id = $this->save();
+        $this->limits(new Limits(longPeriodVisits: 0));
         try {
             $this->report($id, 'year', '2026-03-27');
             $this->fail('expected a refusal');
         } catch (SavedReportUnavailable $e) {
             $this->assertSame('FeinwerkDataExploration_ArchiveNotArchived', $e->getTranslationKey());
-            // AI and MCP rule: the message names the period and what to do
+            // the message names the period and what to do
+            $this->assertStringContainsString('31 days', $e->getMessage());
             $this->assertStringContainsString('Choose a shorter period', $e->getMessage());
         }
         // a month still answers live
@@ -191,10 +241,21 @@ class ReportPathTest extends IntegrationTestCase
     {
         $this->archiveBefore('2026-03-27');
         $id = $this->save();
-        $message = (string) $this->view($id, 'year', '2026-03-27')->config->show_footer_message;
-        $this->assertStringContainsString('2', $message);
-        $this->assertStringContainsString('3', $message);
-        $this->assertSame('', (string) $this->view($id, 'month', '2026-02-15')->config->show_footer_message);
+        // more visits than longer periods allow: the year reads the archive
+        $this->limits(new Limits(longPeriodVisits: 2));
+        // above the table, with the day the year lacks
+        $message = (string) $this->view($id, 'year', '2026-03-27')->config->show_header_message;
+        $this->assertStringContainsString("This report holds 2 of the period's 3 days with visits; missing: Mar 27, 2026.", $message);
+        $this->assertSame('', (string) $this->view($id, 'month', '2026-02-15')->config->show_header_message);
+    }
+
+    private function limits(Limits $limits): void
+    {
+        Cache::getTransientCache()->flushAll();
+        Cache::getLazyCache()->flushAll();
+        Piwik::addAction('FeinwerkDataExploration.getLimits', function (Limits &$current) use ($limits) {
+            $current = $limits;
+        });
     }
 
     /** the plugin's day archive of $day exists before the exploration is saved: complete without its record */

@@ -15,6 +15,7 @@ use Piwik\DataTable;
 use Piwik\Period;
 use Piwik\Piwik;
 use Piwik\Plugins\FeinwerkDataExploration\Archive\ArchivedExplorations;
+use Piwik\Plugins\FeinwerkDataExploration\Archive\HistoryQueue;
 use Piwik\Plugins\FeinwerkDataExploration\Archive\ArchiveSettings;
 use Piwik\Plugins\FeinwerkDataExploration\Catalog\DimensionCatalog;
 use Piwik\Plugins\FeinwerkDataExploration\Catalog\MetricCatalog;
@@ -34,6 +35,7 @@ use Piwik\Plugins\FeinwerkDataExploration\Engine\PivotExplorer;
 use Piwik\Plugins\FeinwerkDataExploration\Engine\KpiExplorer;
 use Piwik\Plugins\FeinwerkDataExploration\Engine\ReportLevels;
 use Piwik\Plugins\FeinwerkDataExploration\Query\QueryRunner;
+use Piwik\Plugins\FeinwerkDataExploration\Engine\Limits;
 use Piwik\Plugins\FeinwerkDataExploration\Engine\LimitsProvider;
 use Piwik\Plugins\FeinwerkDataExploration\Engine\Remember;
 use Piwik\Plugins\FeinwerkDataExploration\Engine\TextColumns;
@@ -41,6 +43,7 @@ use Piwik\Plugins\FeinwerkDataExploration\Engine\TrendExplorer;
 use Piwik\Plugins\FeinwerkDataExploration\Engine\ExplorationException;
 use Piwik\Plugins\FeinwerkDataExploration\Engine\FilterSuggestions;
 use Piwik\Plugins\FeinwerkDataExploration\Saved\SavedStateDefinition;
+use Piwik\Plugins\FeinwerkDataExploration\SavedReport\ArchivedResult;
 use Piwik\Plugins\FeinwerkDataExploration\Saved\SavedReportUnavailable;
 use Piwik\Plugins\FeinwerkDataExploration\Saved\SavedReportTable;
 use Piwik\Plugins\FeinwerkDataExploration\Saved\ReportVisibility;
@@ -142,7 +145,7 @@ class API extends \Piwik\Plugin\API
 
         $dimensions = new DimensionCatalog();
         $metrics = new MetricCatalog();
-        $limits = (new LimitsProvider())->get();
+        $limits = self::withBudget((new LimitsProvider())->get());
         $parsed = ExplorationDefinition::fromJson($definition, $idSite, $dimensions, $metrics, $limits);
         $compared = ComparisonList::fromJson($comparisons, $limits);
 
@@ -178,7 +181,7 @@ class API extends \Piwik\Plugin\API
 
         $dimensions = new DimensionCatalog();
         $metrics = new MetricCatalog();
-        $limits = (new LimitsProvider())->get();
+        $limits = self::withBudget((new LimitsProvider())->get());
         $parsed = ExplorationDefinition::fromJson($definition, $idSite, $dimensions, $metrics, $limits);
 
         return ['others' => (new Explorer($dimensions, $metrics, $limits))->others($idSite, trim($period), trim($date), $parsed, trim($segment))];
@@ -212,7 +215,7 @@ class API extends \Piwik\Plugin\API
 
         $dimensions = new DimensionCatalog();
         $metrics = new MetricCatalog();
-        $limits = (new LimitsProvider())->get();
+        $limits = self::withBudget((new LimitsProvider())->get());
         $parsed = ExplorationDefinition::fromJson($definition, $idSite, $dimensions, $metrics, $limits);
         $compared = ComparisonList::fromJson($comparisons, $limits);
 
@@ -251,7 +254,7 @@ class API extends \Piwik\Plugin\API
         self::checkAccess($idSite);
         FunnelSwitch::check();
 
-        $limits = (new LimitsProvider())->get();
+        $limits = self::withBudget((new LimitsProvider())->get());
         $parsed = FunnelDefinition::fromJson($definition, SiteGoals::names($idSite), $limits);
 
         $table = (new FunnelExplorer($limits))->explore($idSite, trim($period), trim($date), $parsed, trim($segment), $readableColumns === 1);
@@ -447,8 +450,16 @@ class API extends \Piwik\Plugin\API
      *               Referrers_Referrers, Goals_Ecommerce, Goals_Goals, FeinwerkDataExploration_Explorations, or null
      *               when it is not in the menu), canPlace (whether the user may change the menu place: as canDelete,
      *               always false for KPI cards and funnels), kind (table, funnel or kpi: a KPI card), updated (UTC),
-     *               state (the page's parameters), segment and archived (true: Matomo archives it, so its report
-     *               covers any period; false: its report covers at most 31 days)
+     *               state (the page's parameters), description (plain text of at most 500 characters, '' without one;
+     *               in state as fwdeDescription), segment, archived (true: Matomo archives it, so its report
+     *               covers any period; false: its report covers 31 days, longer ones as on the exploration page)
+     *               and history (null for KPI cards and funnels; for tables an object: state "archived",
+     *               "building" (archived, its history still being built), "cap" (not archived: over the limit
+     *               of archived explorations per website, the setting archive_max_explorations_per_site), "live"
+     *               (cannot be archived, e.g. unique visitors as the only metric) or "off" (archiving switched
+     *               off, archive_reports = 0); from: the first day (YYYY-MM-DD) of its history once queued, else
+     *               null; limit: for "cap" that limit, for "live" and "off" the days its report always covers
+     *               (longer periods as on the exploration page), else null)
      */
     public function getSavedExplorations(int $idSite): array
     {
@@ -460,15 +471,37 @@ class API extends \Piwik\Plugin\API
             // funnels off: saved funnels stay stored and come back with the switch
             $rows = array_values(array_filter($rows, static fn (array $row): bool => !self::isFunnel($row['state'])));
         }
-        // archived saved explorations: their reports cover any period
+        // archived saved explorations: their reports cover any period; the others are over the limit per website or
+        // cannot be archived; with their history (being built, its first day) in one lookup for the website
+        $settings = ArchiveSettings::fromConfig();
         try {
-            $archived = array_flip(array_map(
-                static fn ($exploration): int => $exploration->idSaved,
-                (new ArchivedExplorations(ArchiveSettings::fromConfig()))->forSite($idSite)
-            ));
+            [$archivedList, $over] = (new ArchivedExplorations($settings))->forSiteWithCapped($idSite);
+            $archived = array_flip(array_map(static fn ($exploration): int => $exploration->idSaved, $archivedList));
+            $over = array_flip($over);
+            $states = (new HistoryQueue())->states($idSite, $archivedList);
         } catch (\Throwable $e) {
             $archived = [];
+            $over = [];
+            $states = [];
         }
+        $maxDays = (new LimitsProvider())->get()->maxDays;
+        $history = static function (array $row) use ($archived, $over, $states, $settings, $maxDays): ?array {
+            if (!self::placeable($row['state'])) {
+                return null;
+            }
+            $id = (int) $row['idsaved'];
+            if (isset($archived[$id])) {
+                $state = $states[$id] ?? ['building' => false, 'from' => null];
+                return ['state' => $state['building'] ? 'building' : 'archived', 'from' => $state['from'], 'limit' => null];
+            }
+            if (!$settings->reports) {
+                return ['state' => 'off', 'from' => null, 'limit' => $maxDays];
+            }
+            if (isset($over[$id])) {
+                return ['state' => 'cap', 'from' => null, 'limit' => $settings->maxExplorationsPerSite];
+            }
+            return ['state' => 'live', 'from' => null, 'limit' => $maxDays];
+        };
         return array_map(fn (array $row) => [
             'id' => $row['idsaved'],
             'name' => $row['name'],
@@ -479,12 +512,15 @@ class API extends \Piwik\Plugin\API
             'canDelete' => self::canDelete($row, $idSite),
             // its menu place as a report (saved reports) and whether the user may change it
             'menu' => self::placeable($row['state']) ? SavedExplorationRules::menuOf($row['state']) : null,
+            // what it is for, in its owner's words (plain text, also in state as fwdeDescription)
+            'description' => SavedExplorationRules::descriptionOf($row['state']),
             'canPlace' => self::placeable($row['state']) && self::canDelete($row, $idSite),
             'kind' => self::isFunnel($row['state']) ? 'funnel' : (KpiCardSettings::isCard($row['state']) ? 'kpi' : 'table'),
             'updated' => $row['ts_updated'],
             'state' => $row['state'],
             'segment' => $row['segment'],
             'archived' => isset($archived[(int) $row['idsaved']]),
+            'history' => $history($row),
         ], $rows);
     }
 
@@ -514,7 +550,9 @@ class API extends \Piwik\Plugin\API
      *                      fwdeKpiCompare (none, previous, weekday or average4; default average4), fwdeKpiLine (0, 7 or
      *                      30 days; default 30), fwdeKpiChange (percent or absolute; default percent); a value outside
      *                      its choices answers HTTP 400 naming the key and the choices. A card has no menu place
-     *                      (fwdeMenu is ignored); getKpiCard returns its numbers
+     *                      (fwdeMenu is ignored); getKpiCard returns its numbers. fwdeDescription: what the
+     *                      exploration is for, plain text of at most 500 characters (longer answers HTTP 400 naming
+     *                      it), shown as its report's help text
      * @param string $segmentDefinition Matomo segment the exploration opens with (not "segment": Matomo fills that
      *                                  parameter with the page's segment)
      * @param int $shared 1 shows it to everyone who may use explorations on the site
@@ -545,12 +583,15 @@ class API extends \Piwik\Plugin\API
     /**
      * Changes a saved exploration (its owner or a super user).
      *
-     * @param int $idSite
-     * @param int $idSaved
+     * @param int $idSite the website the exploration belongs to
+     * @param int $idSaved the saved exploration (getSavedExplorations: id)
      * @param string $name 1 to 100 characters
-     * @param string $state JSON of the page's parameters
+     * @param string $state JSON of the page's parameters, as for addSavedExploration (also fwdeMenu and
+     *                      fwdeDescription: the whole state is replaced)
      * @param string $segmentDefinition Matomo segment the exploration opens with
      * @param int $shared 1 shows it to everyone who may use explorations on the site
+     * @return void nothing; 404 when the user cannot see the exploration, 403 (ErrorSavedNotYours) when it is
+     *              another user's, 400 errors naming the parameter for a bad name or state
      * @unsanitized name and state are kept as typed (shown with text bindings only), the state is JSON
      */
     public function updateSavedExploration(int $idSite, int $idSaved, string $name, string $state, string $segmentDefinition = '', int $shared = 0): void
@@ -576,17 +617,20 @@ class API extends \Piwik\Plugin\API
      * FeinwerkDataExploration, action getSavedReport, parameter idSaved).
      *
      * Archived explorations (getSavedExplorations: archived = true) answer any single
-     * period: complete periods and periods longer than the plugin's days come from Matomo's archive (table metadata
-     * fwde_archived = true; when the archive does not hold every day with visits yet, fwde_archive_coverage =
-     * [days held, days with visits]); an incomplete period of up to the plugin's days is computed live from the raw
-     * data. Unique visitors cannot be added up across days: they come for days and live periods only and are left out of
+     * period: complete periods come from Matomo's archive (table metadata fwde_archived = true); a period the archive
+     * does not hold completely yet is computed live from the raw data as on the exploration page: up to the plugin's
+     * days, and a longer one of up to 366 days while it has at most longPeriodVisits visits (200,000 by default); a longer
+     * one with more visits comes from the archive with fwde_archive_coverage = [days held, days with visits]. Unique visitors cannot be added up across days: they come for days and live periods only and are left out of
      * other periods from the archive (fwde_left_out = their metric ids). A period of up to the plugin's days that would
-     * run live is read from the archive when it has more visits than the plugin's threshold for longer periods
-     * (longPeriodVisits, 200,000 by default; 0: never) and the archive holds a day of it, and when a live run is
-     * refused (time limit, too many visits, every slot busy) while the archive holds a day of it. Unique pageviews and unique visitors as a daily sum (sum_daily_nb_uniq_visitors) of an
-     * archived period are the sum of its days, so they are kept for every period. Explorations that are not
+     * run live is read from the archive when it has more visits than a threshold and the archive holds a day of it:
+     * for explorations that read actions (a dimension, pivot, metric, condition or segment about actions) the archive
+     * threshold (setting archiveVisits, 200,000 by default; 0: never), for explorations of visits alone (visit and
+     * goal metrics, a segment on the visit alone) the largest number of visits (maxVisits, 2,000,000 by default). It is also read from the archive
+     * when a live run is refused (time limit, too many visits, every slot busy) while the archive holds a day of it.
+     * Unique pageviews and unique visitors as a daily sum (sum_daily_nb_uniq_visitors) of an archived period are the
+     * sum of its days, so they are kept for every period. Explorations that are not
      * archived (archiving off, over the per-website cap, a KPI card, only unique visitors as metrics or a
-     * condition on unique visitors) are computed live and cover at most the plugin's days.
+     * condition on unique visitors) are computed live as on the exploration page (KPI cards: at most the plugin's days).
      *
      * One dimension without a pivot: one row per value. Otherwise one level per dimension (up to three) and the pivot
      * dimension as the last level (up to four levels): the first level has one row per value of the first dimension
@@ -598,13 +642,31 @@ class API extends \Piwik\Plugin\API
      * of a goal the website no longer has is left out. Visible to the owner (private) or to everyone who may use
      * explorations (shared); Email Reports Pro names the owner with fwReportOwner.
      *
+     * What the figures lack comes with API.getProcessedReport for this method (one period, first level, also with
+     * flat=1): its `metadata` gets `fwdeSource` ("archive" or "live": what answered) and `fwdeNotes`, a list in the
+     * order the report page shows them, each with `type`, `text` (one plain sentence in the current language) and raw
+     * fields: history_pending (the history is still being built); archive_coverage (`covered` of `needed` days with
+     * visits, `missing` runs as [first, last] YYYY-MM-DD); raw_data (days lack raw data, so the figures are too low:
+     * `missing` runs, `incomplete` days, `noRawData`; answered live, the raw data's check now; answered from the
+     * archive without a request segment, the days it built before or at the start of the raw data with fewer raw
+     * visits than Matomo counted, `noRawData` false); archive_memory (answered from the archive, of which the period
+     * or a part of it was too large to add up within PHP's memory limit, so those days are missing from the figures);
+     * left_out (`metrics` an archived period over several days leaves out, `instead`: the metric that adds up the
+     * days); number_conditions (a number condition picks the combinations of the last row dimension, while the rows
+     * above them total every combination, so a row can show more than its opened rows add up to). The DataTable of
+     * this method itself carries none of them.
+     *
      * @param int $idSite the exploration's website
-     * @param 'day'|'week'|'month'|'year'|'range' $period one period; archived explorations any length, the others at
-     *                                                  most the plugin's days (31 by default); more than one period
-     *                                                  (date=last7 with period=day) is refused except for KPI cards
+     * @param 'day'|'week'|'month'|'year'|'range' $period one period; archived explorations any length, the others as
+     *                                                  the exploration page: the plugin's days (31 by default), or up
+     *                                                  to 366 days with at most longPeriodVisits visits; more than one
+     *                                                  period (date=last7 with period=day) is refused except for KPI
+     *                                                  cards
      * @param string $date a day (YYYY-MM-DD, today, yesterday) or for period=range "YYYY-MM-DD,YYYY-MM-DD"
      * @param int $idSaved the saved exploration (getSavedExplorations: id)
-     * @param string $segment a Matomo segment: it narrows the exploration's own segment further (both apply)
+     * @param string $segment a Matomo segment: it narrows the exploration's own segment further (both apply). Read
+     *                        from the archive only when the archive holds it (archive_segments = 1 and a segment
+     *                        Matomo pre-processes); any other segment is answered live, as on the exploration page
      * @param int $idSubtable 0 for the report; a row's sub table id (from the row of the level above) for its rows of
      *                        the next level
      * @param string $fwReportOwner the login of the e-mail's owner (Email Reports Pro): honoured for super user callers
@@ -613,8 +675,12 @@ class API extends \Piwik\Plugin\API
      *                   currency, rates as fractions, seconds). A KPI card (kind "kpi") is a report without a dimension:
      *                   one row with its metric for the period, or for period day with a date range or lastN (at most
      *                   the plugin's days) one such table per day, keyed by the day
-     * @throws SavedReportUnavailable 400 when the period is refused (ArchiveNotArchived: a period longer than the
-     *                                plugin's days for an exploration that is not archived) or the exploration no longer
+     * @throws SavedReportUnavailable 400 when the period is refused (ArchiveNotArchived: a period longer than the page
+     *                                explores, 366 days or with longer periods off the plugin's days, for an
+     *                                exploration that is not archived; ArchiveNotForSegment: the same with a segment
+     *                                the archive does not hold, any segment but the ones Matomo pre-processes with
+     *                                archive_segments = 1; ErrorLongPeriodTooManyVisits: a longer period computed live
+     *                                with more than longPeriodVisits visits) or the exploration no longer
      *                                resolves on the website (a dimension gone, no metric left); 503 (ArchiveNotReady)
      *                                when the live run is refused for its size and the archive holds no day of the
      *                                period yet; the message is translated
@@ -636,7 +702,7 @@ class API extends \Piwik\Plugin\API
         $context = ReportVisibility::currentContext();
         // a dashboard loads its widgets in parallel, Matomo's e-mail drops a report that fails: wait for a slot
         $limits = (new LimitsProvider())->get();
-        $limits = $limits->withSlotWait(SavedReportTable::slotWait($limits, $context['runningTask']));
+        $limits = self::withBudget($limits->withSlotWait(SavedReportTable::slotWait($limits, $context['runningTask'])), $context['runningTask']);
         $definition = ExplorationDefinition::fromJson(
             (string) json_encode(SavedStateDefinition::toDefinition($row['state'], $idSite, $dimensions, $metrics, $limits)),
             $idSite,
@@ -647,19 +713,122 @@ class API extends \Piwik\Plugin\API
         try {
             $card = KpiCardSettings::isCard($row['state']) ? KpiCardSettings::fromState($row['state'], $definition->metricIds) : null;
             // archived saved explorations answer any period; the others at most maxDays days
-            $archived = $card === null ? ArchivedExplorations::cachedFind($idSite, $idSaved, ArchiveSettings::fromConfig()) : null;
-            if ($card === null && $archived === null && !Period::isMultiplePeriod(trim($date), trim($period))
-                && SavedReportTable::periodDays($idSite, trim($period), trim($date)) > $limits->maxDays) {
-                throw new SavedReportUnavailable('FeinwerkDataExploration_ArchiveNotArchived', [$limits->maxDays]);
+            $settings = ArchiveSettings::fromConfig();
+            $archived = $card === null ? ArchivedExplorations::cachedFind($idSite, $idSaved, $settings) : null;
+            // live, a period runs as on the page: up to maxDays days, longer ones up to allowedDays days while they
+            // have few visits (the engine refuses more with the page's message)
+            $beyond = !Period::isMultiplePeriod(trim($date), trim($period))
+                && SavedReportTable::periodDays($idSite, trim($period), trim($date)) > $limits->allowedDays();
+            $notHeld = $archived !== null && !$settings->archivesSegment($idSite, $segment);
+            if ($notHeld) {
+                // the archive does not hold this segment, and reading it would build every archived exploration of
+                // the website for it in this request: live, as an exploration that is not archived
+                if ($beyond) {
+                    // a segment Matomo cannot read gets its own error first
+                    new Segment(trim($segment), [$idSite]);
+                    throw new SavedReportUnavailable('FeinwerkDataExploration_ArchiveNotForSegment', [$limits->allowedDays()]);
+                }
+                $archived = null;
             }
-            return (new SavedReportTable(new Explorer($dimensions, $metrics, $limits), new ReportLevels($dimensions, $metrics, $limits), $dimensions, $metrics, $limits))
+            if ($card === null && $archived === null && $beyond) {
+                throw new SavedReportUnavailable('FeinwerkDataExploration_ArchiveNotArchived', [$limits->allowedDays()]);
+            }
+            $table = (new SavedReportTable(new Explorer($dimensions, $metrics, $limits), new ReportLevels($dimensions, $metrics, $limits), $dimensions, $metrics, $limits))
                 ->build($idSite, trim($period), trim($date), $definition, (string) $row['segment'], $segment, $idSubtable, $card, $archived);
+            if ($notHeld) {
+                $table->filter(static function (DataTable $one): void {
+                    $one->setMetadata(SavedReportTable::SEGMENT_NOT_ARCHIVED, true);
+                });
+            }
+            return $table;
         } catch (ExplorationException $e) {
-            if (in_array($e->getTranslationKey(), ['FeinwerkDataExploration_ErrorPeriodNotSupported', 'FeinwerkDataExploration_ErrorPeriodTooLong'], true)) {
+            $refusedPeriod = ['FeinwerkDataExploration_ErrorPeriodNotSupported', 'FeinwerkDataExploration_ErrorPeriodTooLong',
+                'FeinwerkDataExploration_ErrorLongPeriodTooManyVisits'];
+            if (in_array((string) preg_replace('/SuperUser$/', '', $e->getTranslationKey()), $refusedPeriod, true)) {
                 throw new SavedReportUnavailable($e->getTranslationKey(), $e->getParams());
             }
             throw $e;
         }
+    }
+
+    /**
+     * A saved exploration's archived result in the rows of the exploration page's table, for a period longer than the
+     * page explores (getExploration refuses it): Matomo's archived report of the exploration (getSavedReport), flat,
+     * with one row per combination of its dimensions. The exploration as saved, with its own segment; a segment of the
+     * request is not applied (the exploration page sends the exploration's own one). Only for a saved table that Matomo
+     * archives (getSavedExplorations: archived true) and that has no pivot. Rows of a level the archive cut short
+     * ("Others") are left out; the rows are sorted by the saved sort or the one given (by the first answered metric
+     * when the archive leaves the sort metric out) and cut to the saved row limit or the one given.
+     *
+     * @param int $idSite the exploration's website
+     * @param 'day'|'week'|'month'|'year'|'range' $period one period of any length the archive holds
+     * @param string $date a day (YYYY-MM-DD, today, yesterday) or for period=range "YYYY-MM-DD,YYYY-MM-DD"
+     * @param int $idSaved the saved exploration (getSavedExplorations: id of an archived table without a pivot)
+     * @param string $sort the column to sort by: one of the exploration's metric ids, or label, secondary_label,
+     *                     tertiary_label (one per dimension); '' (default) the saved sort
+     * @param string $sortOrder 'asc' or 'desc'; '' (default) the saved order
+     * @param int $limit the number of rows, 1 to the instance's row maximum (getAvailableMetrics: limits.maxRows);
+     *                   0 (default) the saved row limit
+     * @return array{source: string, rows: list<array<string, mixed>>, leftOut: list<string>, notes: list<array<string, mixed>>}
+     *     source: "archive"; rows: label, secondary_label and tertiary_label (one per dimension), segment (the segment
+     *     of all its dimensions, absent when one of them has none), fwde_value, fwde_value2 and fwde_value3 (the stored
+     *     value of a dimension that filters by it, as in getExploration's rows), fwde_no_value and fwde_empty_labels for
+     *     a dimension without a value, and the answered metric ids with raw values (counts, money in the website's
+     *     currency, rates as fractions, seconds); leftOut: metric ids the archive cannot answer for the period (unique
+     *     visitors over several days); notes: the report's notes as API.getProcessedReport gives them (fwdeNotes of
+     *     getSavedReport)
+     * @throws ExplorationException 404 when the exploration does not exist or the user may not see it; 400
+     *                              (ErrorNoArchivedResult, naming idSaved) for a KPI card, a funnel, a pivot or an
+     *                              exploration Matomo does not archive, (ErrorSort) for a sort column or order not
+     *                              allowed, (ErrorLimit) for a row limit out of range, (ErrorArchivedResultLive, naming
+     *                              period) when the report calculates the period from the raw data (several periods, or
+     *                              a period the archive does not answer: getSavedReport gives it), (ErrorArchivedResultTooWide,
+     *                              naming idSaved) when the period holds too many combinations to read in one request
+     *                              (more than 100 rows with a next level; with three dimensions their possible rows
+     *                              count: getSavedReport reads it level by level); 503 when the database is busy
+     * @throws SavedReportUnavailable the report's own refusals, unchanged (ArchiveNotReady 503 while the history is
+     *                                built, ArchiveNotArchived, a period refused, a dimension gone)
+     */
+    public function getArchivedExploration(
+        int $idSite,
+        string $period,
+        string $date,
+        int $idSaved,
+        string $sort = '',
+        string $sortOrder = '',
+        int $limit = 0
+    ): array {
+        self::checkAccess($idSite);
+        $row = (new SavedExplorationStore())->get($idSaved);
+        if ($row === null || (int) $row['idsite'] !== $idSite || !(new ReportVisibility())->canFetch($row, $idSite)) {
+            throw new ExplorationException('FeinwerkDataExploration_ErrorSavedNotFound', [], 404);
+        }
+        $state = $row['state'];
+        $dimensions = new DimensionCatalog();
+        $metrics = new MetricCatalog();
+        $limits = (new LimitsProvider())->get();
+        if (KpiCardSettings::isCard($state) || ($state['fwdeKind'] ?? '') === SavedExplorationRules::KIND_FUNNEL
+            || ArchivedExplorations::cachedFind($idSite, $idSaved, ArchiveSettings::fromConfig()) === null) {
+            throw new ExplorationException('FeinwerkDataExploration_ErrorNoArchivedResult', ['idSaved']);
+        }
+        $saved = SavedStateDefinition::toDefinition($state, $idSite, $dimensions, $metrics, $limits);
+        // how the page shows the archive: its sort and row limit, checked as in getExploration
+        $sort = trim($sort);
+        $sortOrder = trim($sortOrder);
+        if ($sort !== '') {
+            $saved['sort'] = $sort;
+        }
+        if ($sortOrder !== '') {
+            $saved['sortOrder'] = $sortOrder;
+        }
+        if ($limit !== 0) {
+            $saved['limit'] = $limit;
+        }
+        $definition = ExplorationDefinition::fromJson((string) json_encode($saved), $idSite, $dimensions, $metrics, $limits);
+        if ($definition->pivot !== null) {
+            throw new ExplorationException('FeinwerkDataExploration_ErrorNoArchivedResult', ['idSaved']);
+        }
+        return (new ArchivedResult($dimensions, $metrics))->read($idSite, trim($period), trim($date), $idSaved, $definition);
     }
 
     /**
@@ -672,8 +841,10 @@ class API extends \Piwik\Plugin\API
      * card's setting fwdeKpiCompare: previous (the day, week or month before), weekday (a day: 7 days before; a week or
      * month: the one before) or average4 (a day: the same weekday 7, 14, 21 and 28 days before; a week or month: the
      * four before), each cut at the same point when the number is partial; days before the website's first complete day
-     * of raw data and values without data (a rate without visits) are left out (used out of wanted). A range has no
-     * comparison. The line has the metric per day over the card's last 7 or 30 days, the comparison days marked.
+     * of raw data, days whose raw data is gone although Matomo counted visits for them (imported reports, deleted raw
+     * data; a compared week or month with such a day goes whole) and values without data (a rate without visits) are
+     * left out (used out of wanted). A range has no comparison. The line has the metric per day over the card's last
+     * 7 or 30 days, the comparison days marked; a day without raw data has the value null.
      *
      * @param int $idSite the card's website
      * @param 'day'|'week'|'month'|'range' $period one period of at most the plugin's limit (31 days by default)
@@ -706,7 +877,8 @@ class API extends \Piwik\Plugin\API
         $metrics = new MetricCatalog();
         $limits = (new LimitsProvider())->get();
         // a dashboard loads its cards in parallel: wait for a slot as saved reports do
-        $limits = $limits->withSlotWait(SavedReportTable::slotWait($limits, ReportVisibility::currentContext()['runningTask']));
+        $runningTask = ReportVisibility::currentContext()['runningTask'];
+        $limits = self::withBudget($limits->withSlotWait(SavedReportTable::slotWait($limits, $runningTask)), $runningTask);
         $definition = ExplorationDefinition::fromJson(
             (string) json_encode(SavedStateDefinition::toDefinition($row['state'], $idSite, $dimensions, $metrics, $limits)),
             $idSite,
@@ -769,8 +941,9 @@ class API extends \Piwik\Plugin\API
     /**
      * Deletes a saved exploration (its owner or a super user).
      *
-     * @param int $idSite
-     * @param int $idSaved
+     * @param int $idSite the website the exploration belongs to
+     * @param int $idSaved the saved exploration (getSavedExplorations: id)
+     * @return void nothing; 404 when the user cannot see the exploration, 403 when the user may not delete it
      */
     public function deleteSavedExploration(int $idSite, int $idSaved): void
     {
@@ -788,7 +961,7 @@ class API extends \Piwik\Plugin\API
      * user and question every 10 seconds and 20 a minute per server; switched off with [FeinwerkDataExploration]
      * feedback = 0, and never sent from a test run.
      *
-     * @param int $idSite
+     * @param int $idSite the website the page shows
      * @param string $topic one of PluginFeedback::TOPICS
      * @param string $vote up|down
      * @return array{sent: bool}
@@ -893,6 +1066,15 @@ class API extends \Piwik\Plugin\API
         if ($segment !== '') {
             new Segment($segment, [$idSite]);
         }
+    }
+
+    /**
+     * The call's time budget starts now (Limits::startingAt): its statements and its wait for a slot end near twice the
+     * time limit; a scheduler run (Matomo's e-mails) waits for a slot outside it.
+     */
+    private static function withBudget(Limits $limits, bool $runningTask = false): Limits
+    {
+        return $limits->startingAt(microtime(true), $runningTask ? $limits->slotWait : 0);
     }
 
     /**

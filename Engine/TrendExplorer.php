@@ -18,7 +18,7 @@ use Piwik\Plugins\FeinwerkDataExploration\Definition\Comparison;
 use Piwik\Plugins\FeinwerkDataExploration\Definition\ExplorationDefinition;
 
 /**
- * The trend of an exploration (trend design): the first rows of the table per day or hour, or with comparisons the
+ * The trend of an exploration: the first rows of the table per day or hour, or with comparisons the
  * total of each comparison column per day or hour. A period of one day has hours, a longer one days, counted as the
  * dimensions "Hour" and "Date" count them. Every unit of a line's period is in the result, in order; a unit without
  * data has 0 for counts and sums and no value for the other metrics.

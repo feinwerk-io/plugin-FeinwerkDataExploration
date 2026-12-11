@@ -17,6 +17,10 @@ use Piwik\Container\StaticContainer;
 use Piwik\Db;
 use Piwik\Piwik;
 use Piwik\Plugins\FeinwerkDataExploration\API;
+use Piwik\Plugins\FeinwerkDataExploration\Catalog\DimensionCatalog;
+use Piwik\Plugins\FeinwerkDataExploration\Catalog\MetricCatalog;
+use Piwik\Plugins\FeinwerkDataExploration\Definition\ExplorationDefinition;
+use Piwik\Plugins\FeinwerkDataExploration\Engine\Explorer;
 use Piwik\Plugins\FeinwerkDataExploration\Engine\ExplorationException;
 use Piwik\Plugins\FeinwerkDataExploration\Engine\Limits;
 use Piwik\Plugins\FeinwerkDataExploration\Query\QueryRunner;
@@ -26,7 +30,7 @@ use Piwik\Tests\Framework\Mock\FakeAccess;
 use Piwik\Tests\Framework\TestCase\IntegrationTestCase;
 
 /**
- * The protections of spec section 3: cost check, concurrency, result cache, time limit, periods.
+ * The protections: cost check, concurrency, result cache, time limit, periods.
  *
  * @group FeinwerkDataExploration
  */
@@ -137,6 +141,23 @@ class GuardsTest extends IntegrationTestCase
         $this->assertExplorationError('FeinwerkDataExploration_ErrorTimeoutSuperUser', fn () => $runner->fetchAll($slow), 503);
         FakeAccess::clearAccess(false, [], [1], 'viewer');
         $this->assertExplorationError('FeinwerkDataExploration_ErrorTimeout', fn () => $runner->fetchAll($slow), 503);
+    }
+
+    /** one call's statements share a budget: once it is used up no further statement starts, and the slot is free */
+    public function testAUsedUpBudgetStopsTheNextStatement(): void
+    {
+        $limits = (new Limits(timeoutSeconds: 30))->startingAt(microtime(true) - 61);
+        $definition = ExplorationDefinition::fromJson(self::DEFINITION, 1, new DimensionCatalog(), new MetricCatalog(), $limits);
+        $explorer = new Explorer(new DimensionCatalog(), new MetricCatalog(), $limits);
+
+        $this->assertExplorationError('FeinwerkDataExploration_ErrorTimeoutSuperUser',
+            fn () => $explorer->explore(1, 'day', '2026-03-27', $definition, ''), 503);
+        $this->assertSame([], StaticContainer::get(LockBackend::class)->getKeysMatchingPattern('fwDataExploration%'));
+
+        // a budget with time left runs as before
+        $fresh = (new Limits(timeoutSeconds: 30))->startingAt(microtime(true));
+        $rows = (new Explorer(new DimensionCatalog(), new MetricCatalog(), $fresh))->explore(1, 'day', '2026-03-27', $definition, '');
+        $this->assertSame(1, $rows->getRowsCount());
     }
 
     public function testDateTodayIsAccepted(): void

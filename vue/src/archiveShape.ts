@@ -18,13 +18,56 @@ export function archiveShape(state: Record<string, unknown>, segment: string): s
 
 /**
  * What the page offers for a period an exploration cannot cover: the report of an archived one,
- * opened from its menu place ("open"), or the hint to give it one ("place"); nothing for others.
+ * opened from its menu place ("open"); placed under Explorations and opened in one click for who
+ * may change its place ("show"); else the hint to give it one when saving ("place"); nothing for
+ * others, nor while the page shows a changed setup (the report holds the saved one).
  */
-export function archivedReportHint(saved: SavedExploration|null): ''|'open'|'place' {
-  if (!saved || !saved.archived || saved.kind !== 'table') {
+export function archivedReportHint(
+  saved: SavedExploration|null,
+  changed = false,
+): ''|'open'|'show'|'place' {
+  if (!saved || !saved.archived || saved.kind !== 'table' || changed) {
     return '';
   }
-  return saved.menu ? 'open' : 'place';
+  if (saved.menu) {
+    return 'open';
+  }
+  return saved.canPlace ? 'show' : 'place';
+}
+
+/**
+ * Matomo's hash for the exploration's report page. The report applies the exploration's own
+ * segment itself, so the page's segment goes when it is that one (it would count twice: the report
+ * then runs live and refuses long periods); another segment stays and narrows the report, as on
+ * the report page.
+ */
+export function reportPageHash(
+  hash: Record<string, unknown>,
+  saved: SavedExploration,
+  menu: string,
+): Record<string, unknown> {
+  const next: Record<string, unknown> = {
+    ...hash, category: menu, subcategory: `fwdeSaved${saved.id}`,
+  };
+  const own = saved.segment || '';
+  if (own !== '' && String(hash.segment || '') === own) {
+    next.segment = '';
+  }
+  return next;
+}
+
+/**
+ * Whether the page may show the saved exploration's archived result for a period it refuses: an
+ * archived table without a pivot, nothing compared, and a setup that keeps what shapes its archive
+ * (sort, row limit and view do not change it).
+ */
+export function archivedResultFits(
+  saved: SavedExploration|null,
+  shapeChanged: boolean,
+  comparing: boolean,
+): boolean {
+  return !!saved && !!saved.archived && saved.kind === 'table' && !shapeChanged && !comparing
+    && String((saved.state || {}).fwdePivot || '') === '';
 }
 
 /**
@@ -42,4 +85,16 @@ export function historyLostFrom(
     return '';
   }
   return archiveShape(state, segment) === archiveShape(saved.state, saved.segment || '') ? '' : from;
+}
+
+/**
+ * The page still shows the saved exploration it placed in the menu: opening its report then is
+ * what the user asked for; after they left or opened another one it would pull them away.
+ */
+export function stillShowing(
+  id: number,
+  hash: Record<string, unknown>,
+  unmounted: boolean,
+): boolean {
+  return !unmounted && String(hash.fwdeSaved ?? '') === String(id);
 }

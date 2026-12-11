@@ -26,7 +26,6 @@
             :current="currentSaved"
             :login="login"
             :can-copy="canCopy"
-            :can-manage="canManage"
             @open="openSaved"
             @deleted="loadSavedList()"
           />
@@ -224,7 +223,7 @@ interface Data {
 }
 
 /**
- * The funnel page (spec 3): steps in the hash parameter fwdeSteps, so a link, the back button and
+ * The funnel page: steps in the hash parameter fwdeSteps, so a link, the back button and
  * Matomo's period selector and segment editor drive it as they drive the free-form table.
  */
 export default defineComponent({
@@ -248,8 +247,6 @@ export default defineComponent({
     rawDataFrom: { type: String, default: null },
     canShare: { type: Boolean, default: false },
     canCopy: { type: Boolean, default: false },
-    /** admin access to the website: manage its shared explorations */
-    canManage: { type: Boolean, default: false },
     promo: {
       type: Object as PropType<PromoVariables|null>,
       default: null,

@@ -13,7 +13,7 @@ use Piwik\Date;
 use Piwik\Plugins\FeinwerkDataExploration\Definition\Comparison;
 
 /**
- * The arithmetic of comparison columns (comparison design 3): which kind a column is, shares of a column total for
+ * The arithmetic of comparison columns: which kind a column is, shares of a column total for
  * counts and sums, changes for periods (how the page's period differs from the column's), and the day offset that
  * lines dates up by position.
  */

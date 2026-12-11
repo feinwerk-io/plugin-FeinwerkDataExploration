@@ -4,7 +4,7 @@
  */
 import { MatomoUrl, NumberFormatter, translate } from 'CoreHome';
 import {
-  canRetry, isLargePeriod, isSlow, noSmallerPeriodKey,
+  canRetry, isLargePeriod, isPeriodRefusal, isSlow, noSmallerPeriodKey,
 } from './hints';
 import { rangeFromDay, startsBefore } from './period';
 import { PeriodVisits } from './api';
@@ -58,6 +58,19 @@ export function retryAllowed(error: string): boolean {
     error,
     translate('FeinwerkDataExploration_ErrorBusy'),
     timeout.includes('\u0000') ? timeout.slice(0, timeout.indexOf('\u0000')) : '',
+  );
+}
+
+/** The exploration was refused for its period: too long, or too many visits. */
+export function periodRefused(error: string): boolean {
+  const marker = '\u0000';
+  const keys = [
+    'ErrorPeriodTooLong', 'ErrorTooManyVisits', 'ErrorTooManyVisitsSuperUser',
+    'ErrorLongPeriodTooManyVisits', 'ErrorLongPeriodTooManyVisitsSuperUser',
+  ];
+  return isPeriodRefusal(
+    error,
+    keys.map((key) => translate(`FeinwerkDataExploration_${key}`, marker, marker)),
   );
 }
 

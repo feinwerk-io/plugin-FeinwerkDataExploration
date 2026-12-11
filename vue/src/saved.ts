@@ -6,8 +6,9 @@ import { SavedExploration } from './api';
 import { Limits, parseState, toHashParams } from './state';
 import { Catalog } from './types';
 import { parseSteps, toStepsParam } from './funnelState';
+import { archiveShape } from './archiveShape';
 
-/** The page's state parameters a saved exploration holds (spec section 13; not the period). */
+/** The page's state parameters a saved exploration holds (not the period). */
 export type SavedKind = 'table'|'funnel'|'kpi';
 
 /** A KPI card's settings (KpiCardSettings in PHP). */
@@ -158,6 +159,21 @@ export function groupSaved(
 }
 
 /**
+ * What the manage panel lists: the user's own explorations, and the ones shared by others that
+ * the user may change (delete or place in the menu: admins of the website).
+ */
+export function manageGroups(
+  list: SavedExploration[],
+  login: string,
+): { mine: SavedExploration[], others: SavedExploration[] } {
+  return {
+    mine: list.filter((item) => item.owner === login),
+    others: list.filter((item) => item.owner !== login && item.shared
+      && (item.canDelete || item.canPlace)),
+  };
+}
+
+/**
  * The saved exploration the link points to (fwdeSaved), or null; with a kind, only one of that
  * kind (Matomo's menu keeps the hash, so a table's id can reach the funnel page and the reverse).
  */
@@ -182,19 +198,42 @@ export function findSaved(
 /** where a new saved exploration shows as a report */
 export const DEFAULT_MENU = 'FeinwerkDataExploration_Explorations';
 
+/** The longest description of a saved exploration, in characters (as the server checks it). */
+export const MAX_DESCRIPTION = 500;
+
+/** What a saved exploration says about itself (plain text, '' without a description). */
+export function savedDescription(saved: SavedExploration): string {
+  const text = saved.state ? saved.state.fwdeDescription : '';
+  return typeof text === 'string' ? text : '';
+}
+
 export function dialogDefaults(
   current: SavedExploration|null,
   suggestedName: string,
   canShare: boolean,
-): { name: string, shared: boolean, menu: string } {
+): { name: string, shared: boolean, menu: string, description: string } {
+  // a copy of someone else's exploration keeps its description, as copies to other websites do
+  const description = current ? savedDescription(current) : '';
   if (current && current.canEdit) {
-    return { name: current.name, shared: canShare && current.shared, menu: current.menu || '' };
+    return {
+      name: current.name, shared: canShare && current.shared, menu: current.menu || '', description,
+    };
   }
   return {
     name: (current ? current.name : suggestedName).slice(0, 100),
     shared: false,
     menu: DEFAULT_MENU,
+    description,
   };
+}
+
+/** The saved state with its description (never in the page's link), trimmed; none when empty. */
+export function withDescription(
+  state: Record<string, string>,
+  description: string,
+): Record<string, string> {
+  const text = description.trim();
+  return text ? { ...state, fwdeDescription: text } : state;
 }
 
 /** The saved state with its menu place (never part of the page's link). */
@@ -218,6 +257,24 @@ export function differsFromSaved(
   );
   return normalized(currentParams) !== normalized(saved.state)
     || (saved.segment || '') !== (currentSegment || '');
+}
+
+/**
+ * The page's setup no longer holds what the saved exploration's archive holds (dimensions,
+ * metrics, filters, goal, pivot, segment); sort, row limit and view keep it.
+ */
+export function archiveShapeChanged(
+  saved: SavedExploration,
+  currentParams: Record<string, string>,
+  currentSegment: string,
+  catalog: Catalog,
+  limits: Limits,
+): boolean {
+  const normalized = (params: Record<string, string>) => stateToSave(
+    toHashParams(parseState(params, catalog, limits)),
+  );
+  return archiveShape(normalized(currentParams), currentSegment || '')
+    !== archiveShape(normalized(saved.state), saved.segment || '');
 }
 
 /** A link that names a saved exploration but carries none of its settings (e.g. a bookmark). */

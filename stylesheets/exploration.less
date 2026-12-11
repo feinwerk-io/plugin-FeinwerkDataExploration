@@ -34,6 +34,74 @@
   }
 }
 
+// Narrow screens (one column): the result comes first and the setup opens with its button above it, so the result
+// no longer starts a screen further down. Hidden by a class only, so the pickers and panels keep their state.
+.fwde-page .fwde-setup-toggle {
+  display: none;
+}
+
+@media (max-width: 960px) {
+  .fwde-page .fwde-setup-toggle {
+    display: inline-flex;
+    justify-self: start;
+  }
+
+  .fwde-page .fwde-sidebar--closed {
+    display: none;
+  }
+}
+
+// Wide screens: the Setup button at the start of the result header folds the setup column away, so the result gets
+// the whole width (the narrow screens keep their own button above the result). Hidden by a class only, as there.
+.fwde-page .fwde-setup-fold {
+  flex: 0 0 auto;
+  // its label on the title's baseline, as the heading's other parts
+  align-self: baseline;
+}
+
+@media (max-width: 960px) {
+  .fwde-page .fwde-setup-fold {
+    display: none;
+  }
+}
+
+@media (min-width: 961px) {
+  .fwde-page .fwde-page__layout--folded {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .fwde-page .fwde-page__layout--folded .fwde-sidebar {
+    display: none;
+  }
+}
+
+// Narrow screens: while the setup is open (about a screen and a half tall on phones), a bar at the bottom of the screen
+// leads back to the result; it goes with the setup. Wide screens show the setup beside the result, without the bar.
+.fwde-page .fwde-setup-done {
+  display: none;
+}
+
+@media (max-width: 960px) {
+  .fwde-page .fwde-setup-done {
+    position: fixed;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 50;
+    display: flex;
+    justify-content: center;
+    padding: 8px 16px;
+    border-top: 1px solid @theme-color-border;
+    background: @theme-color-background-contrast;
+    box-shadow: 0 -2px 6px rgba(0, 0, 0, 0.18);
+  }
+
+  // the end of the result stays readable above the bar
+  .fwde-page .fwde-page__layout--setup-open {
+    padding-bottom: 64px;
+  }
+}
+
 // the right column: the result card and, below it, the premium banner (stylesheets/premium.css)
 .fwde-page__content {
   display: flex;
@@ -418,17 +486,28 @@
   line-height: 1.4;
 }
 
-.fwde-manage__table {
-  width: 100%;
-  border-collapse: collapse;
+// one block per exploration: its name and a line about it on the left, its menu place and Delete
+// on the right (below it on phones)
+.fwde-manage__list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
 
-  th,
-  td {
-    padding: 4px 6px 4px 0;
-    border-bottom: 1px solid @theme-color-border;
-    text-align: left;
-    vertical-align: top;
-  }
+.fwde-manage__item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  margin: 0;
+  padding: 8px 0;
+  border-bottom: 1px solid @theme-color-border;
+  list-style: none;
+}
+
+.fwde-manage__main {
+  flex: 1 1 220px;
+  min-width: 0;
 }
 
 .fwde-manage__name {
@@ -437,58 +516,62 @@
   overflow-wrap: anywhere;
 }
 
+.fwde-manage__meta {
+  display: block;
+  line-height: 1.5;
+  color: @theme-color-text-light;
+
+  > span + span::before {
+    content: " \00b7  ";
+  }
+}
+
+// a report that is not archived covers only a short period: in the normal text colour
+.fwde-manage__history--short {
+  color: @theme-color-text;
+}
+
 .fwde-manage__kind,
+.fwde-manage__place,
 .fwde-manage__empty {
   color: @theme-color-text-light;
 }
 
-.fwde-manage__actions {
-  text-align: right;
-  white-space: nowrap;
+.fwde-manage__controls {
+  display: flex;
+  flex: 0 1 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
 
   .fwde-manage__confirm {
-    display: block;
-    margin-bottom: 4px;
+    flex-basis: 100%;
     white-space: normal;
+  }
+
+  // the menu place and Delete on one line
+  .fwde-manage__menu {
+    width: auto;
+    min-width: 12em;
+    max-width: 100%;
   }
 }
 
-// phones: one block per exploration, the menu place at full width
+.fwde-manage__confirm-buttons {
+  display: inline-flex;
+  gap: 6px;
+}
+
 @media (max-width: 600px) {
-  .fwde-manage__table {
-    thead {
-      position: absolute;
-      width: 1px;
-      height: 1px;
-      overflow: hidden;
-      clip: rect(0 0 0 0);
-    }
-
-    tbody,
-    tr,
-    td {
-      display: block;
-      width: 100%;
-    }
-
-    tr {
-      padding: 6px 0;
-      border-bottom: 1px solid @theme-color-border;
-    }
-
-    td {
-      padding: 2px 0;
-      border-bottom: 0;
-    }
+  .fwde-manage__controls {
+    flex-basis: 100%;
+    justify-content: flex-start;
   }
 
-  .fwde-manage__menu {
-    width: 100%;
-  }
-
-  .fwde-manage__actions {
-    text-align: left;
-    white-space: normal;
+  .fwde-manage__controls .fwde-manage__menu {
+    flex: 1 1 auto;
+    min-width: 0;
   }
 }
 
@@ -593,16 +676,32 @@
   gap: 8px;
 }
 
-.fwde-toolbar__limit {
-  display: inline-flex;
+// Save and the ⋮ menu: one group at the right edge, so they wrap together and stay together
+.fwde-toolbar__end {
+  display: flex;
+  flex: 0 0 auto;
+  flex-wrap: nowrap;
   align-items: center;
   gap: 8px;
-  margin: 0;
+  margin-left: auto;
+}
+
+// the row limit at the foot of the result (the table's footer line, or its own under a chart alone), as in Matomo's
+// report footer
+.fwde-rowlimit {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 0 12px;
   color: @theme-color-text-light;
-  font-size: 14px;
+  font-size: 13px;
+  vertical-align: middle;
 
   .fwde-select {
     width: auto;
+    height: 28px;
+    padding: 0 4px;
+    font-size: 13px;
   }
 }
 
@@ -674,7 +773,10 @@
 .fwde-savedialog {
   position: relative;
   flex: 0 0 auto;
-  // stays at the right edge when the header wraps (phones), so the panel opens inside the screen
+}
+
+// the funnel page's Save stands beside its toolbar: at the right edge when the header wraps
+.fwde-card__header > .fwde-savedialog {
   margin-left: auto;
 }
 
@@ -711,6 +813,69 @@
   color: @theme-color-text-light;
   font-size: 13px;
   line-height: 1.4;
+}
+
+// the description of a saved exploration: a few lines, the help line under it
+.fwde-page textarea.fwde-savedialog__description {
+  box-sizing: border-box;
+  width: 100%;
+  height: auto;
+  min-height: 5em;
+  margin: 0;
+  padding: 6px 8px;
+  border: 1px solid @theme-color-border;
+  border-radius: 4px;
+  background: @theme-color-background-base;
+  color: @theme-color-text;
+  font: inherit;
+  font-size: 14px;
+  line-height: 1.4;
+  resize: vertical;
+}
+
+.fwde-savedialog__help {
+  margin: 4px 0 0;
+  color: @theme-color-text-light;
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+// what the open saved exploration is for, below the result header; its line breaks kept
+.fwde-card__description {
+  margin: 0;
+  padding: 10px 16px 0;
+  color: @theme-color-text-light;
+  font-size: 14px;
+  line-height: 1.45;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+// in the manage list: the description below the line of facts, at most three lines
+.fwde-manage__description {
+  display: -webkit-box;
+  margin-top: 2px;
+  overflow: hidden;
+  color: @theme-color-text-light;
+  font-size: 13px;
+  line-height: 1.4;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+}
+
+// below the menu place: unique visitors left out of long periods, the daily sum to add
+.fwde-savedialog__dailysum {
+  margin-top: 8px;
+  font-size: 13px;
+  line-height: 1.4;
+  color: @theme-color-text-light;
+
+  .fwde-savedialog__dailysum-add {
+    display: block;
+    margin-top: 6px;
+  }
 }
 
 .fwde-page .fwde-savedialog__visibility {
@@ -790,6 +955,8 @@
   overflow-x: auto;
   border: 1px solid @theme-color-border;
   border-radius: 4px;
+  // a focused sort button or row menu scrolls clear of the dimension columns that stay in view
+  scroll-padding-left: var(--fwde-stick-width, 0px);
 }
 
 // A wide table shows a shadow on each side that hides columns (TableScroller.vue; without it numbers were
@@ -811,9 +978,38 @@
 }
 
 .fwde-table__frame::before {
-  left: 1px;
+  // after the dimension columns that stay in view: the numbers pass under them there
+  left: ~"calc(1px + var(--fwde-stick-width, 0px))";
   border-radius: 3px 0 0 3px;
   background: linear-gradient(to right, var(--fwde-edge-shadow), transparent);
+}
+
+.fwde-table__frame--sticky-1::before,
+.fwde-table__frame--sticky-2::before,
+.fwde-table__frame--sticky-3::before {
+  border-radius: 0;
+}
+
+// Dimension columns that stay in view while a wide table scrolls sideways (TableScroller.vue, stickyColumns in
+// scrollEdges.ts), as Matomo keeps a report's label column. Matomo's rule for label cells already sets left: 0; the
+// second and third start after the ones before them. Every row state paints these cells opaque (Matomo's cell
+// background, the header shades, the total and Others tints), so the numbers pass under them; the edge shadow (z-index
+// 3) and the row menu's list (20) stay above them. Matomo switches its own sticky label column off below 700 px with
+// position: static !important; these columns stick only where a whole number column fits beside them, also on phones.
+.fwde-table__frame--sticky-1 .fwde-table__table tr > .fwde-table__dimension:nth-child(1),
+.fwde-table__frame--sticky-2 .fwde-table__table tr > .fwde-table__dimension:nth-child(-n+2),
+.fwde-table__frame--sticky-3 .fwde-table__table tr > .fwde-table__dimension:nth-child(-n+3) {
+  position: sticky !important;
+  z-index: 2;
+  left: 0;
+}
+
+.fwde-table__frame .fwde-table__table tr > .fwde-table__dimension:nth-child(2) {
+  left: var(--fwde-stick-2, 0);
+}
+
+.fwde-table__frame .fwde-table__table tr > .fwde-table__dimension:nth-child(3) {
+  left: var(--fwde-stick-3, 0);
 }
 
 .fwde-table__frame::after {
@@ -862,9 +1058,20 @@
   }
 }
 
-// the header's shade, level 1: Matomo sets every table.dataTable th to its base background with !important
+// the header's shade, level 1: Matomo sets every table.dataTable th to its base background with !important. In dark
+// mode Matomo's text reads at only 4.5:1 on it, dimmer than the lighter second line of the joined heading: a brighter
+// text of its own (6.7:1 here, 9.2:1 on the second level)
 .fwde-table table.fwde-table__table thead th {
   background: var(--fwde-head-1) !important;
+
+  .inDarkMode({
+    color: #dfe4e7 !important;
+  });
+}
+
+// the comparison table's dimension heading is no button: its names bold like the sortable headings of the other tables
+.fwde-table table.fwde-compare__table thead th.fwde-table__dimension {
+  font-weight: bold;
 }
 
 // Matomo's report tables align header cells to the right; dimension columns read from the left
@@ -965,6 +1172,11 @@
   white-space: nowrap;
 }
 
+// a long value opens in full on a click or tap (phones have no hover title)
+.fwde-table td.fwde-table__dimension--opens {
+  cursor: pointer;
+}
+
 // Full values (long URLs were shortened until they could not be read): with the switch on, every
 // dimension value shows whole. A short one stays on one line, as when shortened (wrapping it let the table squeeze its
 // column below a word: "Samsun g"); a long one wraps anywhere and keeps at least 12em, so it never runs letter by
@@ -979,6 +1191,83 @@
   max-width: 48em;
   white-space: normal;
   overflow-wrap: anywhere;
+}
+
+// On a phone the dimensions of a row share one column, so a whole metric column stays in view beside them: the first
+// dimension's value on a line of its own, the others below it in the secondary text colour, joined with a dot as the
+// chart joins them (the heading the same way). The line may break after a dot; a short value stays whole, a long one is
+// shortened in the middle to the cell's width (or shows whole, wrapping, once opened) on a line of its own when it does
+// not fit.
+.fwde-table table.fwde-table__table td.fwde-table__joined,
+.fwde-table table.fwde-table__table th.fwde-table__joined {
+  white-space: normal;
+}
+
+// a button centres its text: a dimension heading's lines (the host, the joined column's second line) start at the left
+// like the values below
+.fwde-table th.fwde-table__dimension .fwde-table__sort {
+  text-align: left;
+}
+
+// beside joined dimensions a long metric name ("Visits with this action", "Eindeutige Besucher (Tagessumme)") wraps
+// at its spaces, so its column is no wider than its numbers and longest word, and the numbers and the row menu stay
+// in view; the values stay on one line
+.fwde-table table.fwde-table__table--joined thead th.fwde-table__number {
+  white-space: normal;
+}
+
+.fwde-table table.fwde-table__table--joined thead th.fwde-table__number .fwde-table__sort {
+  text-align: right;
+}
+
+.fwde-table td.fwde-table__joined .fwde-ellipsis,
+.fwde-table td.fwde-table__joined .fwde-fullvalue {
+  display: inline;
+}
+
+.fwde-table td.fwde-table__joined .fwde-ellipsis--long {
+  display: inline-flex;
+  max-width: 100%;
+  vertical-align: top;
+}
+
+.fwde-table td.fwde-table__joined .fwde-table__glue {
+  white-space: nowrap;
+}
+
+.fwde-table .fwde-table__joined .fwde-table__first {
+  display: block;
+}
+
+.fwde-table .fwde-table__joined .fwde-table__second {
+  color: @theme-color-text-lighter;
+}
+
+// on the heading's shade Matomo's lighter text reads at only 3:1 in dark mode
+.fwde-table thead .fwde-table__joined .fwde-table__second {
+  color: var(--fwde-head-second);
+}
+
+// the host all URLs of a dimension share, named once below the heading while the cells show the paths: on one line in a
+// wider table (a column only as wide as short paths takes the host's width); on a phone it breaks after "." and "-"
+// (<wbr>), inside a word only where one part is wider than the column, so a long host never widens the column
+.fwde-table thead .fwde-table__host {
+  display: block;
+  color: var(--fwde-head-second);
+  font-weight: normal;
+  white-space: nowrap;
+}
+
+.fwde-table thead .fwde-table__heading--wraps .fwde-table__host {
+  white-space: normal;
+  overflow-wrap: break-word;
+}
+
+.fwde-table td.fwde-table__joined .fwde-fullvalue--long {
+  display: inline-block;
+  min-width: 0;
+  max-width: 100%;
+  vertical-align: top;
 }
 
 // the switch at the foot of the table: a quiet text
@@ -1009,6 +1298,7 @@
 .fwde-table {
   --fwde-head-1: #dfe4ea;
   --fwde-head-2: #eceff3;
+  --fwde-head-second: @theme-color-text-lighter;
   --fwde-total: #e9f2fb;
   --fwde-divider: #8c97a3;
   --fwde-cell-line: #d5dde4;
@@ -1018,6 +1308,7 @@
   .inDarkMode({
     --fwde-head-1: #34505b;
     --fwde-head-2: #223b44;
+    --fwde-head-second: #bcc4c8;
     --fwde-total: #1d4256;
     --fwde-divider: #7f949d;
     --fwde-cell-line: #33464d;
@@ -1103,6 +1394,18 @@
   --fwde-series-10: #FFD740;
 }
 
+// Dark mode: Matomo's dark magenta, purple and dark blue are hard to see on the dark card (about 2:1), so the chart
+// takes lighter versions of the same hues (4.7:1 and more). Only the chart: the comparison table's dots and every
+// comparison series keep Matomo's colours (its .comparison-series-color[data-name] rule wins over these), so a line
+// still matches its column.
+.fwde-chart {
+  .inDarkMode({
+    --fwde-series-3: #E25A9C;
+    --fwde-series-4: #9F7DF0;
+    --fwde-series-7: #7F8FE6;
+  });
+}
+
 .fwde-chart {
   position: relative;
   margin-bottom: 16px;
@@ -1135,7 +1438,7 @@
   outline-offset: 2px;
 }
 
-// "Bars | Trend" (trend design 3): the view switch's look, next to the metric
+// "Bars | Trend": the view switch's look, next to the metric
 .fwde-chart__type {
   align-self: flex-end;
 }
@@ -1163,6 +1466,14 @@
   margin: 0 0 0 auto;
   color: @theme-color-text-light;
   font-size: 13px;
+}
+
+// the host the bars leave out of their URL labels, once above them
+.fwde-chart__host {
+  margin: 0 0 4px;
+  color: @theme-color-text-light;
+  font-size: 12px;
+  overflow-wrap: anywhere;
 }
 
 .fwde-chart__svg {
@@ -1381,6 +1692,29 @@
   }
 }
 
+// the archived result's notes in one box: a list when there are several, plain text for one
+.fwde-page ul.fwde-archived-notes__list {
+  margin: 0;
+  padding-left: 1.25em;
+
+  > li {
+    list-style-type: disc;
+    margin: 0;
+  }
+
+  > li + li {
+    margin-top: 4px;
+  }
+}
+
+.fwde-page ul.fwde-archived-notes__list--one {
+  padding-left: 0;
+
+  > li {
+    list-style-type: none;
+  }
+}
+
 // Row menu: the last table column, the list placed over the page
 
 .fwde-table__table th.fwde-table__menu,
@@ -1405,7 +1739,8 @@
   min-width: 240px;
 }
 
-.fwde-page .fwde-rowmenu__list .fwde-menu__item {
+.fwde-page .fwde-rowmenu__list .fwde-menu__item,
+.fwde-page .fwde-copybox .fwde-menu__item {
   width: 100%;
   border: 0;
   background: none;
@@ -1694,6 +2029,14 @@
   line-height: 1.3;
 }
 
+// on a phone (dimensions joined in one column) a compared column's name and dates may wrap, so a whole column fits
+// beside the dimensions; so may the metric's name above the compared columns, which would widen them otherwise (a
+// pivot's value headings keep their own rules)
+.fwde-table table.fwde-compare__table.fwde-table__table--joined thead th.fwde-compare__column,
+.fwde-table table.fwde-compare__table.fwde-table__table--joined thead th.fwde-compare__group:not(.fwde-pivot__group) {
+  white-space: normal;
+}
+
 .fwde-compare__dot {
   display: inline-block;
   width: 9px;
@@ -1710,6 +2053,11 @@
   font-size: 12px;
 }
 
+// a heading that wraps on a phone breaks between the words of its period, never inside a date ("2026-" over "11-16")
+.fwde-compare__word {
+  white-space: nowrap;
+}
+
 .fwde-table table.fwde-compare__table tbody tr.fwde-compare__total td {
   font-weight: bold;
   background-color: var(--fwde-total);
@@ -1718,6 +2066,12 @@
 .fwde-compare__cell {
   position: relative;
   vertical-align: top;
+}
+
+// Matomo gives every report cell z-index: 99; positioned, a comparison cell would then cover the dimension columns that
+// stay in view and the edge shadows
+.fwde-table table.fwde-compare__table td.fwde-compare__cell {
+  z-index: 0;
 }
 
 .fwde-compare__extra {
@@ -1846,6 +2200,51 @@
   }
 }
 
+// On narrow screens the setup with the filter summary starts closed: a chip says the table is filtered and opens the
+// filter panel (a row of its own while comparing). Wider screens show the summary in the left column instead.
+.fwde-page .fwde-chip--filters,
+.fwde-page .fwde-card__chips--narrow {
+  display: none;
+}
+
+.fwde-chip--filters {
+  min-height: 24px;
+  border: 0;
+  font-family: inherit;
+  cursor: pointer;
+
+  &:hover {
+    color: @theme-color-text;
+  }
+
+  // the focus comes back here when the filter panel closes: Matomo 5's Materialize would colour it teal, also while
+  // the pointer rests on it (the chip's hover changes only the text, and a tap leaves it hovered on phones)
+  &:focus {
+    background-color: @theme-color-background-lowContrast;
+  }
+}
+
+@media (max-width: 960px) {
+  .fwde-page .fwde-chip--filters {
+    display: inline-flex;
+  }
+
+  .fwde-page .fwde-card__chips--narrow {
+    display: flex;
+  }
+}
+
+// a folded setup hides the summary on wide screens too: the chip says the table is filtered
+@media (min-width: 961px) {
+  .fwde-page .fwde-page__layout--folded .fwde-chip--filters {
+    display: inline-flex;
+  }
+
+  .fwde-page .fwde-page__layout--folded .fwde-card__chips--narrow {
+    display: flex;
+  }
+}
+
 // "Calculate" as the plugin's secondary button (the link colour on the row tint was below 4.5:1),
 // the limit hint on its own line, the metric under the donut's total, an empty result that says what to do
 .fwde-page .fwde-table__others-calculate {
@@ -1959,6 +2358,13 @@
   margin-top: 0;
   padding-top: 0;
   border-top: 0;
+}
+
+// the tip line takes a row of its own below "Open in exploration" and the feedback line (footer variant A); without
+// min-width its one-line sentence set its width, so on a phone the link and the × ran past the screen's edge
+.fwde-saved-footer .fwpromo-line {
+  flex: 1 0 100%;
+  min-width: 0;
 }
 
 .fwde-kpi__title {
@@ -2130,15 +2536,12 @@
   font-size: 13px;
 }
 
+// the header's own text colour: an orange mark read as part of an orange comparison series
 .fwde-compare__rawmark {
   display: inline-block;
   margin-left: 4px;
-  color: #b25e00;
+  color: inherit;
   font-size: 12px;
   vertical-align: middle;
   cursor: help;
-
-  .inDarkMode({
-    color: #ffb74d;
-  });
 }

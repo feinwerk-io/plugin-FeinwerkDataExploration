@@ -22,9 +22,10 @@ use Piwik\Site;
  *
  * The number and every comparison day or period are their own exact queries, the exploration's total row for those
  * days (Explorer::fetchRows totals, its guards and cache); the line is one query, the metric per day. A comparison
- * span before the website's first complete day of raw data (its creation, or the raw-data retention) and a value
- * without data (a rate without visits) are missing: the average takes the others. A refused line leaves the number
- * and the comparison and says why.
+ * span before the website's first complete day of raw data (its creation, or the raw-data retention), a span with a
+ * day whose raw data is gone although Matomo counted its visits (RawDataCoverage), and a value without data (a rate
+ * without visits) are missing: the average takes the others. The line has no value on such days either. A refused
+ * line leaves the number and the comparison and says why.
  */
 final class KpiExplorer
 {
@@ -55,6 +56,7 @@ final class KpiExplorer
         $explorer = new Explorer($this->dimensions, $this->metrics, $this->limits);
         $metric = $settings->metric;
         $earliest = self::earliestDay($idSite);
+        $withoutRaw = $this->daysWithoutRawData($idSite, $value, $spans, $settings->line, substr($nowLocal, 0, 10));
 
         $slot = new LazySlot($this->limits);
         try {
@@ -63,7 +65,7 @@ final class KpiExplorer
             $refused = null;
             foreach ($spans as $span) {
                 $spanValue = null;
-                if ($span->firstDay >= $earliest) {
+                if ($span->firstDay >= $earliest && !self::touches($withoutRaw, $span->firstDay, $span->lastDay)) {
                     try {
                         $spanValue = $this->total($explorer, $idSite, $span, $plain, $dimensions, $segment, $slot, $metric);
                     } catch (ExplorationException $e) {
@@ -78,7 +80,7 @@ final class KpiExplorer
             $lineNote = null;
             if ($settings->line > 0) {
                 try {
-                    $line = $this->line($explorer, $idSite, $value, $settings->line, $plain, $dimensions, $segment, $slot, $metric, $earliest, $period === 'day' ? $spans : []);
+                    $line = $this->line($explorer, $idSite, $value, $settings->line, $plain, $dimensions, $segment, $slot, $metric, $earliest, $withoutRaw, $period === 'day' ? $spans : []);
                 } catch (ExplorationException $e) {
                     $lineNote = $e->getMessage();
                 }
@@ -121,12 +123,13 @@ final class KpiExplorer
 
     /**
      * The metric per day over the line's days (one query), the comparison days marked; days before the earliest
-     * complete day have no value.
+     * complete day and days without their raw data have no value.
      *
+     * @param list<array{0: string, 1: string}> $withoutRaw runs of days without their raw data
      * @param list<KpiSpan> $marked the day comparisons
      * @return list<array{day: string, value: int|float|null, baseline: bool}>
      */
-    private function line(Explorer $explorer, int $idSite, KpiSpan $value, int $days, ExplorationDefinition $definition, array $dimensions, string $segment, LazySlot $slot, string $metric, string $earliest, array $marked): array
+    private function line(Explorer $explorer, int $idSite, KpiSpan $value, int $days, ExplorationDefinition $definition, array $dimensions, string $segment, LazySlot $slot, string $metric, string $earliest, array $withoutRaw, array $marked): array
     {
         $lineDays = KpiCalendar::lineDays($value, $days);
         $window = ExplorationWindow::span($idSite, new KpiSpan($lineDays[0], $value->lastDay, $value->until), $this->limits);
@@ -137,7 +140,7 @@ final class KpiExplorer
         $markedDays = array_map(static fn (KpiSpan $span): string => $span->firstDay, $marked);
         return array_map(static fn (string $day): array => [
             'day' => $day,
-            'value' => $day < $earliest ? null : Explorer::metricValue($metric, $byDay[$day][$metric] ?? null),
+            'value' => $day < $earliest || self::touches($withoutRaw, $day, $day) ? null : Explorer::metricValue($metric, $byDay[$day][$metric] ?? null),
             'baseline' => in_array($day, $markedDays, true),
         ], $lineDays);
     }
@@ -173,6 +176,44 @@ final class KpiExplorer
             'change' => $change,
             'absolute' => $number === null ? null : $number - $baseline,
         ], null];
+    }
+
+    /**
+     * The days of the comparisons and the line whose raw data is gone although Matomo counted visits for them (reports
+     * imported without raw data, a deletion inside the data): first and last day of each run, from one check of the
+     * days from the earliest of them to the card's last day (cached; days up to yesterday). A check that does not
+     * finish (its time limit) leaves nothing out, as before the check existed.
+     *
+     * @param list<KpiSpan> $spans
+     * @param string $today Y-m-d in the website's time zone
+     * @return list<array{0: string, 1: string}>
+     */
+    private function daysWithoutRawData(int $idSite, KpiSpan $value, array $spans, int $lineDays, string $today): array
+    {
+        $first = $value->firstDay;
+        foreach ($spans as $span) {
+            $first = min($first, $span->firstDay);
+        }
+        if ($lineDays > 0) {
+            $first = min($first, KpiCalendar::lineDays($value, $lineDays)[0]);
+        }
+        try {
+            $result = (new RawDataCoverage())->check($idSite, 'range', $first . ',' . $value->lastDay, $today);
+        } catch (ExplorationException) {
+            return [];
+        }
+        return array_merge($result->missingRanges, array_map(static fn (string $day): array => [$day, $day], $result->incompleteDays));
+    }
+
+    /** @param list<array{0: string, 1: string}> $runs */
+    private static function touches(array $runs, string $firstDay, string $lastDay): bool
+    {
+        foreach ($runs as [$from, $to]) {
+            if ($from <= $lastDay && $to >= $firstDay) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** The first day with complete raw data: the website's creation day, or later with deleted raw data. */

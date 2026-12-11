@@ -76,6 +76,33 @@ class SavedReportChartViewTest extends IntegrationTestCase
         $this->assertSame([], array_values(array_diff(array_keys(get_object_vars($view->config)), $declared)), 'dynamic properties');
     }
 
+    /** bars and the donut show the metric chosen for the chart on the page (fwdeChart), as the page's chart does */
+    public function testTheChartShowsTheSavedChartMetric(): void
+    {
+        $chosen = $this->save(['fwdeDims' => 'browser', 'fwdeMetrics' => 'nb_visits,nb_actions', 'fwdeView' => 'chart', 'fwdeChart' => 'nb_actions']);
+        foreach (['graphVerticalBar', 'graphPie'] as $type) {
+            $this->assertSame(['nb_actions'], $this->displayed($type, $chosen), $type);
+        }
+        // a chart metric the exploration no longer has is ignored, as on the page
+        $gone = $this->save(['fwdeDims' => 'browser', 'fwdeMetrics' => 'nb_visits,nb_actions', 'fwdeView' => 'chart', 'fwdeChart' => 'bounce_rate']);
+        $this->assertNotContains('bounce_rate', $this->displayed('graphVerticalBar', $gone));
+    }
+
+    private function save(array $state): int
+    {
+        return (new SavedExplorationStore())->add(1, 'superUserLogin', 'Chart', $state, '', true);
+    }
+
+    /** @return list<string> the metrics the view shows once rendered */
+    private function displayed(string $type, int $id): array
+    {
+        $_GET = array_merge($_GET, ['period' => 'day', 'date' => '2026-03-27', 'idSaved' => $id]);
+        Cache::getTransientCache()->flushAll();
+        $view = \Piwik\ViewDataTable\Factory::build($type, 'FeinwerkDataExploration.getSavedReport', 'FeinwerkDataExploration.getSavedReport', true);
+        $view->render();
+        return array_values(array_diff((array) $view->config->columns_to_display, ['label']));
+    }
+
     /** @return array<string, array{string}> */
     public function views(): array
     {

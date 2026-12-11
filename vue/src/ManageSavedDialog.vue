@@ -4,8 +4,9 @@
 
   Managing saved explorations: the user's own ones, private and shared (deleting from the save
   panel alone was impractical), and, for admins of the website, every one shared by others with
-  its owner. Each with its kind, last change,
-  menu place and Delete after confirming ("for everyone" when shared). Others' private explorations
+  its owner. One block per exploration: its name, a line with its kind, owner, how far back its
+  report reaches (or why it covers only a short period) and its last change, then its menu place
+  and Delete after confirming ("for everyone" when shared). Others' private explorations
   never appear here (the API never lists them), nor shared ones the user may not change. The server
   checks every delete (API::deleteSavedExploration). The delete call comes in as a prop (SavedPicker
   passes it), so this component imports nothing from api.ts.
@@ -22,41 +23,42 @@
       :class="['fwde-manage__group', `fwde-manage__${group.key}`]"
     >
       <h3 class="fwde-manage__heading">{{ translate(group.heading) }}</h3>
-      <table class="fwde-manage__table">
-        <thead>
-          <tr>
-            <th>{{ translate('General_Name') }}</th>
-            <th v-if="group.key === 'others'">
-              {{ translate('FeinwerkDataExploration_ColumnOwner') }}
-            </th>
-            <th>{{ translate('FeinwerkDataExploration_ColumnChanged') }}</th>
-            <th v-if="menuSections.length">
-              {{ translate('FeinwerkDataExploration_ShowInMenu') }}
-            </th>
-            <th>
-              <span class="fwde-visually-hidden">
-                {{ translate('FeinwerkDataExploration_RowActions') }}
-              </span>
-            </th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr
-            v-for="item in group.items"
-            :key="item.id"
-            :data-id="item.id"
-          >
-            <td>
-              <span class="fwde-manage__name">{{ item.name }}</span>
+      <ul class="fwde-manage__list">
+        <li
+          v-for="item in group.items"
+          :key="item.id"
+          class="fwde-manage__item"
+          :data-id="item.id"
+        >
+          <div class="fwde-manage__main">
+            <span class="fwde-manage__name">{{ item.name }}</span>
+            <span class="fwde-manage__meta">
               <span class="fwde-manage__kind">{{ kindText(item, group.key) }}</span>
-            </td>
-            <td v-if="group.key === 'others'">{{ item.owner }}</td>
-            <td>{{ item.updated.slice(0, 10) }}</td>
-            <td v-if="menuSections.length">
+              <span
+                v-if="group.key === 'others'"
+                class="fwde-manage__owner"
+              >{{ translate('FeinwerkDataExploration_ManageBy', item.owner) }}</span>
+              <span
+                v-if="historyText(item)"
+                :class="['fwde-manage__history',
+                         { 'fwde-manage__history--short': isShort(item) }]"
+              >{{ historyText(item) }}</span>
+              <span class="fwde-manage__changed">{{ changedText(item) }}</span>
+            </span>
+            <!-- at most three lines in the list, the whole text as its title -->
+            <span
+              v-if="savedDescription(item)"
+              class="fwde-manage__description"
+              :title="savedDescription(item)"
+            >{{ savedDescription(item) }}</span>
+          </div>
+          <div class="fwde-manage__controls">
+            <template v-if="item.kind === 'table' && menuSections.length">
               <select
-                v-if="item.kind === 'table' && item.canPlace && place"
+                v-if="item.canPlace && place"
                 class="browser-default fwde-select fwde-manage__menu"
                 :aria-label="translate('FeinwerkDataExploration_ShowInMenu')"
+                :title="translate('FeinwerkDataExploration_ShowInMenu')"
                 :value="item.menu || ''"
                 :disabled="busy"
                 @change="changePlace(item, $event)"
@@ -68,19 +70,23 @@
                   :value="section.id"
                 >{{ section.name }}</option>
               </select>
-              <span v-else-if="item.kind === 'table'">{{ sectionName(item.menu) }}</span>
-            </td>
-            <td class="fwde-manage__actions">
-              <template v-if="confirming === item.id">
-                <span class="fwde-manage__confirm">
-                  {{ translate(item.shared
-                    ? 'FeinwerkDataExploration_ManageSharedConfirm'
-                    : 'FeinwerkDataExploration_SavedDeleteConfirm', item.name) }}
-                  <span
-                    v-if="item.kind !== 'funnel'"
-                    class="fwde-manage__deletehint"
-                  >{{ translate('FeinwerkDataExploration_DeleteAlsoRemoves') }}</span>
-                </span>
+              <span
+                v-else
+                class="fwde-manage__place"
+                :title="translate('FeinwerkDataExploration_ShowInMenu')"
+              >{{ sectionName(item.menu) }}</span>
+            </template>
+            <template v-if="confirming === item.id">
+              <span class="fwde-manage__confirm">
+                {{ translate(item.shared
+                  ? 'FeinwerkDataExploration_ManageSharedConfirm'
+                  : 'FeinwerkDataExploration_SavedDeleteConfirm', item.name) }}
+                <span
+                  v-if="item.kind !== 'funnel'"
+                  class="fwde-manage__deletehint"
+                >{{ translate('FeinwerkDataExploration_DeleteAlsoRemoves') }}</span>
+              </span>
+              <span class="fwde-manage__confirm-buttons">
                 <!-- the safe choice first and focused, so Enter never deletes by accident -->
                 <button
                   type="button"
@@ -94,17 +100,17 @@
                   :disabled="busy"
                   @click="confirmDelete(item)"
                 >{{ translate('General_Delete') }}</button>
-              </template>
-              <button
-                v-else-if="item.canDelete"
-                type="button"
-                class="fwde-button fwde-manage__delete"
-                @click="ask(item.id, item.id)"
-              >{{ translate('General_Delete') }}</button>
-            </td>
-          </tr>
-        </tbody>
-      </table>
+              </span>
+            </template>
+            <button
+              v-else-if="item.canDelete"
+              type="button"
+              class="fwde-button fwde-manage__delete"
+              @click="ask(item.id, item.id)"
+            >{{ translate('General_Delete') }}</button>
+          </div>
+        </li>
+      </ul>
     </section>
     <p
       v-if="error"
@@ -116,8 +122,10 @@
 
 <script lang="ts">
 import { defineComponent, PropType } from 'vue';
-import { translate } from 'CoreHome';
+import { Matomo, translate } from 'CoreHome';
 import { MenuSection, SavedExploration } from './api';
+import { formatLongDate } from './format';
+import { manageGroups, savedDescription } from './saved';
 
 interface ManageGroup {
   key: 'mine'|'others';
@@ -150,9 +158,7 @@ export default defineComponent({
   computed: {
     /** the sections with something in them: mine, then the shared ones of others I may change */
     groups(): ManageGroup[] {
-      const mine = this.saved.filter((item) => item.owner === this.login);
-      const others = this.saved.filter((item) => item.owner !== this.login && item.shared
-        && (item.canDelete || item.canPlace));
+      const { mine, others } = manageGroups(this.saved, this.login);
       const groups: ManageGroup[] = [
         { key: 'mine', heading: 'FeinwerkDataExploration_MyExplorations', items: mine },
         { key: 'others', heading: 'FeinwerkDataExploration_SharedByOthers', items: others },
@@ -162,12 +168,49 @@ export default defineComponent({
   },
   methods: {
     translate,
+    savedDescription,
     /** the kind; among my own ones also whether it is shared (all of the others' ones are) */
     kindText(item: SavedExploration, group: string): string {
       const kind = translate(this.kindKey(item));
       return group === 'mine' && item.shared
         ? translate('FeinwerkDataExploration_SavedShared', kind)
         : kind;
+    },
+    /** how far back a table's report reaches, or why it covers only a short period; '' else */
+    historyText(item: SavedExploration): string {
+      const { history } = item;
+      if (!history) {
+        return '';
+      }
+      const from = history.from ? formatLongDate(history.from, Matomo.language) : '';
+      switch (history.state) {
+        case 'archived':
+          return from
+            ? translate('FeinwerkDataExploration_ManageHistoryFrom', from)
+            : translate('FeinwerkDataExploration_ManageHistoryArchived');
+        case 'building':
+          return from
+            ? translate('FeinwerkDataExploration_ManageHistoryBuildingFrom', from)
+            : translate('FeinwerkDataExploration_ManageHistoryBuilding');
+        case 'cap':
+          return translate('FeinwerkDataExploration_ManageHistoryCap', String(history.limit));
+        case 'live':
+          return translate('FeinwerkDataExploration_ManageHistoryLive');
+        case 'off':
+          return translate('FeinwerkDataExploration_ManageHistoryOff');
+        default:
+          return '';
+      }
+    },
+    /** not archived: its report is calculated live, as an exploration */
+    isShort(item: SavedExploration): boolean {
+      return !!item.history && ['cap', 'live', 'off'].includes(item.history.state);
+    },
+    changedText(item: SavedExploration): string {
+      return translate(
+        'FeinwerkDataExploration_ManageChanged',
+        formatLongDate(item.updated.slice(0, 10), Matomo.language),
+      );
     },
     kindKey(item: SavedExploration): string {
       if (item.kind === 'funnel') {
@@ -185,7 +228,7 @@ export default defineComponent({
     ask(confirming: number|null, id: number) {
       this.confirming = confirming;
       this.$nextTick(() => {
-        const row = (this.$el as HTMLElement).querySelector(`tr[data-id="${id}"]`);
+        const row = (this.$el as HTMLElement).querySelector(`[data-id="${id}"]`);
         const target = row ? row.querySelector<HTMLElement>(confirming === null
           ? '.fwde-manage__delete'
           : '.fwde-manage__confirm-no') : null;

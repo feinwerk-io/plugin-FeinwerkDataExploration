@@ -15,6 +15,9 @@ namespace Piwik\Plugins\FeinwerkDataExploration\Archive;
  * row limit that fits the budget (wide explorations keep fewer combinations on every level, the first one included:
  * those with the most of the first metric), memory is checked before each query and before Matomo's rows are built, and
  * a day that does not fit is refused (ArchiveMemoryLimit, on the retry list) before it can take the process down. The budget is `archive_memory_mb`, never more than 80 % of what PHP's memory_limit has left.
+ *
+ * Weeks, months, years and ranges (forPeriod): the sum of the sub-periods may take 70 % of what PHP's memory_limit
+ * leaves, checked after each stored table added; without a limit nothing is checked, as in Matomo's own aggregation.
  */
 final class MemoryBudget
 {
@@ -24,6 +27,9 @@ final class MemoryBudget
     private const MB = 1048576;
 
     private const HEADROOM = 0.8;
+
+    /** the share of what PHP's limit leaves that adding up a period may take; the rest is for storing the sum */
+    private const PERIOD_SHARE = 0.7;
 
     /** @var callable(): int */
     private $usage;
@@ -42,8 +48,11 @@ final class MemoryBudget
     {
         if ($usage === null) {
             // memory freed earlier in the request (Matomo's own archivers) stays with PHP until it is given back: it is
-            // free for the day's rows, so it must not shrink the budget
-            gc_mem_caches();
+            // free for the day's rows, so it must not shrink the budget (a host may disable the function: then the
+            // budget counts that memory as used, stricter but safe)
+            if (function_exists('gc_mem_caches')) {
+                gc_mem_caches();
+            }
             $usage = static fn (): int => memory_get_usage(true);
         }
         $start = $usage();
@@ -53,6 +62,32 @@ final class MemoryBudget
             $bytes = min($bytes, (int) (max(0, $limit - $start) * self::HEADROOM));
         }
         return new self($bytes, $start, $usage);
+    }
+
+    /**
+     * The memory adding up one exploration's week, month, year or range may take: 70 % of what PHP's memory_limit leaves
+     * after freed memory went back; null without a limit (memory_limit = -1: PHP cannot run out, nothing to check).
+     */
+    public static function forPeriod(PhpMemory $php): ?self
+    {
+        $php->freeCaches();
+        $start = $php->usage();
+        $limit = self::parseLimit($php->limit());
+        if ($limit === null) {
+            return null;
+        }
+        return new self((int) (max(0, $limit - $start) * self::PERIOD_SHARE), $start, $php->usage(...));
+    }
+
+    /** refuses adding up a period once the memory taken since the start passes the budget (forPeriod) */
+    public function checkSum(): void
+    {
+        if (($this->usage)() - $this->start > $this->bytes) {
+            throw new ArchiveMemoryLimit(sprintf(
+                'adding up the period needs more than the %d MB PHP\'s memory_limit leaves for it',
+                intdiv(max(0, $this->bytes), self::MB)
+            ));
+        }
     }
 
     /** PHP's memory_limit in bytes ("768M", "1G", "512k", bytes); null: no limit (-1) or none readable */

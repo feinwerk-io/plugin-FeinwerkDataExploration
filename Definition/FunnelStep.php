@@ -12,7 +12,7 @@ namespace Piwik\Plugins\FeinwerkDataExploration\Definition;
 use Piwik\Piwik;
 
 /**
- * One step of a funnel (spec 3): a text condition on one kind of action, a goal of the website, or any goal. Goal steps
+ * One step of a funnel: a text condition on one kind of action, a goal of the website, or any goal. Goal steps
  * have no operator and no value; "anyGoal" has no goal id.
  */
 final class FunnelStep

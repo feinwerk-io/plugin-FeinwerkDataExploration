@@ -315,11 +315,13 @@ class ApiSavedReportTest extends IntegrationTestCase
         $id = $this->save('anna', ['fwdeDims' => 'browser', 'fwdeMetrics' => 'nb_visits']);
 
         $this->assertUnavailable('FeinwerkDataExploration_ErrorPeriodNotSupported', fn () => API::getInstance()->getSavedReport(1, 'day', 'last7', $id));
-        // archived: a long range answers; not archived, it is refused as such
+        // archived: a long range answers; not archived, live as on the page (few visits), and refused as such
+        // beyond the days the page explores (over 366 days)
         $this->assertGreaterThan(0, API::getInstance()->getSavedReport(1, 'range', '2026-02-01,2026-03-27', $id)->getRowsCount());
         \Piwik\Config::getInstance()->FeinwerkDataExploration = ['archive_reports' => 0];
         try {
-            $this->assertUnavailable('FeinwerkDataExploration_ArchiveNotArchived', fn () => API::getInstance()->getSavedReport(1, 'range', '2026-02-01,2026-03-27', $id));
+            $this->assertGreaterThan(0, API::getInstance()->getSavedReport(1, 'range', '2026-02-01,2026-03-27', $id)->getRowsCount());
+            $this->assertUnavailable('FeinwerkDataExploration_ArchiveNotArchived', fn () => API::getInstance()->getSavedReport(1, 'range', '2025-02-01,2026-03-27', $id));
         } finally {
             \Piwik\Config::getInstance()->FeinwerkDataExploration = [];
         }

@@ -56,7 +56,7 @@ describe('the raw data warning', () => {
   };
 
   it('shows one warning box with a line per affected period', () => {
-    const box = mount(RawCoverageWarning, { props: { warning, canCut: false } });
+    const box = mount(RawCoverageWarning, { props: { warning, cut: null } });
 
     expect(box.findAll('.alert-warning')).toHaveLength(1);
     expect(box.find('.fwde-rawcoverage__intro').text()).toBe('Raw data is missing:');
@@ -67,7 +67,7 @@ describe('the raw data warning', () => {
     const box = mount(RawCoverageWarning, {
       props: {
         warning: { intro: 'Raw data is missing for 3 of the period\'s 30 days.', lines: [], beforeData: null },
-        canCut: true,
+        cut: { label: 'Show from November 5, 2026', title: '' },
       },
     });
 
@@ -77,19 +77,24 @@ describe('the raw data warning', () => {
     expect(box.find('button.fwde-rawcoverage__cut').exists()).toBe(true);
   });
 
-  it('offers the cut only when every period can be cut alike, and asks for it', async () => {
-    expect(mount(RawCoverageWarning, { props: { warning, canCut: false } }).find('button').exists()).toBe(false);
+  it('offers the cut only when every period can be cut alike, names it, and asks for it', async () => {
+    expect(mount(RawCoverageWarning, { props: { warning, cut: null } }).find('button').exists()).toBe(false);
 
-    const box = mount(RawCoverageWarning, { props: { warning, canCut: true } });
+    const cut = {
+      label: 'Leave out the first 12 days of each period',
+      title: 'November 13, 2026 to November 30, 2026; November 13, 2025 to November 30, 2025',
+    };
+    const box = mount(RawCoverageWarning, { props: { warning, cut } });
     const button = box.find('button.fwde-rawcoverage__cut');
-    expect(button.text()).toBe('FeinwerkDataExploration_RawCoverageShowComplete');
+    expect(button.text()).toBe(cut.label);
+    expect(button.attributes('title')).toBe(cut.title);
     await button.trigger('click');
     expect(box.emitted('cut')).toHaveLength(1);
   });
 
   it('shows the website\'s first day with data on its own line, also without a warning', () => {
     const box = mount(RawCoverageWarning, {
-      props: { warning: { intro: '', lines: [], beforeData: 'No data before March 3, 2026.' }, canCut: false },
+      props: { warning: { intro: '', lines: [], beforeData: 'No data before March 3, 2026.' }, cut: null },
     });
 
     expect(box.find('.alert-warning').exists()).toBe(false);
@@ -99,7 +104,7 @@ describe('the raw data warning', () => {
 
   it('shows nothing for complete periods', () => {
     const box = mount(RawCoverageWarning, {
-      props: { warning: { intro: '', lines: [], beforeData: null }, canCut: false },
+      props: { warning: { intro: '', lines: [], beforeData: null }, cut: null },
     });
 
     expect(box.find('.alert').exists()).toBe(false);

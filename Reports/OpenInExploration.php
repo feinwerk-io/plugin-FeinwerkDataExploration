@@ -15,7 +15,7 @@ use Piwik\Plugins\FeinwerkDataExploration\Catalog\DimensionCatalog;
 use Piwik\Plugins\FeinwerkDataExploration\Engine\AccessPolicy;
 
 /**
- * Adds "Open in exploration" to selected standard reports (spec 2.1): a datatable action that Matomo 5 shows as an
+ * Adds "Open in exploration" to selected standard reports: a datatable action that Matomo 5 shows as an
  * icon in the report footer and Matomo 6 as an item of the report menu. javascripts/exploreAction.js opens the
  * exploration with the dimension named in the action's second class (fwde-explore--<dimension>).
  */

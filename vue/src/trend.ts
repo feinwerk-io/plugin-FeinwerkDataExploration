@@ -53,7 +53,7 @@ function isOtherPeriod(kind: unknown): boolean {
 }
 
 /**
- * The trend chart (trend design 3): one line per line of getTrend, in its order. The axis has the
+ * The trend chart: one line per line of getTrend, in its order. The axis has the
  * days or hours of line 0 (the page's period); point i of every line is that line's i-th day or
  * hour, so a compared period lines up by position: a shorter one ends early, a longer one is cut.
  */
@@ -106,7 +106,7 @@ export function trendModel(rows: TrendRow[], metric: string, options: TrendOptio
 }
 
 /**
- * A table with one time dimension while comparing (trend design 3): one line per comparison column
+ * A table with one time dimension while comparing: one line per comparison column
  * from the table's values, over the table's rows in time order; the total row is left out.
  */
 export function compareTimeModel(

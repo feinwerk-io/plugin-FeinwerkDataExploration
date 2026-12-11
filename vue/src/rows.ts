@@ -28,7 +28,7 @@ function rowLabelIndexes(row: ResultRow, dimensionCount: number): number[] {
 }
 
 /** the label columns the API marks as without a value ("… not defined") */
-function emptyLabels(row: ResultRow): string[] {
+export function emptyLabels(row: ResultRow): string[] {
   const marked = (row as unknown as { fwde_empty_labels?: unknown }).fwde_empty_labels;
   return Array.isArray(marked) ? marked.map(String) : [];
 }

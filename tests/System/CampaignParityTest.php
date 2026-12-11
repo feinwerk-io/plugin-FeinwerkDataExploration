@@ -66,14 +66,16 @@ class CampaignParityTest extends SystemTestCase
 
         $key = fn (string $label): string => $keepCase ? mb_strtolower($label) : $label;
         $core = [];
+        // spellings that differ only in case add up under one key: Marketing Campaigns Reporting lists them as one row
+        // up to 6.1.1 and as rows of their own since 6.1.2 (keep case on); the counts must match either way
         foreach ($this->coreRows($mcrMethod, 'day', CampaignFixture::DATE) as $label => $row) {
-            $core[$key($label)] = (int) $row['nb_visits'];
+            $core[$key($label)] = ($core[$key($label)] ?? 0) + (int) $row['nb_visits'];
         }
         $ours = [];
         $notDefined = Piwik::translate('FeinwerkDataExploration_NotDefined', [$this->dimensionName($dimension)]);
         foreach ($this->ourRows(['dimensions' => [$dimension], 'metrics' => ['nb_visits']], 'day', CampaignFixture::DATE) as $label => $row) {
             if ($label !== $notDefined) {
-                $ours[$key($label)] = (int) $row['nb_visits'];
+                $ours[$key($label)] = ($ours[$key($label)] ?? 0) + (int) $row['nb_visits'];
             }
         }
         ksort($core);

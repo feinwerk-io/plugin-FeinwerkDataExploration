@@ -51,13 +51,17 @@ Feinwerk Data Exploration answers them directly from the raw data of your websit
   up to the current time on every day it is compared with.
 - **Saved explorations as reports:** every saved exploration is also a Matomo report. Add it to a dashboard, send it
   with Matomo's scheduled email reports or Feinwerk Email Reports Pro, and give it its own menu entry under Visitors,
-  Behaviour, Acquisition, Ecommerce, Goals or Explorations. Reports are calculated from the raw data when they are
-  shown, nothing is archived.
+  Behaviour, Acquisition, Ecommerce, Goals or Explorations. Matomo archives them like its own reports, so they cover
+  weeks, months and years too; short periods not archived yet are calculated from the raw data when they are shown.
+  "Open in exploration" below a report opens it on the exploration page; a period longer than an exploration covers
+  there opens with its last days, and the page says so.
 - **Filters:** every Matomo segment, plus row filters: a dimension contains, does not contain, is, is not, starts
   with, does not start with, ends with or does not end with a text, matches a regular expression, is empty or is not
   empty (empty is what the table shows as "not defined" or "Unknown"); a metric is greater than, at least, less than
   or at most a number. Conditions combine in groups, each group meeting all or any of its conditions and the rows all
-  or any of the groups, for example (A and B) or C: up to 10 conditions in up to 5 groups. The filters are edited in
+  or any of the groups, for example (A and B) or C: up to 10 conditions in up to 5 groups. A number filter picks rows:
+  the total row and the shares (while comparing or with a pivot) and, in a saved report, the rows above the last level
+  count every row, also the hidden ones; a line under the table says so. The filters are edited in
   a panel at the side and run once with "Apply"; the left column lists the applied ones. While you type a value, the
   panel suggests values from Matomo's reports of the period, the most visited first.
 - **Open from your reports:** "Open in exploration" under the standard reports (channels, referrers, keywords,
@@ -97,7 +101,8 @@ not be added up across rows.
 ## Works with
 
 - **Marketing Campaigns Reporting:** campaign source and medium become dimensions, and the campaign name comes from
-  its campaign data, lower-cased when its setting says so, like its reports.
+  its campaign data, lower-cased when its setting says so, like its reports. Values that differ only in upper and
+  lower case are one row (see the FAQ "Why can an exploration differ from an archived report?").
 - **[Feinwerk Channel Grouping](https://plugins.feinwerk.io/en/plugins/FeinwerkChannelGrouping):** the channel group of
   each visit becomes a dimension.
 - **Custom Dimensions:** every active Custom Dimension of the site is available.
@@ -123,18 +128,23 @@ have no raw data of their own, so explorations are not offered there.
 1. Open **Explorations → Free-form table** in the reporting menu, or click **Open in exploration** under a standard
    report (Matomo 6: in the report's menu).
 2. Choose up to three dimensions and the metrics on the left, and if you like a dimension under **Columns (pivot)**
-   with the number of its values; the table updates on every change.
+   with the number of its values; the table updates on every change. On narrow screens the result comes first,
+   **Setup** above it opens these choices, and a chip such as "2 filters" next to the period shows that row filters
+   apply. On wide screens **Setup** at the start of the result's header folds the choices away, so the table gets the
+   whole width; the page keeps it so for your next visit, and a second click shows them again.
 3. Use the period selector and the segment editor of Matomo as usual (up to 31 days, and up to 12 months while the
    period has at most 200,000 visits).
 4. Add row filters (**Add filter** opens a panel at the side, **Add group** combines conditions in groups, **Apply**
    runs them), sort by a column, choose the
    number of rows, and switch between table, chart or both. The menu at the end of each row filters to it, breaks it
    down or shows its visits. The result's title is followed by the period and the segment it covers.
-5. Export the table as CSV or TSV, or copy the link to share the exploration with colleagues who can see the site.
+5. Export the table as CSV or TSV, or copy the link (in the ⋮ menu of the result) to share the exploration with
+   colleagues who can see the site. The number of rows is chosen at the foot of the table, next to the row count.
 6. Click **Save** at the top of the result to keep the exploration (a panel opens at the side): for yourself only,
    or, with write access to the website, for everyone who may use explorations on it. **Show in menu** chooses where it
-   gets its own menu entry as a report (or "Not in the menu"). Saved explorations open from the list at the top of the
-   left column.
+   gets its own menu entry as a report (or "Not in the menu"). An optional **Description** (up to 500 characters) says
+   what the report shows or which campaign it belongs to: it appears under the result's title, in **Manage
+   explorations** and as the report's help text. Saved explorations open from the list at the top of the left column.
 
 **Comparing:** on **Explorations → Free-form table**, compare a saved segment with the compare icon in the segment
 list, or a period with "Compare to" in the date picker. The table then shows, for each metric, one column for your own
@@ -150,13 +160,20 @@ total of that column per day). Exports contain every column.
 gone while Matomo's reports still count visits on them: raw data deleted with "Delete old raw data" (Administration →
 Privacy → Anonymize data) or by hand, and reports imported without raw data. The first day left after such a deletion
 counts as incomplete when it lost visits. A warning above the result names each affected period with its missing days,
-and the header of its comparison column carries a mark. When every period begins with the gap, **Show only complete
-days** moves all of them to the same later day, so they stay equally long. Days before the website's first data are not
+and the header of its comparison column carries a mark. When every period begins with the gap, a button moves all of
+them to the same later day, so they stay equally long: **Show from** with the new first day, or while comparing periods
+**Leave out the first days of each period** with their number (the new periods show when you point at it). Days before the website's first data are not
 missing; a line below the warning names the first day with data. Not seen: raw data missing for only some hours of a
 later day, and visits deleted with Matomo's GDPR tools, which Matomo also takes out of its reports. The check reads
 Matomo's day archives and looks up one row per day in the raw data, so it takes about the same time on any website size.
-A saved exploration that is calculated from the raw data (not read from Matomo's archive) says the same in a note under
-its table.
+A saved exploration that is calculated from the raw data (not read from Matomo's archive) says the same in a note above
+its table. A saved exploration read from Matomo's archive names the days its archive built from incomplete raw data:
+when Matomo builds a day of the exploration's history after its own reports of that day, the plugin compares the
+visits in the raw data with the visits Matomo counted for the day. It marks the first day left after "Delete old raw
+data" when it lost visits, and days without any raw data that Matomo still archives (websites whose data is
+imported). As on the exploration page, a day later in the raw data is not marked. A report for a segment shows no such
+note. Days built before the plugin's update that brought this check are not checked again. When Matomo archives a day
+anew for all its reports, it counts the same raw data itself and the mark goes.
 
 **Trend:** in the chart, switch from **Bars** to **Trend**. The first 5 rows of the table, in its sort and with its
 filters, become lines over the days of the period, or over the hours when the period is a single day, counted in the
@@ -166,8 +183,9 @@ choice is part of the link and of saved explorations.
 
 **Settings** (super users, **Administration → System → General settings → Feinwerk Data Exploration**): the longest
 period (up to 31 days), the row limit, the query time limit, the largest number of visits per exploration, the visits up
-to which longer periods of up to 12 months are explored (200,000; 0 turns them off; above it, saved reports of up to 31
-days read Matomo's archive where they would be calculated live), whether to use the read replica,
+to which longer periods of up to 12 months are explored (200,000; 0 turns them off), the visits above which saved
+reports of up to 31 days that read actions use Matomo's archive where they would be calculated live (200,000; 0: only
+when a live calculation stops), whether to use the read replica,
 and the role that may use explorations (default: view access).
 
 **Feedback and support:** below the result you can tell us whether the exploration is helpful (thumbs up or down).
@@ -183,8 +201,9 @@ feedback = 0
 With `enable_internet_features = 0` in Matomo's `[General]` section nothing is sent either, and the question is not
 shown. "Support" opens the Feinwerk contact form in a new tab.
 
-**Tips from Feinwerk:** below the result, users with admin access to at least one website and super users see one short
-line with a tip on another Feinwerk offer, for example Feinwerk Campaign Manager or Matomo hosting. It appears only in
+**Tips from Feinwerk:** below the result, and below a saved exploration's report on its own menu page (not in dashboard
+widgets), users with admin access to at least one website and super users see one short line with a tip on another
+Feinwerk offer, for example Feinwerk Campaign Manager or Matomo hosting. It appears only in
 Matomo's interface, never in exports, API results, email reports or embedded widgets, and never for a Feinwerk plugin
 you already have installed. Without Feinwerk Campaign Manager, the campaigns tip offers this free plugin (for super
 users in the Feinwerk Connector's window inside Matomo where the connector offers one, otherwise on its store page);
@@ -237,7 +256,7 @@ The same line in the section `[FeinwerkMarketplaceConnector]` hides it for all F
 - Explorations read the raw data Matomo already stores for the chosen website and period, with your Matomo segment and
   your Matomo access rights. Nothing is tracked in addition, and visitor data never leaves your Matomo.
 - Results, visit counts and filter values are kept in Matomo's cache for a short time (one hour for past periods, five
-  minutes when today is included). Saved explorations (name, settings, segment) are stored in the table
+  minutes when today is included). Saved explorations (name, description, settings, segment) are stored in the table
   `fw_dataexploration_saved` of your Matomo database and are deleted with their user or website and on uninstall.
 - If Matomo deletes old raw data (Administration, Privacy, Anonymize data), explorations cover only the days that are
   left.

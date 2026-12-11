@@ -102,9 +102,10 @@ class ApiLongPeriodsTest extends IntegrationTestCase
 
     public function testOpenInExplorationKeepsAYearThatFits(): void
     {
-        $this->assertSame(['year', '2025-06-01'], $this->explorable('year', '2025-06-01'));
+        // the third value says whether the period was shortened (the page then says so)
+        $this->assertSame(['year', '2025-06-01', false], $this->explorable('year', '2025-06-01'));
         $this->limits(new Limits(longPeriodVisits: 1));
-        $this->assertSame(['range', '2025-12-01,2025-12-31'], $this->explorable('year', '2025-06-01'));
+        $this->assertSame(['range', '2025-12-01,2025-12-31', true], $this->explorable('year', '2025-06-01'));
     }
 
     /** @return string[] the days of the period with visits, as the exploration's date dimension lists them */
@@ -115,7 +116,7 @@ class ApiLongPeriodsTest extends IntegrationTestCase
         return array_values(array_filter($table->getColumn('label'), static fn ($label): bool => (bool) preg_match('/^\d{4}-\d{2}-\d{2}$/', (string) $label)));
     }
 
-    /** @return array{0: string, 1: string} */
+    /** @return array{0: string, 1: string, 2: bool} period, date and whether it was shortened */
     private function explorable(string $period, string $date): array
     {
         Cache::getTransientCache()->flushAll();

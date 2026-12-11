@@ -11,10 +11,7 @@ namespace Piwik\Plugins\FeinwerkDataExploration\SavedReport;
 
 use Piwik\Columns\Dimension;
 use Piwik\Common;
-use Piwik\Container\StaticContainer;
 use Piwik\DataTable;
-use Piwik\Date;
-use Piwik\Period;
 use Piwik\Piwik;
 use Piwik\Plugin\Report;
 use Piwik\Plugin\ViewDataTable;
@@ -28,10 +25,8 @@ use Piwik\Plugins\CoreVisualizations\Visualizations\JqplotGraph\Pie;
 use Piwik\Plugins\FeinwerkDataExploration\Archive\ArchivedExploration;
 use Piwik\Plugins\FeinwerkDataExploration\Archive\ArchivedExplorations;
 use Piwik\Plugins\FeinwerkDataExploration\Archive\ArchiveSettings;
-use Piwik\Plugins\FeinwerkDataExploration\Archive\HistoryQueue;
 use Piwik\Plugins\FeinwerkDataExploration\Catalog\MetricCatalog;
 use Piwik\Plugins\FeinwerkDataExploration\Definition\ExplorationDefinition;
-use Piwik\Plugins\FeinwerkDataExploration\Engine\RawDataCoverage;
 use Piwik\Plugins\FeinwerkDataExploration\Saved\KpiCardSettings;
 use Piwik\Plugins\FeinwerkDataExploration\Saved\SavedExplorationRules;
 use Piwik\Plugins\FeinwerkDataExploration\Saved\SavedReportTable;
@@ -109,6 +104,9 @@ class SavedReport extends Report
             self::$cards[(int) $saved['idsaved']] = true;
         }
         $this->name = $name;
+        // the description is the report's help text (Matomo shows report documentation as HTML: escaped, its lines kept)
+        $description = SavedExplorationRules::descriptionOf($saved['state'] ?? []);
+        $this->documentation = $description === '' ? null : nl2br(htmlspecialchars($description, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'));
         $this->categoryId = $category;
         // only a placed exploration has its own menu entry; the others are widgets and e-mail reports only
         $this->subcategoryId = $placed ? 'fwdeSaved' . (int) $saved['idsaved'] : null;
@@ -195,7 +193,12 @@ class SavedReport extends Report
     /** the archived exploration of this report for the request's website, null when it is not archived */
     private function archived(): ?ArchivedExploration
     {
-        $idSite = Common::getRequestVar('idSite', 0, 'int');
+        return $this->archivedFor(Common::getRequestVar('idSite', 0, 'int'));
+    }
+
+    /** the archived exploration of this report for a website, null when it is not archived */
+    private function archivedFor(int $idSite): ?ArchivedExploration
+    {
         if ($this->saved === null || $idSite <= 0) {
             return null;
         }
@@ -206,100 +209,71 @@ class SavedReport extends Report
         }
     }
 
-    /** while the exploration's history is queued or Matomo's archiving has yet to build it */
-    private function pendingNote(ArchivedExploration $archived): string
-    {
-        try {
-            return (new HistoryQueue())->isBuilding($archived) ? Piwik::translate('FeinwerkDataExploration_ArchiveHistoryPending') : '';
-        } catch (\Throwable $e) {
-            return '';
-        }
-    }
-
     /**
-     * The report's footer notes for the table it got: while its history is built; from the archive how many days with
-     * visits it holds (when not all) and which metrics it leaves out (their columns go too); answered live, the days
-     * that lack raw data.
-     */
-    private function notes(ViewDataTable $view, DataTable $table, ?ArchivedExploration $archived): string
-    {
-        $notes = [$archived !== null ? $this->pendingNote($archived) : ''];
-        if ($table->getMetadata('fwde_archived')) {
-            $coverage = $table->getMetadata('fwde_archive_coverage');
-            if (is_array($coverage) && count($coverage) === 2) {
-                $notes[] = Piwik::translate('FeinwerkDataExploration_ArchiveCoverage', [(int) $coverage[0], (int) $coverage[1]]);
-            }
-            $leftOut = $table->getMetadata(SavedReportTable::LEFT_OUT);
-            if (is_array($leftOut) && $leftOut !== []) {
-                $view->config->columns_to_display = array_values(array_diff($view->config->columns_to_display, $leftOut));
-                $notes[] = $this->leftOutNote($leftOut);
-            }
-        } else {
-            $notes[] = $this->rawCoverageNote();
-        }
-        return trim(implode(' ', array_filter($notes)));
-    }
-
-    /**
-     * The metrics an archived period leaves out (unique visitors cannot be added up across days) and the metric that adds
-     * up the days instead, named as in this report (with an action dimension: "with this action").
+     * The report's notes for the table it got: above the table what its figures lack, to read first; below it the
+     * metrics an archived period leaves out (their columns go too, on every level) and how number conditions count. Built by SavedReportNotes, which
+     * API.getProcessedReport also uses for e-mails and API clients.
      *
-     * @param list<string> $leftOut metric ids
+     * @param bool $withText false for a deeper level: its columns only, no notes
+     * @return array{0: string, 1: string} header and footer note
      */
-    private function leftOutNote(array $leftOut): string
+    private function notes(ViewDataTable $view, DataTable $table, ?ArchivedExploration $archived, bool $withText): array
     {
-        $names = array_map(fn (string $id): string => (string) ($this->metricNames[$id] ?? $id), $leftOut);
-        $withAction = in_array(Piwik::translate('FeinwerkDataExploration_UniqueVisitorsWithThisAction'), $names, true);
-        $dailySum = Piwik::translate($withAction ? 'FeinwerkDataExploration_SumDailyUniqVisitorsWithThisAction' : 'FeinwerkDataExploration_MetricSumDailyUniqVisitors');
-        return Piwik::translate('FeinwerkDataExploration_ArchiveLeftOut', [implode(', ', $names), $dailySum]);
+        $leftOut = $table->getMetadata('fwde_archived') ? $table->getMetadata(SavedReportTable::LEFT_OUT) : null;
+        if (is_array($leftOut) && $leftOut !== []) {
+            $shown = array_values(array_diff($view->config->columns_to_display, $leftOut));
+            // a chart whose one metric is left out shows the exploration's other metrics (Matomo's chart would fall back
+            // to visits, which the exploration may not even have)
+            if ($shown === ['label']) {
+                $shown = array_merge(['label'], array_values(array_diff(array_keys($this->metricNames), $leftOut)));
+            }
+            $view->config->columns_to_display = $shown;
+        }
+        if (!$withText) {
+            return ['', ''];
+        }
+        $built = $this->notesFor(
+            Common::getRequestVar('idSite', 0, 'int'),
+            Common::getRequestVar('period', '', 'string'),
+            Common::getRequestVar('date', '', 'string'),
+            $table,
+            $archived
+        );
+        // Matomo renders both messages as HTML: the texts go in escaped; what the figures lack (days, combinations, raw
+        // data) is a warning in Matomo's yellow alert, that the history is being built an information in its info
+        // alert (the plain header message is light grey, too faint to read)
+        $header = [];
+        $warnings = [];
+        $footer = [];
+        foreach ($built['notes'] as $note) {
+            $text = htmlspecialchars(trim((string) $note['text']), ENT_NOQUOTES | ENT_SUBSTITUTE, 'UTF-8');
+            if (in_array($note['type'], [SavedReportNotes::LEFT_OUT, SavedReportNotes::NUMBER_CONDITIONS], true)) {
+                $footer[] = $text;
+            } elseif (in_array($note['type'], SavedReportNotes::WARNINGS, true)) {
+                $warnings[] = $text;
+            } else {
+                $header[] = $text;
+            }
+        }
+        $header = implode(' ', array_filter($header));
+        if ($header !== '') {
+            $header = '<div class="alert alert-info">' . $header . '</div>';
+        }
+        if ($warnings !== []) {
+            $header .= '<div class="alert alert-warning">' . implode(' ', $warnings) . '</div>';
+        }
+        return [$header, implode(' ', array_filter($footer))];
     }
 
     /**
-     * Under a period answered live from the raw data (the caller asks only then; the archive keeps the days it holds):
-     * how many of its days lack raw data (deleted, or imported days that never had any), so its figures are too low.
-     * Empty for complete periods, several periods and when the check fails.
+     * The notes of this report for a first-level table it answered (SavedReportNotes::build), with its metric names.
+     *
+     * @param ArchivedExploration|null $archived the exploration's archive when known; looked up when not given
+     * @return array{source: string, notes: list<array<string, mixed>>}
      */
-    private function rawCoverageNote(): string
+    public function notesFor(int $idSite, string $period, string $date, DataTable $table, ?ArchivedExploration $archived = null): array
     {
-        $idSite = Common::getRequestVar('idSite', 0, 'int');
-        $period = Common::getRequestVar('period', '', 'string');
-        $date = Common::getRequestVar('date', '', 'string');
-        if ($idSite <= 0 || $period === '' || $date === '' || Period::isMultiplePeriod($date, $period)) {
-            return '';
-        }
-        try {
-            $result = StaticContainer::get(RawDataCoverage::class)->check($idSite, $period, $date);
-            if ($result->isComplete()) {
-                return '';
-            }
-            if ($result->noRawData) {
-                return Piwik::translate('FeinwerkDataExploration_RawCoverageNoneNote');
-            }
-            $days = [];
-            foreach ($result->missingRanges as [$from, $to]) {
-                $days[] = $from === $to ? self::day($from)
-                    : Piwik::translate('FeinwerkDataExploration_RawCoverageRange', [self::day($from), self::day($to)]);
-            }
-            foreach ($result->incompleteDays as $day) {
-                $days[] = Piwik::translate('FeinwerkDataExploration_RawCoverageIncomplete', self::day($day));
-            }
-            // an incomplete day lacks raw data too: it counts with the missing ones
-            $affected = $result->missingDays() + count($result->incompleteDays);
-            $periodDays = (int) round((strtotime($result->last . ' 00:00:00 UTC') - strtotime($result->first . ' 00:00:00 UTC')) / 86400) + 1;
-            if ($affected >= $periodDays) {
-                // every day lacks raw data: the days are named, not counted ("1 of the period's 1 days")
-                return Piwik::translate('FeinwerkDataExploration_RawCoverageReportNoteAll', implode(', ', $days));
-            }
-            return Piwik::translate('FeinwerkDataExploration_RawCoverageReportNote', [$affected, $periodDays, implode(', ', $days)]);
-        } catch (\Throwable $e) {
-            return '';
-        }
-    }
-
-    /** a day (Y-m-d) in the user's language, short form ("Mar 4, 2026") */
-    private static function day(string $day): string
-    {
-        return Date::factory($day)->getLocalized(Date::DATE_FORMAT_SHORT);
+        return (new SavedReportNotes())->build($idSite, $archived ?? $this->archivedFor($idSite), trim($period), trim($date), $table, $this->metricNames);
     }
 
     public function configureReportMetadata(&$availableReports, $infos)
@@ -441,9 +415,14 @@ class SavedReport extends Report
         $view->config->show_goals = false;
         // the notes come with the data: whether the archive answered (also after a refused live run) and what it lacks
         $view->config->filters[] = function (DataTable\DataTableInterface $table) use ($view, $archived): void {
-            $note = $table instanceof DataTable ? $this->notes($view, $table, $archived) : '';
-            if ($note !== '') {
-                $view->config->show_footer_message = $note;
+            // an expanded row is a table of its own in this report: the notes stand once, above the first level
+            $first = !$table instanceof DataTable || (int) $table->getMetadata(SavedReportTable::LEVEL) <= 1;
+            [$header, $footer] = $table instanceof DataTable ? $this->notes($view, $table, $archived, $first) : ['', ''];
+            if ($header !== '') {
+                $view->config->show_header_message = $header;
+            }
+            if ($footer !== '') {
+                $view->config->show_footer_message = $footer;
             }
         };
         // a dashboard widget (widget=1) has a header with the name: no second title; the report's own menu page keeps
@@ -475,6 +454,12 @@ class SavedReport extends Report
         }
         $view->config->columns_to_display = array_merge(['label'], array_keys($this->metricNames));
         $state = $this->saved['state'];
+        // bars and the donut show the metric chosen for the chart on the page, as the page's chart does (a metric the
+        // exploration no longer has is ignored there too); the chart's own metric picker still changes it
+        $chartMetric = (string) ($state['fwdeChart'] ?? '');
+        if (($view instanceof Bar || $view instanceof Pie) && isset($this->metricNames[$chartMetric])) {
+            $view->config->columns_to_display = ['label', $chartMetric];
+        }
         $sort = (string) ($state['fwdeSort'] ?? '');
         if ($sort !== '') {
             $view->requestConfig->filter_sort_column = in_array($sort, ExplorationDefinition::LABEL_COLUMNS, true) ? 'label' : $sort;

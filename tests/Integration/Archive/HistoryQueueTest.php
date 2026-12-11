@@ -235,6 +235,41 @@ class HistoryQueueTest extends IntegrationTestCase
         $this->assertTrue($queue->isBuilding($other), 'another exploration of the website keeps its own state');
     }
 
+    /**
+     * the manage list's history of each exploration, in one lookup per website: whether it is still being built, and the
+     * first day of its queued history (from the run that queued it; a changed exploration waits for its next run). An
+     * exploration the hourly run has not seen yet, or not in its current version, is still being built: its history is
+     * to come, and the records of its version hold no day yet.
+     */
+    public function testStates(): void
+    {
+        [$e, $other] = $this->explorations([$this->save(1), $this->save(1, 'deviceType')]);
+        $queue = $this->queue();
+        $toCome = ['building' => true, 'from' => null];
+        $this->assertSame([$e->idSaved => $toCome, $other->idSaved => $toCome], $queue->states(1, [$e, $other]), 'not known to the queue yet');
+
+        $queue->reconcile([$e, $other]);
+        $this->assertSame(['building' => true, 'from' => null], $queue->states(1, [$e])[$e->idSaved], 'queued');
+
+        $queue->run([$e, $other], new ArchiveSettings(historyMonths: 1), self::TODAY);
+        $this->assertSame(['building' => true, 'from' => '2026-02-15'], $queue->states(1, [$e])[$e->idSaved], 'its days wait for core:archive');
+
+        Db::query('DELETE FROM ' . Common::prefixTable('archive_invalidations') . ' WHERE report = ?', [$e->recordName()]);
+        $states = $queue->states(1, [$e, $other]);
+        $this->assertSame(['building' => false, 'from' => '2026-02-15'], $states[$e->idSaved], 'archived');
+        $this->assertTrue($states[$other->idSaved]['building'], 'another exploration keeps its own state');
+
+        // a changed exploration starts its history again: no first day until its next run
+        $this->store->update($e->idSaved, 'Exploration', ['fwdeDims' => 'browser', 'fwdeMetrics' => 'nb_visits,nb_actions'], '', true);
+        $changed = $this->explorations([$e->idSaved])[0];
+        $this->assertSame(['building' => true, 'from' => null], $queue->states(1, [$changed])[$e->idSaved], 'changed, before its next run');
+        $queue->reconcile([$changed, $other]);
+        $this->assertSame(['building' => true, 'from' => null], $queue->states(1, [$changed])[$e->idSaved]);
+        // a deleted one leaves no first day behind
+        $queue->reconcile([$other]);
+        $this->assertSame([], \Piwik\Option::getLike('fw_dataexploration.archive_from.' . $e->idSaved));
+    }
+
     /** a report says while its history is queued or built */
     public function testPendingNoteInTheView(): void
     {
@@ -246,12 +281,13 @@ class HistoryQueueTest extends IntegrationTestCase
         try {
             Cache::getTransientCache()->flushAll();
             $view = \Piwik\ViewDataTable\Factory::build('table', 'FeinwerkDataExploration.getSavedReport', 'FeinwerkDataExploration.getSavedReport', true);
-            // the footer notes come with the data
+            // the notes come with the data
             $view->render();
         } finally {
             unset($_GET['idSite'], $_GET['period'], $_GET['date'], $_GET['idSaved']);
         }
-        $this->assertStringContainsString(\Piwik\Piwik::translate('FeinwerkDataExploration_ArchiveHistoryPending'), (string) $view->config->show_footer_message);
+        // above the table, with the coverage it explains
+        $this->assertStringContainsString(\Piwik\Piwik::translate('FeinwerkDataExploration_ArchiveHistoryPending'), (string) $view->config->show_header_message);
     }
 
     private function queue(?callable $rawDataStart = null): HistoryQueue

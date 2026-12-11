@@ -6,7 +6,8 @@
   them a wide table was cut at the card's edge with no cue, a cut number read as a
   whole one). The shadows follow the scrolling, the box's size and the table's width. It reports
   whether the table fits and the box's width ("layout", once per change), so the table can choose
-  how wide its first dimension is.
+  how wide its first dimension is. While the table scrolls sideways its leading dimension columns
+  stay in view (stickyColumns), measured from the first body row's cells.
 -->
 <template>
   <div
@@ -14,12 +15,14 @@
     :class="{
       'fwde-table__frame--more-left': edges.left,
       'fwde-table__frame--more-right': edges.right,
+      [`fwde-table__frame--sticky-${sticky.count}`]: sticky.count > 0,
     }"
+    :style="stickyStyle"
   >
     <div
       ref="scroller"
       class="fwde-table__scroller"
-      @scroll.passive="measure"
+      @scroll.passive="measureEdges"
     >
       <slot />
     </div>
@@ -28,7 +31,9 @@
 
 <script lang="ts">
 import { defineComponent } from 'vue';
-import { ScrollEdges, scrollEdges } from './scrollEdges';
+import {
+  ScrollEdges, scrollEdges, StickyColumns, stickyColumns,
+} from './scrollEdges';
 
 export default defineComponent({
   emits: ['layout'],
@@ -38,7 +43,21 @@ export default defineComponent({
       /** the last layout reported ("overflow|width") */
       reported: '',
       observer: null as ResizeObserver|null,
+      sticky: { count: 0, lefts: [], width: 0 } as StickyColumns,
     };
+  },
+  computed: {
+    /** where the second and third kept columns start, and the kept width for the edge shadow */
+    stickyStyle(): Record<string, string>|undefined {
+      if (!this.sticky.count) {
+        return undefined;
+      }
+      const style: Record<string, string> = { '--fwde-stick-width': `${this.sticky.width}px` };
+      this.sticky.lefts.slice(1).forEach((left, i) => {
+        style[`--fwde-stick-${i + 2}`] = `${left}px`;
+      });
+      return style;
+    },
   },
   mounted() {
     window.addEventListener('resize', this.measure);
@@ -62,7 +81,8 @@ export default defineComponent({
     }
   },
   methods: {
-    measure() {
+    /** scrolling changes only the shadows, never the widths */
+    measureEdges() {
       const scroller = this.$refs.scroller as HTMLElement|undefined;
       if (!scroller) {
         return;
@@ -71,10 +91,33 @@ export default defineComponent({
       if (next.left !== this.edges.left || next.right !== this.edges.right) {
         this.edges = next;
       }
+    },
+    /** which dimension columns stay in view, from the first body row (each cell is its column) */
+    measureSticky(scroller: HTMLElement, overflow: boolean) {
+      const row = scroller.querySelector('tbody tr');
+      const cells = row ? Array.from(row.children) as HTMLElement[] : [];
+      const widths = (name: string) => cells.filter((cell) => cell.classList.contains(name))
+        .map((cell) => cell.getBoundingClientRect().width);
+      const numbers = widths('fwde-table__number');
+      const menu = widths('fwde-table__menu').reduce((sum, width) => sum + width, 0);
+      // the widest number column, or the last one with the row menu after it at the table's end
+      const room = Math.max(0, ...numbers, numbers.length ? numbers[numbers.length - 1] + menu : 0);
+      const next = stickyColumns(widths('fwde-table__dimension'), room, scroller.clientWidth, overflow);
+      if (JSON.stringify(next) !== JSON.stringify(this.sticky)) {
+        this.sticky = next;
+      }
+    },
+    measure() {
+      const scroller = this.$refs.scroller as HTMLElement|undefined;
+      if (!scroller) {
+        return;
+      }
+      this.measureEdges();
       const layout = {
         overflow: scroller.scrollWidth - scroller.clientWidth > 1,
         width: scroller.clientWidth,
       };
+      this.measureSticky(scroller, layout.overflow);
       const key = `${layout.overflow}|${layout.width}`;
       if (key !== this.reported) {
         this.reported = key;

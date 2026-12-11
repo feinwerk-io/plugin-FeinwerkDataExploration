@@ -15,7 +15,7 @@ use Piwik\Plugins\FeinwerkDataExploration\Engine\ExplorationException;
 use Piwik\Plugins\FeinwerkDataExploration\Engine\Limits;
 
 /**
- * The comparison columns of getExploration (comparison design, section 5): the columns after the own one, each a
+ * The comparison columns of getExploration: the columns after the own one, each a
  * segment, a period and a date; free up to 3 columns per metric, the own column included.
  *
  * @group FeinwerkDataExploration

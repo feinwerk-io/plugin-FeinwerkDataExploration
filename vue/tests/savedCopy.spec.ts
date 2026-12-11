@@ -6,7 +6,10 @@ import { mount } from '@vue/test-utils';
 import SavedPicker from '../src/SavedPicker.vue';
 import { copySupport } from '../src/saved';
 
-const core = vi.hoisted(() => ({ translate: (key: string) => key } as Record<string, unknown>));
+const core = vi.hoisted(() => ({
+  translate: (key: string) => key,
+  Matomo: { language: 'en' },
+} as Record<string, unknown>));
 vi.mock('CoreHome', () => core);
 
 const saved = [{
@@ -84,7 +87,7 @@ describe('managing shared explorations in the side panel', () => {
     }];
     const wrapper = mount(SavedPicker, {
       props: {
-        saved: shared, current: null, login: 'anna', canCopy: false, canManage: true,
+        saved: shared, current: null, login: 'anna', canCopy: false,
       },
       attachTo: document.body,
     });
@@ -112,7 +115,7 @@ describe('the manage link without admin access', () => {
   it('shows for a user with explorations of their own, and not without', () => {
     const mine = mount(SavedPicker, {
       props: {
-        saved: [own], current: null, login: 'anna', canCopy: false, canManage: false,
+        saved: [own], current: null, login: 'anna', canCopy: false,
       },
     });
     expect(mine.find('.fwde-saved__manage').text()).toBe('FeinwerkDataExploration_ManageExplorations');
@@ -122,9 +125,20 @@ describe('the manage link without admin access', () => {
         current: null,
         login: 'anna',
         canCopy: false,
-        canManage: false,
       },
     });
     expect(none.find('.fwde-saved__manage').exists()).toBe(false);
+  });
+
+  // an admin with nothing to manage on the website got an empty panel
+  it('shows for an admin only while something can be managed', () => {
+    const empty = mount(SavedPicker, { props: { saved: [], current: null, login: 'anna', canCopy: false } });
+    expect(empty.find('.fwde-saved__manage').exists()).toBe(false);
+    const theirs = mount(SavedPicker, {
+      props: {
+        saved: [{ ...own, owner: 'ben', shared: true }], current: null, login: 'anna', canCopy: false,
+      },
+    });
+    expect(theirs.find('.fwde-saved__manage').exists()).toBe(true);
   });
 });

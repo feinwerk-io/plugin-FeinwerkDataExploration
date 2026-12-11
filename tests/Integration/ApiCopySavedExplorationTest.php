@@ -74,6 +74,17 @@ class ApiCopySavedExplorationTest extends IntegrationTestCase
         }
     }
 
+    public function testTheDescriptionTravelsWithTheCopy(): void
+    {
+        $this->as('anna', [1, 2]);
+        $state = json_encode(['fwdeDims' => 'browser', 'fwdeMetrics' => 'nb_visits', 'fwdeDescription' => "Spring campaign\nlanding pages"]);
+        $id = $this->api()->addSavedExploration(1, 'Browsers', $state)['id'];
+
+        $this->api()->copySavedExploration(1, $id, [2]);
+
+        $this->assertSame("Spring campaign\nlanding pages", $this->onlySaved(2)['state']['fwdeDescription'] ?? null);
+    }
+
     public function testSharedOnlyWithWriteAccess(): void
     {
         $this->as('anna', [1, 2, 3], [1, 2]);

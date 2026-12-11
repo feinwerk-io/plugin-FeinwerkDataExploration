@@ -206,6 +206,7 @@ describe('saving a KPI card in the side panel', () => {
       shared: false,
       asNew: true,
       menu: '',
+      description: '',
       card: {
         metric: 'nb_visits', compare: 'previous', line: 30, change: 'percent',
       },
