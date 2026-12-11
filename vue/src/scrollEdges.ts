@@ -52,3 +52,44 @@ export function roomyAfter(
   }
   return roomy;
 }
+
+/** The leading dimension columns that stay in view while a wide table scrolls sideways. */
+export interface StickyColumns {
+  /** how many of the leading dimension columns stay (0 to 3) */
+  count: number;
+  /** each kept column's distance from the box's left edge (px) */
+  lefts: number[];
+  /** the kept columns' width together (px): the left edge shadow starts after them */
+  width: number;
+}
+
+/** the kept dimension columns take at most this share of the box */
+const STICKY_SHARE = 0.6;
+
+/**
+ * Which leading dimension columns stay in view while the table scrolls sideways (as Matomo keeps
+ * a report's label column): as many as fit into 60 % of the box and still leave `room` beside
+ * them (the widest number column, or the last one with the row menu after it), so every number
+ * can be read whole next to its row's values. None while the table fits, and none when the first
+ * one alone is too wide.
+ */
+export function stickyColumns(
+  dimensionWidths: number[],
+  room: number,
+  boxWidth: number,
+  overflow: boolean,
+): StickyColumns {
+  const lefts: number[] = [];
+  let width = 0;
+  if (overflow) {
+    for (let i = 0; i < dimensionWidths.length; i += 1) {
+      const next = width + dimensionWidths[i];
+      if (next > boxWidth * STICKY_SHARE || next + room > boxWidth) {
+        break;
+      }
+      lefts.push(width);
+      width = next;
+    }
+  }
+  return { count: lefts.length, lefts, width };
+}

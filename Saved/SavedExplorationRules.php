@@ -12,20 +12,22 @@ namespace Piwik\Plugins\FeinwerkDataExploration\Saved;
 use Piwik\Plugins\FeinwerkDataExploration\Engine\ExplorationException;
 
 /**
- * What a saved exploration may hold (spec section 13): a name of 1 to 100 characters and the page's state parameters
+ * What a saved exploration may hold: a name of 1 to 100 characters and the page's state parameters
  * as strings. The state is checked like a link when the exploration is opened (parseState), so here only its shape.
  */
 final class SavedExplorationRules
 {
     public const MAX_PER_USER_AND_SITE = 100;
     public const MAX_NAME = 100;
+    /** The longest description of a saved exploration, in characters. */
+    public const MAX_DESCRIPTION = 500;
     public const STATE_KEYS = [
         'fwdeDims', 'fwdeMetrics', 'fwdeGoal', 'fwdeSort', 'fwdeOrder', 'fwdeLimit', 'fwdeFilters', 'fwdeView', 'fwdeChart',
-        // the chart type (trend design 3)
+        // the chart type
         'fwdeChartType',
         // how the filter groups combine, "all" or "any" (before filter groups: how the filters combined)
         'fwdeMatch',
-        // a funnel (spec 3): its kind and steps; a state without fwdeKind is a free-form table
+        // a funnel: its kind and steps; a state without fwdeKind is a free-form table
         'fwdeKind', 'fwdeSteps',
         // the menu place of a saved exploration as a report (saved reports); never part of the page's link
         'fwdeMenu',
@@ -35,6 +37,8 @@ final class SavedExplorationRules
         'fwdeKpiMetric', 'fwdeKpiCompare', 'fwdeKpiLine', 'fwdeKpiChange',
         // long values shown in full on the exploration page: "1", absent means off
         'fwdeFull',
+        // what the exploration is for, plain text of at most MAX_DESCRIPTION characters; never part of the page's link
+        'fwdeDescription',
     ];
     /**
      * Matomo's reporting sections a saved exploration can have its own menu entry in:
@@ -100,6 +104,9 @@ final class SavedExplorationRules
             if ($key === 'fwdeMenu') {
                 self::checkMenu($value, 'fwdeMenu');
             }
+            if ($key === 'fwdeDescription' && mb_strlen($value, 'UTF-8') > self::MAX_DESCRIPTION) {
+                throw new ExplorationException('FeinwerkDataExploration_ErrorSavedDescription', ['fwdeDescription', self::MAX_DESCRIPTION]);
+            }
         }
         return $state;
     }
@@ -110,6 +117,17 @@ final class SavedExplorationRules
         if ($menu !== '' && !in_array($menu, self::MENU_SECTIONS, true)) {
             throw new ExplorationException('FeinwerkDataExploration_ErrorSavedMenu', [$field, implode(', ', self::MENU_SECTIONS)]);
         }
+    }
+
+    /**
+     * The description of a saved state (plain text, trimmed), '' without one.
+     *
+     * @param array<string, string> $state
+     */
+    public static function descriptionOf(array $state): string
+    {
+        $text = $state['fwdeDescription'] ?? '';
+        return is_string($text) ? trim($text) : '';
     }
 
     /**

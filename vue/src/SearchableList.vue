@@ -47,6 +47,10 @@
                 v-if="item.reason"
                 class="fwde-list__reason"
               >{{ translate(item.reason) }}</span>
+              <span
+                v-else-if="item.note"
+                class="fwde-list__reason fwde-list__note"
+              >{{ item.note }}</span>
             </label>
           </li>
         </ul>
@@ -71,6 +75,8 @@ export interface ListItem {
   reason: string|null;
   /** what the item means, shown as its tooltip */
   description?: string;
+  /** a remark under a choosable item (translated), also in its tooltip */
+  note?: string;
 }
 
 let instances = 0;
@@ -110,6 +116,9 @@ export default defineComponent({
     itemTitle(item: ListItem): string {
       if (item.reason) {
         return `${item.label}: ${translate(item.reason)}`;
+      }
+      if (item.note) {
+        return `${item.label}: ${item.note}`;
       }
       return item.description ? `${item.label}: ${item.description}` : item.label;
     },

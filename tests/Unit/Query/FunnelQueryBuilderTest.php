@@ -16,7 +16,7 @@ use Piwik\Plugins\FeinwerkDataExploration\Query\FunnelQueryBuilder;
 use Piwik\Plugins\FeinwerkDataExploration\Query\QueryContext;
 
 /**
- * The funnel in one statement (spec 4): the shape of the SQL. The counts themselves are proven against a fixture in
+ * The funnel in one statement: the shape of the SQL. The counts themselves are proven against a fixture in
  * ApiFunnelTest.
  *
  * @group FeinwerkDataExploration

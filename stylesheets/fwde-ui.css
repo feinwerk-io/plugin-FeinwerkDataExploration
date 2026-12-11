@@ -12,13 +12,23 @@
     --fwde-ui-text-light: #5f6b76;
     --fwde-ui-border: #d0d7de;
     --fwde-ui-hover: #f1f4f7;
-    --fwde-ui-accent: #1976d2;
-    --fwde-ui-on-accent: #fff;
-    --fwde-ui-focus: #1976d2;
+    --fwde-ui-accent: #006c72;
+    --fwde-ui-focus: var(--theme-color-focus-ring, #0969da);
     --fwde-ui-disabled: #9aa5b1;
     --fwde-ui-danger: #c0322e;
     --fwde-ui-shadow: rgba(0, 0, 0, .22);
     --fwde-ui-backdrop: rgba(0, 0, 0, .35);
+}
+
+/* The accent is the primary button's colour (see .btn.fwde-primary below): the brand colour darkened in light mode, the
+   brand colour itself in dark mode. A custom property takes any value, so the fixed colour above stays only where the
+   browser knows color-mix(). Matomo's focus ring reaches only 2.9:1 on the dark surface: dark mode keeps a lighter one. */
+@supports (color: color-mix(in srgb, #000 50%, #fff)) {
+    .fwde-segmented,
+    .fwde-sidepanel,
+    .fwde-sidepanel__backdrop {
+        --fwde-ui-accent: color-mix(in srgb, var(--theme-color-brand, #43a047) 60%, #000);
+    }
 }
 
 [data-theme-mode="dark"] .fwde-segmented,
@@ -29,8 +39,7 @@
     --fwde-ui-text-light: #aab4be;
     --fwde-ui-border: #3d464f;
     --fwde-ui-hover: #2d3339;
-    --fwde-ui-accent: #6aa9f0;
-    --fwde-ui-on-accent: #0b1620;
+    --fwde-ui-accent: var(--theme-color-brand, #00d7e3);
     --fwde-ui-focus: #8fc0f5;
     --fwde-ui-disabled: #66717c;
     --fwde-ui-danger: #ef7f7c;
@@ -47,8 +56,7 @@
         --fwde-ui-text-light: #aab4be;
         --fwde-ui-border: #3d464f;
         --fwde-ui-hover: #2d3339;
-        --fwde-ui-accent: #6aa9f0;
-        --fwde-ui-on-accent: #0b1620;
+        --fwde-ui-accent: var(--theme-color-brand, #00d7e3);
         --fwde-ui-focus: #8fc0f5;
         --fwde-ui-disabled: #66717c;
         --fwde-ui-danger: #ef7f7c;
@@ -57,7 +65,7 @@
     }
 }
 
-/* Segmented switch: one frame, thin dividers, the chosen option filled with the accent. Height and font size can be set
+/* Segmented switch: one frame, thin dividers, the chosen option outlined in the accent (only primary buttons are filled). Height and font size can be set
    by the place that uses it (--fwde-segmented-height, --fwde-segmented-font). */
 .fwde-segmented {
     display: inline-flex;
@@ -107,8 +115,9 @@
 .fwde-segmented .fwde-segmented__option--active,
 .fwde-segmented .fwde-segmented__option--active:focus,
 .fwde-segmented .fwde-segmented__option--active:hover:not(:disabled) {
-    background: var(--fwde-ui-accent);
-    color: var(--fwde-ui-on-accent);
+    background: var(--fwde-ui-surface);
+    color: var(--fwde-ui-accent);
+    box-shadow: inset 0 0 0 2px var(--fwde-ui-accent);
     font-weight: 600;
 }
 
@@ -118,7 +127,7 @@
 }
 
 .fwde-segmented .fwde-segmented__option--active:focus-visible {
-    outline-color: var(--fwde-ui-on-accent);
+    outline-offset: -5px;
 }
 
 .fwde-segmented .fwde-segmented__option:disabled {
@@ -264,4 +273,83 @@ html.fwde-sidepanel-open body {
 .fwde-page input.fwde-input[aria-invalid="true"] {
     border-color: var(--fwde-ui-danger, #c0322e);
     box-shadow: 0 0 0 1px var(--fwde-ui-danger, #c0322e);
+}
+
+/*
+ * The primary button of the plugin's screens: Matomo's btn plus the class fwde-primary. Matomo's own btn has white text
+ * on the brand colour (about 2.5:1 on Matomo 6); this one stays in the brand colour and reaches at least 4.5:1 on
+ * Matomo 5 and 6: darkened in light mode with white text, as it is in dark mode with dark text, a step further on hover
+ * and focus. The focus ring sits outside the button, on the page's background (in dark mode a lighter one: Matomo's
+ * reaches only 2.9:1 on the dark side panel). Only buttons with the class change, and disabled ones keep Matomo's
+ * disabled colours. A value with var() is accepted when the stylesheet is read and fails only later, so the colours
+ * mixed from the brand stay inside @supports; a browser without color-mix() keeps the fixed colours.
+ */
+.btn.fwde-primary:not(:disabled):not(.disabled):not([disabled]) {
+    background: #006c72;
+    color: #fff !important;
+}
+
+.btn.fwde-primary:not(:disabled):not(.disabled):not([disabled]):hover,
+.btn.fwde-primary:not(:disabled):not(.disabled):not([disabled]):focus {
+    background: #00565b;
+}
+
+.btn.fwde-primary:not(:disabled):not(.disabled):not([disabled]):focus-visible {
+    outline: 2px solid var(--theme-color-focus-ring, #0969da);
+    outline-offset: 2px;
+}
+
+[data-theme-mode="dark"] .btn.fwde-primary:not(:disabled):not(.disabled):not([disabled]) {
+    background: var(--theme-color-brand, #00d7e3);
+    color: #111 !important;
+}
+
+[data-theme-mode="dark"] .btn.fwde-primary:not(:disabled):not(.disabled):not([disabled]):hover,
+[data-theme-mode="dark"] .btn.fwde-primary:not(:disabled):not(.disabled):not([disabled]):focus {
+    background: #33dfe9;
+}
+
+[data-theme-mode="dark"] .btn.fwde-primary:not(:disabled):not(.disabled):not([disabled]):focus-visible {
+    outline-color: #8fc0f5;
+}
+
+@media (prefers-color-scheme: dark) {
+    [data-theme-mode="auto"] .btn.fwde-primary:not(:disabled):not(.disabled):not([disabled]) {
+        background: var(--theme-color-brand, #00d7e3);
+        color: #111 !important;
+    }
+
+    [data-theme-mode="auto"] .btn.fwde-primary:not(:disabled):not(.disabled):not([disabled]):hover,
+    [data-theme-mode="auto"] .btn.fwde-primary:not(:disabled):not(.disabled):not([disabled]):focus {
+        background: #33dfe9;
+    }
+
+    [data-theme-mode="auto"] .btn.fwde-primary:not(:disabled):not(.disabled):not([disabled]):focus-visible {
+        outline-color: #8fc0f5;
+    }
+}
+
+@supports (color: color-mix(in srgb, #000 50%, #fff)) {
+    .btn.fwde-primary:not(:disabled):not(.disabled):not([disabled]) {
+        background: color-mix(in srgb, var(--theme-color-brand, #43a047) 60%, #000);
+    }
+
+    .btn.fwde-primary:not(:disabled):not(.disabled):not([disabled]):hover,
+    .btn.fwde-primary:not(:disabled):not(.disabled):not([disabled]):focus {
+        background: color-mix(in srgb, var(--theme-color-brand, #43a047) 48%, #000);
+    }
+
+    [data-theme-mode="dark"] .btn.fwde-primary:not(:disabled):not(.disabled):not([disabled]):hover,
+    [data-theme-mode="dark"] .btn.fwde-primary:not(:disabled):not(.disabled):not([disabled]):focus {
+        background: color-mix(in srgb, var(--theme-color-brand, #00d7e3) 80%, #fff);
+    }
+}
+
+@media (prefers-color-scheme: dark) {
+    @supports (color: color-mix(in srgb, #000 50%, #fff)) {
+        [data-theme-mode="auto"] .btn.fwde-primary:not(:disabled):not(.disabled):not([disabled]):hover,
+        [data-theme-mode="auto"] .btn.fwde-primary:not(:disabled):not(.disabled):not([disabled]):focus {
+            background: color-mix(in srgb, var(--theme-color-brand, #00d7e3) 80%, #fff);
+        }
+    }
 }

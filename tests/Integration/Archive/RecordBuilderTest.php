@@ -55,6 +55,7 @@ class RecordBuilderTest extends IntegrationTestCase
     {
         unset($_GET['idSite'], $_GET['trigger']);
         Config::getInstance()->FeinwerkDataExploration = [];
+        Config::getInstance()->Segments = ['Segments' => []];
         parent::tearDown();
     }
 
@@ -123,6 +124,8 @@ class RecordBuilderTest extends IntegrationTestCase
 
     public function testPreprocessedSegmentSkipped(): void
     {
+        Config::getInstance()->Segments = ['Segments' => ['browserCode==FF', 'browserCode==FF;deviceType==desktop']];
+        Cache::flushAll();
         $this->site('UTC');
         $this->visits([[self::FIREFOX, self::DAY . ' 10:00:00', 1]]);
         $exploration = $this->exploration($this->save('browser', 'nb_visits'));
@@ -131,9 +134,11 @@ class RecordBuilderTest extends IntegrationTestCase
         $this->assertSame(0, $this->record($exploration->recordName(), false, 'browserCode==FF')->getRowsCount());
 
         // the segment archive above is complete without the record; Matomo does not build it again (the report then
-        // answers live up to 31 days), so the switch is checked with another segment
+        // answers live up to 31 days), so the switch is checked with another pre-processed segment
         Config::getInstance()->FeinwerkDataExploration = ['archive_segments' => 1];
         $this->assertSame(1, $this->record($exploration->recordName(), false, 'browserCode==FF;deviceType==desktop')->getRowsCount());
+        // a segment Matomo does not pre-process is never built, also with archive_segments = 1
+        $this->assertSame(0, $this->record($exploration->recordName(), false, 'browserCode==FF;deviceType==smartphone')->getRowsCount());
     }
 
     /** Matomo 6 no longer trims request values; a single idSites value still names the site */

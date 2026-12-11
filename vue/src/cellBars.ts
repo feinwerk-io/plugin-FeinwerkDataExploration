@@ -49,7 +49,7 @@ type SegmenterClass = new (locale?: string, options?: { granularity: string }) =
 let segmenter: GraphemeSegmenter|null|undefined;
 
 /** The label's characters as a reader sees them: an emoji or a flag is one character. */
-function characters(label: string): string[] {
+export function characters(label: string): string[] {
   if (segmenter === undefined) {
     const { Segmenter } = Intl as unknown as { Segmenter?: SegmenterClass };
     segmenter = typeof Segmenter === 'function'
@@ -79,4 +79,36 @@ export function headAndTail(label: string, tail = 14): [string, string] {
     chars.slice(0, chars.length - tail).join('').replace(/ $/, '\u00a0'),
     chars.slice(chars.length - tail).join('').replace(/^ /, '\u00a0'),
   ];
+}
+
+/** a column whose values are all short enough to show whole (none splits into head and tail) */
+function shortValues(rows: Row[], key: string): boolean {
+  return rows.every((row) => headAndTail(String(row[key] ?? ''))[1] === '');
+}
+
+/**
+ * The dimension columns that are only as wide as their values: every one but the last, always for
+ * short values, for long ones while the table has room. The last dimension takes the free width,
+ * so the dimensions stay together on the left and the metrics follow them.
+ */
+export function fittingDimensions(
+  rows: Row[],
+  keys: string[],
+  roomy: boolean,
+  fullValues: boolean,
+): string[] {
+  return keys.slice(0, -1).filter((key) => (roomy && !fullValues) || shortValues(rows, key));
+}
+
+/**
+ * Long values of a fitting column shown on one line at their natural width (up to the usual 32em),
+ * while the table has room.
+ */
+export function naturalWidth(
+  rows: Row[],
+  keys: string[],
+  roomy: boolean,
+  fullValues: boolean,
+): boolean {
+  return roomy && !fullValues && keys.slice(0, -1).some((key) => !shortValues(rows, key));
 }

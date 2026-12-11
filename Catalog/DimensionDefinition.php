@@ -15,7 +15,7 @@ use Piwik\Plugins\FeinwerkDataExploration\Query\QueryContext;
  * One dimension of the positive list: how to group by it in SQL and how to label its values.
  *
  * Scope "visit" dimensions read log_visit (time dimensions read the action time in action scope); scope "action"
- * dimensions read log_link_visit_action and make the whole query an action query (spec 2.4).
+ * dimensions read log_link_visit_action and make the whole query an action query.
  */
 final class DimensionDefinition
 {

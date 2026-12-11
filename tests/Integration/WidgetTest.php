@@ -141,15 +141,12 @@ class WidgetTest extends IntegrationTestCase
         $this->assertSame(['plugin' => 'FeinwerkDataExploration', 'name' => 'FunnelPage'], $widget->getClientSideComponent());
         $props = $widget->getClientSideProps();
         $this->assertSame(
-            ['idSite', 'maxDays', 'rawDataFrom', 'canShare', 'canCopy', 'canManage', 'feedback', 'premium', 'promo', 'maxSteps'],
+            ['idSite', 'maxDays', 'rawDataFrom', 'canShare', 'canCopy', 'feedback', 'premium', 'promo', 'maxSteps'],
             array_keys($props)
         );
         $this->assertSame(1, $props['idSite']);
         $this->assertSame(3, $props['maxSteps']);
         $this->assertFalse($props['canShare']);
-        $this->assertFalse($props['canManage'], 'a view user does not manage shared explorations');
-        FakeAccess::clearAccess(false, [1], [1], 'admin1');
-        $this->assertTrue($this->widget('getFunnel')->getClientSideProps()['canManage'], 'a site admin does');
         $this->assertTrue($widget->isWide());
         $this->assertFalse($widget->isWidgetizeable());
 

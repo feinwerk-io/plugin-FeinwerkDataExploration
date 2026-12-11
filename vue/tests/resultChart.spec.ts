@@ -411,3 +411,213 @@ describe('ResultChart, lines of a time dimension', () => {
   });
 });
 
+
+describe('ResultChart, bar labels on narrow screens', () => {
+  const threeState = parseState({ fwdeDims: 'channelType,country,browser', fwdeMetrics: 'nb_visits' }, CATALOG, LIMITS);
+  // rows that differ only in the middle dimension: a label cut in the middle made both read "Search E…e Safari"
+  const threeRows: ResultRow[] = [
+    {
+      label: 'Search Engines', secondary_label: 'Smartphone', tertiary_label: 'Mobile Safari', nb_visits: 30,
+    },
+    {
+      label: 'Search Engines', secondary_label: 'Tablet', tertiary_label: 'Mobile Safari', nb_visits: 20,
+    },
+    {
+      label: 'Direct Entry', secondary_label: 'Desktop', tertiary_label: 'Chrome', nb_visits: 10,
+    },
+  ];
+  const bars = async (width: number, extra: Record<string, unknown> = {}) => {
+    const wrapper = mount(ResultChart, {
+      props: {
+        rows: threeRows,
+        state: threeState,
+        catalog: CATALOG,
+        metric: 'nb_visits',
+        actionScope: false,
+        currencySymbol: '$',
+        chartType: 'bar',
+        ...extra,
+      },
+    });
+    await wrapper.setData({ width });
+    return wrapper;
+  };
+
+  it('puts each label on its own line above its bar on a phone, whole when it fits', async () => {
+    const wrapper = await bars(360);
+    const labels = wrapper.findAll('text.fwde-chart__category');
+    expect(labels.map((l) => l.text())).toEqual([
+      'Search Engines · Smartphone · Mobile Safari',
+      'Search Engines · Tablet · Mobile Safari',
+      'Direct Entry · Desktop · Chrome',
+    ]);
+    const rects = wrapper.findAll('rect.fwde-chart__bar');
+    labels.forEach((label, index) => {
+      expect(label.attributes('text-anchor')).toBe('start');
+      // the label's line ends before its bar starts, and the bar before the next label
+      expect(Number(label.attributes('y')) + 7).toBeLessThanOrEqual(Number(rects[index].attributes('y')));
+      if (index + 1 < labels.length) {
+        expect(Number(rects[index].attributes('y')) + Number(rects[index].attributes('height')))
+          .toBeLessThan(Number(labels[index + 1].attributes('y')) - 7);
+      }
+    });
+    // the bars take the width the labels left
+    expect(Number(rects[0].attributes('x'))).toBeLessThan(20);
+  });
+
+  it('keeps every dimension recognisable when a label is longer than the phone line', async () => {
+    const long: ResultRow[] = threeRows.map((row) => ({
+      ...row, label: `${row.label} with a very long channel name`,
+    }));
+    const wrapper = await bars(300, { rows: long });
+    const labels = wrapper.findAll('text.fwde-chart__category').map((l) => l.text());
+    expect(new Set(labels).size).toBe(3);
+    labels.forEach((label) => {
+      expect(label.length).toBeLessThanOrEqual(Math.floor((300 - 4) / 7));
+    });
+    expect(labels[0]).toContain('Smartphone');
+    expect(labels[1]).toContain('Tablet');
+  });
+
+  it('keeps labels beside the bars on wide screens', async () => {
+    const wrapper = await bars(1000);
+    const label = wrapper.find('text.fwde-chart__category');
+    expect(label.attributes('text-anchor')).toBe('end');
+    expect(Number(wrapper.find('rect.fwde-chart__bar').attributes('x'))).toBeGreaterThan(200);
+  });
+
+  // the page's one-column layout (up to 960 pixels wide: phones and tablets), as the stylesheet's media query
+  const pageWidth = (narrow: boolean) => {
+    window.matchMedia = ((query: string) => ({ matches: narrow && query === '(max-width: 960px)' })) as never;
+  };
+  afterEach(() => {
+    delete (window as { matchMedia?: unknown }).matchMedia;
+  });
+
+  it('puts the labels above their bars on a tablet too, whole', async () => {
+    pageWidth(true);
+    for (const width of [640, 900]) {
+      const wrapper = await bars(width);
+      const labels = wrapper.findAll('text.fwde-chart__category');
+      expect(labels.map((l) => l.attributes('text-anchor'))).toEqual(['start', 'start', 'start']);
+      expect(labels.map((l) => l.text())).toEqual([
+        'Search Engines · Smartphone · Mobile Safari',
+        'Search Engines · Tablet · Mobile Safari',
+        'Direct Entry · Desktop · Chrome',
+      ]);
+    }
+  });
+
+  it('keeps the labels beside the bars of a chart under 960 pixels on a wide screen', async () => {
+    pageWidth(false);
+    const wrapper = await bars(800);
+    expect(wrapper.find('text.fwde-chart__category').attributes('text-anchor')).toBe('end');
+    // a chart narrower than a phone line puts them above, wherever it is
+    expect((await bars(360)).find('text.fwde-chart__category').attributes('text-anchor')).toBe('start');
+  });
+
+  it('gives the labels beside the bars the room of the longest one, so three dimensions show whole', async () => {
+    const wrapper = await bars(1000);
+    expect(wrapper.findAll('text.fwde-chart__category').map((l) => l.text())).toEqual([
+      'Search Engines · Smartphone · Mobile Safari',
+      'Search Engines · Tablet · Mobile Safari',
+      'Direct Entry · Desktop · Chrome',
+    ]);
+  });
+
+  it('leaves the width to the bars when the labels are short', async () => {
+    const short = parseState({ fwdeDims: 'browser', fwdeMetrics: 'nb_visits' }, CATALOG, LIMITS);
+    const wrapper = await bars(1000, { state: short, rows: [{ label: 'Chrome', nb_visits: 3 }, { label: 'Firefox', nb_visits: 2 }] });
+    expect(Number(wrapper.find('rect.fwde-chart__bar').attributes('x'))).toBeLessThan(120);
+  });
+
+  it('sizes the labels for the bars drawn, not for a long one further down the table', async () => {
+    const short = parseState({ fwdeDims: 'browser', fwdeMetrics: 'nb_visits' }, CATALOG, LIMITS);
+    const many: ResultRow[] = Array.from({ length: 30 }, (_, i) => ({ label: `Browser ${i + 1}`, nb_visits: 100 - i }));
+    many.push({ label: `/shop/?utm_source=newsletter&utm_medium=email&utm_campaign=${'x'.repeat(60)}`, nb_visits: 1 });
+    const wrapper = await bars(1000, { state: short, rows: many });
+    expect(wrapper.findAll('rect.fwde-chart__bar').length).toBeLessThan(31);
+    expect(Number(wrapper.find('rect.fwde-chart__bar').attributes('x'))).toBeLessThan(120);
+  });
+
+  it('shortens a value alike in every row where the labels beside the bars must be cut', async () => {
+    const long: ResultRow[] = threeRows.map((row) => ({
+      ...row, label: `${row.label} with a very long channel name`,
+    }));
+    const wrapper = await bars(1000, { rows: long });
+    expect(wrapper.find('text.fwde-chart__category').attributes('text-anchor')).toBe('end');
+    const labels = wrapper.findAll('text.fwde-chart__category').map((l) => l.text().split(' · '));
+    expect(labels[0][0]).toContain('…');
+    expect(labels[1][0]).toBe(labels[0][0]);
+    expect(labels.map((parts) => parts[1])).toEqual(['Smartphone', 'Tablet', 'Desktop']);
+  });
+
+  it('puts a group of compared bars under its label on a phone', async () => {
+    const column = (title: string, kind: ComparisonColumn['kind']): ComparisonColumn => ({
+      segment: '', period: 'range', date: '2026-03-27,2026-03-30', title, kind,
+    });
+    const compared = threeRows.map((row) => ({ ...row, nb_visits__c1: Number(row.nb_visits) / 2 }));
+    const wrapper = await bars(360, {
+      rows: compared, compareColumns: [column('All visits', 'own'), column('Mobile', 'segment')],
+    });
+    const labels = wrapper.findAll('text.fwde-chart__category');
+    const rects = wrapper.findAll('rect.fwde-chart__bar');
+    expect(labels).toHaveLength(3);
+    expect(rects).toHaveLength(6);
+    expect(Number(labels[1].attributes('y')) + 7).toBeLessThanOrEqual(Number(rects[2].attributes('y')));
+    expect(Number(rects[1].attributes('y')) + Number(rects[1].attributes('height')))
+      .toBeLessThan(Number(labels[1].attributes('y')) - 7);
+  });
+});
+
+// URLs of one host: the bars are named by their paths, as the tables show them
+describe('ResultChart, URLs of one host', () => {
+  const urlState = parseState({ fwdeDims: 'pageUrl', fwdeMetrics: 'nb_visits' }, CATALOG, LIMITS);
+  const host = 'outdoor-shop-demo.example';
+  const urlRows: ResultRow[] = [
+    { label: `${host}/alpine/hiking-boots/`, nb_visits: 30 },
+    { label: `${host}/alpine/`, nb_visits: 20 },
+    { label: host, nb_visits: 10 },
+  ];
+  const bars = async (rows: ResultRow[], chartType = 'bar') => {
+    const wrapper = mount(ResultChart, {
+      props: {
+        rows,
+        state: urlState,
+        catalog: CATALOG,
+        metric: 'nb_visits',
+        actionScope: false,
+        currencySymbol: '$',
+        chartType,
+      },
+    });
+    await wrapper.setData({ width: 1000 });
+    return wrapper;
+  };
+
+  it('names each bar by its path and the host once above the bars', async () => {
+    const wrapper = await bars(urlRows);
+    expect(wrapper.findAll('text.fwde-chart__category').map((l) => l.text()))
+      .toEqual(['/alpine/hiking-boots/', '/alpine/', '/']);
+    expect(wrapper.find('.fwde-chart__host').text()).toBe(host);
+  });
+
+  it('sizes the label area for the paths and keeps the whole URL in the tooltip', async () => {
+    const wrapper = await bars(urlRows);
+    // "/alpine/hiking-boots/" is 21 characters, the whole URL 46
+    expect(Number(wrapper.find('rect.fwde-chart__bar').attributes('x'))).toBeLessThan(200);
+    expect(wrapper.find('title').text()).toContain(`${host}/alpine/hiking-boots/`);
+  });
+
+  it('keeps the URLs whole when their hosts differ', async () => {
+    const wrapper = await bars([...urlRows, { label: 'other.example/', nb_visits: 5 }]);
+    expect(wrapper.findAll('text.fwde-chart__category').map((l) => l.text())[0])
+      .toBe(`${host}/alpine/hiking-boots/`);
+    expect(wrapper.find('.fwde-chart__host').exists()).toBe(false);
+  });
+
+  it('names no host beside a donut, whose legend keeps the URLs', async () => {
+    const wrapper = await bars(urlRows, 'donut');
+    expect(wrapper.find('.fwde-chart__host').exists()).toBe(false);
+  });
+});

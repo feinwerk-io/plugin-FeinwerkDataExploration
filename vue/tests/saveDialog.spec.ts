@@ -111,7 +111,7 @@ describe('saving in the side panel', () => {
     (panel()?.querySelector('.fwde-savedialog__new') as HTMLElement).click();
     await settle();
     expect(wrapper.emitted('save')).toEqual([[{
-      name: 'Browser', shared: false, asNew: true, menu: 'Goals_Goals',
+      name: 'Browser', shared: false, asNew: true, menu: 'Goals_Goals', description: '',
     }]]);
   });
 
@@ -126,7 +126,7 @@ describe('saving in the side panel', () => {
     await settle();
     // no menu sections (the funnel page): never a menu place
     expect(wrapper.emitted('save')).toEqual([[{
-      name: 'Browsers by device', shared: false, asNew: true, menu: '',
+      name: 'Browsers by device', shared: false, asNew: true, menu: '', description: '',
     }]]);
     await wrapper.setProps({ busy: true });
     await wrapper.setProps({ busy: false });
@@ -188,5 +188,153 @@ describe('the save panel and an archived history', () => {
     changes.click();
     expect((wrapper.emitted('save') || []).map((args) => (args[0] as { asNew: boolean }).asNew)).toEqual([true, false]);
     wrapper.unmount();
+  });
+});
+
+// one filled footer button, the plugin's primary button (text contrast of at least 4.5:1); outlined ones never are
+describe('the primary button of the save panel', () => {
+  afterEach(() => {
+    mounted.splice(0).forEach((wrapper) => wrapper.unmount());
+    while (document.body.firstChild) {
+      document.body.removeChild(document.body.firstChild);
+    }
+  });
+
+  const current = {
+    id: 4, name: 'Pages', shared: true, owner: 'anna', canEdit: true, canDelete: true, kind: 'table' as const,
+    updated: '2026-11-19 08:30:00', state: {}, segment: '', archived: true,
+  };
+
+  it.each([
+    ['a new exploration', null, '', '.fwde-savedialog__new'],
+    ['an opened exploration', current, '', '.fwde-savedialog__changes'],
+    ['an opened exploration with the history note', current, 'May 26, 2026', '.fwde-savedialog__asnew'],
+  ])('%s has one primary button', async (_, opened, historyLostFrom, primary) => {
+    const wrapper = dialog({ current: opened, historyLostFrom });
+    await wrapper.find('.fwde-savedialog__toggle').trigger('click');
+    await settle();
+    const buttons = Array.from(document.querySelectorAll<HTMLElement>('section.fwde-sidepanel .btn'));
+    const filled = buttons.filter((button) => !button.classList.contains('btn-outline'));
+    expect(filled.map((button) => button.matches(`${primary}.fwde-primary`))).toEqual([true]);
+    expect(buttons.filter((button) => button.matches('.btn-outline.fwde-primary'))).toEqual([]);
+  });
+});
+
+// a report with a menu place and unique visitors leaves them out of long periods: the panel offers
+// the daily sum, which the page adds to the exploration at once (the panel stays open)
+describe('the daily sum in the save panel', () => {
+  afterEach(() => {
+    mounted.splice(0).forEach((wrapper) => wrapper.unmount());
+    while (document.body.firstChild) {
+      document.body.removeChild(document.body.firstChild);
+    }
+  });
+
+  const offer = { name: 'Unique visitors (daily sum)', replaces: 'Unique visitors' };
+  const props = {
+    dailySum: offer,
+    metrics: [{ id: 'nb_uniq_visitors', name: 'Unique visitors' }],
+    menuSections: [{ id: 'Goals_Goals', name: 'Goals' }],
+  };
+  const hint = () => document.querySelector<HTMLElement>('.fwde-savedialog__dailysum');
+
+  it('is offered while it has a menu place, and asks the page to add it', async () => {
+    const wrapper = dialog(props);
+    await wrapper.find('.fwde-savedialog__toggle').trigger('click');
+    await settle();
+    // a new exploration starts with a place in the menu
+    expect(hint()?.textContent).toContain('FeinwerkDataExploration_SaveDailySumHint');
+    const menu = document.querySelector<HTMLSelectElement>('#fwde-savedialog-menu') as HTMLSelectElement;
+    menu.value = '';
+    menu.dispatchEvent(new Event('change'));
+    await settle();
+    expect(hint()).toBeNull();
+    menu.value = 'Goals_Goals';
+    menu.dispatchEvent(new Event('change'));
+    await settle();
+    expect(hint()?.textContent).toContain('FeinwerkDataExploration_SaveDailySumHint');
+    const add = hint()?.querySelector('button.fwde-savedialog__dailysum-add') as HTMLElement;
+    add.focus();
+    add.click();
+    await settle();
+    expect(wrapper.emitted('add-daily-sum')).toEqual([[]]);
+    expect(panel()).not.toBeNull();
+    // the offer goes once the daily sum is chosen: the focus stays in the panel, on the name
+    expect(document.activeElement).toBe(document.querySelector('#fwde-savedialog-name'));
+  });
+
+  it('is not offered for a KPI card or without an offer', async () => {
+    const card = dialog({ ...props, current: null });
+    await card.find('.fwde-savedialog__toggle').trigger('click');
+    await settle();
+    const menu = document.querySelector<HTMLSelectElement>('#fwde-savedialog-menu') as HTMLSelectElement;
+    menu.value = 'Goals_Goals';
+    menu.dispatchEvent(new Event('change'));
+    await settle();
+    expect(hint()).not.toBeNull();
+    Array.from(document.querySelectorAll<HTMLElement>('.fwde-savedialog__kind .fwde-segmented__option'))
+      .find((o) => o.textContent?.includes('FeinwerkDataExploration_SaveAsKpiCard'))?.click();
+    await settle();
+    expect(hint()).toBeNull();
+    card.unmount();
+    mounted.splice(0);
+    const none = dialog({ ...props, dailySum: null });
+    await none.find('.fwde-savedialog__toggle').trigger('click');
+    await settle();
+    const menu2 = document.querySelector<HTMLSelectElement>('#fwde-savedialog-menu') as HTMLSelectElement;
+    menu2.value = 'Goals_Goals';
+    menu2.dispatchEvent(new Event('change'));
+    await settle();
+    expect(hint()).toBeNull();
+  });
+});
+
+// a description per saved exploration, plain text of at most 500 characters
+describe('the description in the save panel', () => {
+  afterEach(() => {
+    mounted.splice(0).forEach((wrapper) => wrapper.unmount());
+    while (document.body.firstChild) {
+      document.body.removeChild(document.body.firstChild);
+    }
+  });
+
+  const field = () => document.querySelector<HTMLTextAreaElement>('#fwde-savedialog-description');
+
+  it('starts with the open exploration\'s description and saves the edited one', async () => {
+    const current = {
+      id: 3,
+      name: 'Campaign pages',
+      shared: false,
+      owner: 'anna',
+      canEdit: true,
+      canDelete: true,
+      kind: 'table',
+      updated: '2026-11-19 08:30:00',
+      state: { fwdeDims: 'browser', fwdeDescription: 'Spring campaign' },
+      segment: '',
+    };
+    const wrapper = dialog({ current });
+    await wrapper.find('.fwde-savedialog__toggle').trigger('click');
+    await settle();
+    expect(field()?.value).toBe('Spring campaign');
+    expect(field()?.getAttribute('maxlength')).toBe('500');
+    expect(document.querySelector(`label[for="fwde-savedialog-description"]`)?.textContent)
+      .toContain('FeinwerkDataExploration_SavedDescription');
+    field()!.value = 'Spring campaign, landing pages';
+    field()!.dispatchEvent(new Event('input'));
+    await settle();
+    // an own exploration: Save changes
+    (panel()?.querySelector('.fwde-savedialog__changes') as HTMLElement).click();
+    await settle();
+    expect((wrapper.emitted('save') as unknown[][])[0][0]).toMatchObject({
+      description: 'Spring campaign, landing pages',
+    });
+  });
+
+  it('is empty for a new exploration', async () => {
+    const wrapper = dialog();
+    await wrapper.find('.fwde-savedialog__toggle').trigger('click');
+    await settle();
+    expect(field()?.value).toBe('');
   });
 });

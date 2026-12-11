@@ -12,6 +12,9 @@ namespace Piwik\Plugins\FeinwerkDataExploration\tests\Integration\Archive;
 use Piwik\Archive;
 use Piwik\ArchiveProcessor\Rules;
 use Piwik\Cache;
+use Piwik\DataAccess\ArchiveTableCreator;
+use Piwik\Date;
+use Piwik\Db;
 use Piwik\Config;
 use Piwik\DataTable;
 use Piwik\Plugins\FeinwerkDataExploration\Archive\ArchivedExploration;
@@ -106,11 +109,58 @@ class ReaderTest extends IntegrationTestCase
         // its record; days without visits never get a marker (Matomo skips plugins there) and need none
         Archive::build(1, 'day', '2026-03-27')->getNumeric('FeinwerkDataExploration_nothing');
         $e = $this->exploration($this->save(['fwdeDims' => 'browser', 'fwdeMetrics' => 'nb_visits']));
-        $this->assertSame([1, 2], $this->reader()->coverage($e, 'week', '2026-03-27', ''));
-        $this->assertSame([1, 1], $this->reader()->coverage($e, 'day', '2026-03-28', ''));
-        $this->assertSame([1, 2], $this->reader()->coverage($e, 'range', '2026-03-27,2026-03-28', ''));
-        $this->assertSame([1, 1], $this->reader()->coverage($e, 'month', '2026-02-15', ''), 'one day with visits in February');
-        $this->assertSame([0, 0], $this->reader()->coverage($e, 'day', '2026-03-23', ''), 'a day without visits needs nothing');
+        $this->assertSame([1, 2, 0], $this->reader()->coverage($e, 'week', '2026-03-27', ''));
+        $this->assertSame([1, 1, 0], $this->reader()->coverage($e, 'day', '2026-03-28', ''));
+        $this->assertSame([1, 2, 0], $this->reader()->coverage($e, 'range', '2026-03-27,2026-03-28', ''));
+        $this->assertSame([1, 1, 0], $this->reader()->coverage($e, 'month', '2026-02-15', ''), 'one day with visits in February');
+        $this->assertSame([0, 0, 0], $this->reader()->coverage($e, 'day', '2026-03-23', ''), 'a day without visits needs nothing');
+    }
+
+    /** the days a period's report lacks, as runs: quiet days between two missing ones join their run */
+    public function testMissingRanges(): void
+    {
+        // archived before the exploration was saved: 10 February and 27 March lack its record; 28 March is archived
+        // when it is read
+        Archive::build(1, 'day', '2026-02-10')->getNumeric('FeinwerkDataExploration_nothing');
+        Archive::build(1, 'day', '2026-03-27')->getNumeric('FeinwerkDataExploration_nothing');
+        $e = $this->exploration($this->save(['fwdeDims' => 'browser', 'fwdeMetrics' => 'nb_visits']));
+        $this->assertSame([['2026-03-27', '2026-03-27']], $this->reader()->missingRanges($e, 'week', '2026-03-27', ''));
+        $this->assertSame([], $this->reader()->missingRanges($e, 'day', '2026-03-28', ''));
+        $this->assertSame([], $this->reader()->missingRanges($e, 'day', '2026-03-23', ''), 'a day without visits lacks nothing');
+        $this->assertSame([['2026-02-10', '2026-03-27']], $this->reader()->missingRanges($e, 'range', '2026-02-01,2026-03-31', ''));
+    }
+
+    /** a day Matomo has not archived yet counts as missing when the raw data has visits on it */
+    public function testMissingRangesOfADayNotArchivedYet(): void
+    {
+        $e = $this->exploration($this->save(['fwdeDims' => 'browser', 'fwdeMetrics' => 'nb_visits']));
+        Rules::setBrowserTriggerArchiving(false);
+        try {
+            Cache::getTransientCache()->flushAll();
+            $this->assertSame([['2026-03-28', '2026-03-28']], $this->reader()->missingRanges($e, 'day', '2026-03-28', ''));
+            $this->assertSame([], $this->reader()->missingRanges($e, 'day', '2026-03-23', ''));
+        } finally {
+            Rules::setBrowserTriggerArchiving(true);
+        }
+    }
+
+    /**
+     * the raw data is asked once per request: a report's table (coverage) and its notes (missing days) look at the same
+     * days not archived yet, so the notes reuse what the table's lookup found (a day without raw visits: from both)
+     */
+    public function testMissingRangesReuseTheRawLookupOfCoverage(): void
+    {
+        $e = $this->exploration($this->save(['fwdeDims' => 'browser', 'fwdeMetrics' => 'nb_visits']));
+        Rules::setBrowserTriggerArchiving(false);
+        try {
+            $this->assertSame([0, 1, 0], $this->reader()->coverage($e, 'day', '2026-03-28', ''));
+            \Piwik\Db::query('DELETE FROM ' . \Piwik\Common::prefixTable('log_visit') . ' WHERE idsite = 1');
+            $this->assertSame([['2026-03-28', '2026-03-28']], (new ArchivedReportReader())->missingRanges($e, 'day', '2026-03-28', ''));
+            Cache::getTransientCache()->flushAll();
+            $this->assertSame([], (new ArchivedReportReader())->missingRanges($e, 'day', '2026-03-28', ''), 'a new request asks again');
+        } finally {
+            Rules::setBrowserTriggerArchiving(true);
+        }
     }
 
     /**
@@ -123,7 +173,7 @@ class ReaderTest extends IntegrationTestCase
         Rules::setBrowserTriggerArchiving(false);
         try {
             Cache::getTransientCache()->flushAll();
-            $this->assertSame([0, 1], $this->reader()->coverage($e, 'day', '2026-03-28', ''));
+            $this->assertSame([0, 1, 0], $this->reader()->coverage($e, 'day', '2026-03-28', ''));
         } finally {
             Rules::setBrowserTriggerArchiving(true);
         }
@@ -137,6 +187,25 @@ class ReaderTest extends IntegrationTestCase
         $source = $reader->source($e, 'month', '2026-03-27', '');
         $this->assertTrue(Cache::getTransientCache()->contains(ArchivedReportReader::sourceKey($e, 'month', '2026-03-27', '')));
         $this->assertSame($source, $reader->source($e, 'month', '2026-03-27', ''));
+    }
+
+    /**
+     * An incomplete week may read a range of its days when that covers more. Building that range to compare adds the
+     * whole period up once more, so a page request never does it; a scheduled run (Matomo's e-mails) still does.
+     */
+    public function testAPageRequestBuildsNoRangeToCheckTheSource(): void
+    {
+        // archived before the exploration was saved: 27 March lacks its record, so the week is incomplete
+        Archive::build(1, 'day', '2026-03-27')->getNumeric('FeinwerkDataExploration_nothing');
+        $e = $this->exploration($this->save(['fwdeDims' => 'browser', 'fwdeMetrics' => 'nb_visits']));
+
+        Cache::getTransientCache()->flushAll();
+        $this->assertSame(['week', '2026-03-27', 1, 2, 0], (new ArchivedReportReader(null, false))->source($e, 'week', '2026-03-27', ''));
+        $this->assertSame(0, $this->rangeArchives(), 'no range archive built');
+
+        Cache::getTransientCache()->flushAll();
+        $this->assertSame(['week', '2026-03-27', 1, 2, 0], (new ArchivedReportReader(null, true))->source($e, 'week', '2026-03-27', ''));
+        $this->assertGreaterThan(0, $this->rangeArchives(), 'a run without a page builds it');
     }
 
     public function testStaleSubtableIsEmpty(): void
@@ -161,6 +230,13 @@ class ReaderTest extends IntegrationTestCase
         $this->visits([[self::FIREFOX, '2026-03-26 10:00:00', 11]]);
         $pages = $this->exploration($this->save(['fwdeDims' => 'pageTitle', 'fwdeMetrics' => 'nb_visits', 'fwdeLimit' => '10']));
         $this->assertCount(10, $this->reader()->read($pages, 'month', '2026-03-27', '', 0, null)->getRows());
+    }
+
+    /** archives of ranges in March (period 5), of any plugin */
+    private function rangeArchives(): int
+    {
+        return (int) Db::fetchOne('SELECT COUNT(*) FROM ' . ArchiveTableCreator::getNumericTable(Date::factory('2026-03-01'))
+            . " WHERE period = 5 AND name LIKE 'done%'");
     }
 
     private function reader(): ArchivedReportReader

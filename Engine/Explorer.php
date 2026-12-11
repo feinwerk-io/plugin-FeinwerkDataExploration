@@ -277,7 +277,7 @@ final class Explorer
     }
 
     /**
-     * The own rows with comparison columns (comparison design 3 and 5): a total row first, then the own rows with value
+     * The own rows with comparison columns: a total row first, then the own rows with value
      * and share per metric and, per comparison n, the value ({m}__c{n}) and its share (segment columns) or the change
      * of the page's period against it (period columns). A column that cannot be computed refuses the whole request,
      * naming the column.

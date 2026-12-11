@@ -23,8 +23,8 @@ use Piwik\Plugins\FeinwerkDataExploration\Definition\ExplorationDefinition;
  * row per (keys, visit) over log_link_visit_action, with that visit's action counts.
  *
  * Stage B wraps Stage A: it joins log_visit for visit metrics in action scope and a per-visit conversions subquery for
- * goal metrics, then groups by the keys, sorts and limits. Visit metrics therefore always count visits, never actions
- * (spec 2.4), and goal metrics are the conversions of those visits within the period.
+ * goal metrics, then groups by the keys, sorts and limits. Visit metrics therefore always count visits, never actions,
+ * and goal metrics are the conversions of those visits within the period.
  */
 final class ExplorationQueryBuilder
 {
@@ -206,7 +206,7 @@ final class ExplorationQueryBuilder
     }
 
     /**
-     * The totals of a definition (comparison design 3): its metrics over everything the table covers (text filters and,
+     * The totals of a definition: its metrics over everything the table covers (text filters and,
      * in action scope, the dimensions' kind of action), before number filters and the row limit; one row. In action
      * scope stage A has one row per visit, so a visit with several matching actions counts once.
      *
@@ -343,7 +343,7 @@ final class ExplorationQueryBuilder
     }
 
     /**
-     * The trend (trend design 5): with $onlyKeys the rows of the own view by their index (fwde_row, as in build()) and
+     * The trend: with $onlyKeys the rows of the own view by their index (fwde_row, as in build()) and
      * the time key, otherwise the totals (as buildTotals()) by the time key. The time key fwde_t is the expression of
      * the "Date" or "Hour" dimension, so the trend counts days and hours as those dimensions do. No number filters,
      * no sorting, no limit.

@@ -14,7 +14,7 @@ use Piwik\Plugins\PrivacyManager\PrivacyManager;
 use Piwik\Site;
 
 /**
- * The earliest day whose raw data is still complete when "delete old raw data" is active (spec 3.7).
+ * The earliest day whose raw data is still complete when "delete old raw data" is active.
  */
 final class RawDataRetention
 {

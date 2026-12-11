@@ -148,8 +148,11 @@ class SettingsAndAccessTest extends IntegrationTestCase
         $this->setSetting('timeoutSeconds', 7);
         $this->setSetting('maxRows', 250);
         $this->setSetting('useReader', false);
+        $this->setSetting('archiveVisits', 1234);
 
         $limits = (new LimitsProvider())->get();
+        $this->assertSame(1234, $limits->archiveVisits);
+        $this->assertSame(200000, $limits->longPeriodVisits);
 
         $this->assertSame(7, $limits->timeoutSeconds);
         $this->assertSame(250, $limits->maxRows);

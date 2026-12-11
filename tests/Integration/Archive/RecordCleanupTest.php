@@ -77,12 +77,18 @@ class RecordCleanupTest extends IntegrationTestCase
         $new = $this->archive($id);
         $this->assertNotSame($old->recordName(), $new->recordName());
         $visitsBefore = $this->rowsLike('VisitsSummary%') + $this->rowsLike('done%');
+        // a day built from incomplete raw data has its flag beside the marker
+        $marker = Db::fetchRow('SELECT * FROM ' . ArchiveTableCreator::getNumericTable(Date::factory('2026-03-27')) . ' WHERE name = ? LIMIT 1', [$new->markerName()]);
+        $this->assertNotEmpty($marker);
+        Db::query('INSERT INTO ' . ArchiveTableCreator::getNumericTable(Date::factory('2026-03-27')) . ' (idarchive, name, idsite, date1, date2, period, ts_archived, value) VALUES (?, ?, ?, ?, ?, ?, ?, 1)',
+            [$marker['idarchive'], $new->incompleteRawName(), $marker['idsite'], $marker['date1'], $marker['date2'], $marker['period'], $marker['ts_archived']]);
 
         $deleted = (new RecordCleanup())->run([$new]);
         $this->assertGreaterThan(0, $deleted);
         $this->assertSame(0, $this->rowsLike($old->recordName() . '%'));
         $this->assertGreaterThan(0, $this->rowsLike($new->recordName()));
         $this->assertGreaterThan(0, $this->rowsLike($new->markerName()));
+        $this->assertSame(1, $this->rowsLike($new->incompleteRawName()), 'the flag of a day built from incomplete raw data');
         $this->assertSame($visitsBefore, $this->rowsLike('VisitsSummary%') + $this->rowsLike('done%'), 'other records untouched');
     }
 

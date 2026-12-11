@@ -14,7 +14,7 @@ use Piwik\Plugins\FeinwerkDataExploration\Engine\Limits;
 use Piwik\Plugins\FeinwerkDataExploration\Engine\TrendExplorer;
 
 /**
- * Lines and time units of the trend (trend design 3 and 5).
+ * Lines and time units of the trend.
  *
  * @group FeinwerkDataExploration
  */

@@ -12,7 +12,11 @@ namespace Piwik\Plugins\FeinwerkDataExploration\Archive;
 use Piwik\ArchiveProcessor;
 use Piwik\ArchiveProcessor\Record;
 use Piwik\ArchiveProcessor\RecordBuilder;
+use Piwik\ArchiveProcessor\Rules;
+use Piwik\Cache;
+use Piwik\Common;
 use Piwik\Container\StaticContainer;
+use Piwik\Db;
 use Piwik\Plugins\FeinwerkDataExploration\Catalog\DimensionCatalog;
 use Piwik\Plugins\FeinwerkDataExploration\Catalog\MetricCatalog;
 use Piwik\Plugins\FeinwerkDataExploration\Engine\Explorer;
@@ -24,12 +28,16 @@ use Psr\Log\LoggerInterface;
 /**
  * One saved exploration's record per website and day: the day's rows with a sub table per level
  * (Archive/DayTree.php) and a numeric marker (1) that the day is archived; Matomo adds up weeks, months, years and
- * ranges with the stored columns' operations (Archive/StoredMetrics.php). It never throws: a failing or refused day is
- * logged, gets no marker and goes on the retry list, and the website's other records are still written.
+ * ranges with the stored columns' operations (Archive/StoredMetrics.php). A day never throws: a failing or refused day
+ * is logged, gets no marker and goes on the retry list, and the website's other records are still written. A longer
+ * period refused for memory stores only that it was refused; other errors while adding one up are Matomo's, as in its
+ * own aggregation.
  */
 final class ExplorationRecordBuilder extends RecordBuilder
 {
     use NewestSubperiodAggregation;
+
+    private const PLUGIN = 'FeinwerkDataExploration';
 
     public function __construct(private readonly ArchivedExploration $exploration, private readonly ArchiveSettings $settings)
     {
@@ -39,8 +47,9 @@ final class ExplorationRecordBuilder extends RecordBuilder
     }
 
     /**
-     * Its website's archives only; in core:archive's runs for Matomo's pre-processed segments only with
-     * archive_segments = 1 (they would multiply the work on every run).
+     * Its website's archives only; for a segment only where ArchiveSettings::archivesSegment() says the archive holds
+     * it (archive_segments = 1 and a segment Matomo pre-processes: they multiply the work on every run). Never for any
+     * other segment someone views (a report of any plugin): that would build every exploration for it in the request.
      */
     public function isEnabled(ArchiveProcessor $archiveProcessor): bool
     {
@@ -48,7 +57,7 @@ final class ExplorationRecordBuilder extends RecordBuilder
         if (!$this->settings->reports || (int) $params->getSite()->getId() !== $this->exploration->idSite) {
             return false;
         }
-        return $params->getSegment()->isEmpty() || !SettingsServer::isArchivePhpTriggered() || $this->settings->segments;
+        return $this->settings->archivesSegment($this->exploration->idSite, $params->getSegment());
     }
 
     /**
@@ -70,7 +79,7 @@ final class ExplorationRecordBuilder extends RecordBuilder
         }
         if ($this->subperiodsShareTheAllPluginsArchive($params)) {
             if ($this->isEnabled($archiveProcessor)) {
-                $this->aggregateNewestSubperiods($archiveProcessor, $records);
+                $this->aggregateWithinMemory($archiveProcessor, $records);
             }
             return;
         }
@@ -87,6 +96,27 @@ final class ExplorationRecordBuilder extends RecordBuilder
         }
     }
 
+    /**
+     * Adds up the period within what PHP's memory_limit leaves (MemoryBudget::forPeriod; nothing is checked without a
+     * limit). A period too large for it stores only memoryRefusedName() (1), never a table or marker: running out of
+     * memory would end the period's archive for every plugin, on every run, while a refusal leaves the period's other
+     * records, and the report says why. Matomo's own aggregation (this plugin's archives alone) has no such check.
+     *
+     * @param Record[] $records
+     */
+    private function aggregateWithinMemory(ArchiveProcessor $archiveProcessor, array $records): void
+    {
+        try {
+            $this->aggregateNewestSubperiods($archiveProcessor, $records, MemoryBudget::forPeriod(StaticContainer::get(PhpMemory::class)));
+        } catch (ArchiveMemoryLimit $e) {
+            $period = $archiveProcessor->getParams()->getPeriod();
+            StaticContainer::get(LoggerInterface::class)->warning('Feinwerk Data Exploration: saved exploration {id} not added up for the {period} {range}: {message}', [
+                'id' => $this->exploration->idSaved, 'period' => $period->getLabel(), 'range' => $period->getRangeString(), 'message' => $e->getMessage(),
+            ]);
+            $archiveProcessor->insertNumericRecord($this->exploration->memoryRefusedName(), 1);
+        }
+    }
+
     public function getRecordMetadata(ArchiveProcessor $archiveProcessor): array
     {
         return array_merge([
@@ -96,6 +126,8 @@ final class ExplorationRecordBuilder extends RecordBuilder
                 ->setColumnToSortByBeforeTruncation($this->columnToSortByBeforeTruncation)
                 ->setBlobColumnAggregationOps($this->columnAggregationOps),
             Record::make(Record::TYPE_NUMERIC, $this->exploration->markerName()),
+            Record::make(Record::TYPE_NUMERIC, $this->exploration->incompleteRawName()),
+            Record::make(Record::TYPE_NUMERIC, $this->exploration->memoryRefusedName()),
         ], $this->exploration->definition->pivot === null ? [] : [
             Record::make(Record::TYPE_BLOB, $this->exploration->pivotTotalsName())
                 ->setMaxRowsInTable($this->settings->maxRowsSubtable)
@@ -151,6 +183,10 @@ final class ExplorationRecordBuilder extends RecordBuilder
                 $exploration->recordName() => DayTree::build($levels, $columns),
                 $exploration->markerName() => 1,
             ];
+            $rawData = self::rawDataMark($archiveProcessor);
+            if ($rawData > 0) {
+                $records[$exploration->incompleteRawName()] = $rawData;
+            }
             if ($pivot !== null) {
                 $key = 'fwde_k' . ($count + 1);
                 $records[$exploration->pivotTotalsName()] = DayTree::build([array_map(
@@ -169,6 +205,65 @@ final class ExplorationRecordBuilder extends RecordBuilder
                 // the retry list is a help; the archive of the website's other explorations must go on
             }
             return [];
+        }
+    }
+
+    /**
+     * Whether the day was built from incomplete raw data, so the exploration's figures of the day are too low (raw
+     * data deleted, or never there, while Matomo kept its reports of the day): 0 no, 1 the website's raw data starts
+     * inside the day with fewer visits than Matomo counted, 2 the day has no raw data although Matomo counted visits
+     * (a website that imports its data, whose days Matomo archives without raw visits).
+     *
+     * Only an archive of this plugin alone (the history, a rebuild of its reports) knows Matomo's earlier count: there
+     * the visits come from Matomo's existing archive of the day, while an archive of all plugins counts them from the
+     * same raw data. Days after the start of the raw data are not marked, as the live check does not see them: Matomo's
+     * count of an older day can use other day bounds (the website's timezone changed since), so a difference there says
+     * nothing about missing raw data. Segment archives are not checked (their count is the segment's). Two index reads
+     * per day and exploration (the day's visits, cached per process, and the website's first visit), on the connection
+     * the explorations read; a failed read marks nothing and never stops the day's archive.
+     */
+    private static function rawDataMark(ArchiveProcessor $archiveProcessor): int
+    {
+        try {
+            $params = $archiveProcessor->getParams();
+            $segment = $params->getSegment();
+            if (!$segment->isEmpty() || $params->getRequestedPlugin() !== self::PLUGIN) {
+                return 0;
+            }
+            $idSite = (int) $params->getSite()->getId();
+            // an archive of all plugins (a browser's archive of the day) counts the same raw data itself
+            if (Rules::getDoneStringFlagFor([$idSite], $segment, 'day', self::PLUGIN) === Rules::getDoneFlagArchiveContainsAllPlugins($segment)) {
+                return 0;
+            }
+            $counted = (int) round((float) $archiveProcessor->getNumberOfVisits());
+            if ($counted <= 0) {
+                return 0;
+            }
+            $from = $params->getDateTimeStart()->getDatetime();
+            $to = $params->getDateTimeEnd()->getDatetime();
+            $db = (new LimitsProvider())->get()->useReader ? Db::getReader() : Db::get();
+            $cache = Cache::getTransientCache();
+            $key = 'fwde_raw_day_visits_' . $idSite . '_' . md5($from . '|' . $to);
+            $raw = $cache->fetch($key);
+            if (!is_int($raw)) {
+                // Matomo's own bounds of the day's visits (LogAggregator): both ends included
+                $raw = (int) $db->fetchOne(
+                    'SELECT COUNT(*) FROM ' . Common::prefixTable('log_visit') . ' WHERE idsite = ? AND visit_last_action_time >= ? AND visit_last_action_time <= ?',
+                    [$idSite, $from, $to]
+                );
+                $cache->save($key, $raw);
+            }
+            if ($raw >= $counted) {
+                return 0;
+            }
+            $first = $db->fetchOne('SELECT MIN(visit_last_action_time) FROM ' . Common::prefixTable('log_visit') . ' WHERE idsite = ?', [$idSite]);
+            if ($first !== null && $first !== false && (string) $first <= $from) {
+                // the raw data starts before the day: not a day its deletion reached
+                return 0;
+            }
+            return $raw === 0 ? 2 : 1;
+        } catch (\Throwable $e) {
+            return 0;
         }
     }
 }

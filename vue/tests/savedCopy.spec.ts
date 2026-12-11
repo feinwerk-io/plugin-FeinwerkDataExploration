@@ -8,7 +8,11 @@ import { copySupport } from '../src/saved';
 
 // Matomo 5 runs the specs with Jest; CoreHome is Matomo's UMD global, so the mock is virtual. __esModule keeps
 // `import * as CoreHome` on the same object, so the tests can add and remove exports.
-jest.mock('CoreHome', () => ({ __esModule: true, translate: (key: string) => key }), { virtual: true });
+jest.mock('CoreHome', () => ({
+  __esModule: true,
+  translate: (key: string) => key,
+  Matomo: { language: 'en' },
+}), { virtual: true });
 const core = jest.requireMock('CoreHome') as Record<string, unknown>;
 // the list's delete call (manage dialog) comes from api.ts; mocked, so Jest does not type-check api.ts against the
 // small CoreHome mock
@@ -92,7 +96,7 @@ describe('managing shared explorations in the side panel', () => {
     }];
     const wrapper = mount(SavedPicker, {
       props: {
-        saved: shared, current: null, login: 'anna', canCopy: false, canManage: true,
+        saved: shared, current: null, login: 'anna', canCopy: false,
       },
       attachTo: document.body,
     });
@@ -120,7 +124,7 @@ describe('the manage link without admin access', () => {
   it('shows for a user with explorations of their own, and not without', () => {
     const mine = mount(SavedPicker, {
       props: {
-        saved: [own], current: null, login: 'anna', canCopy: false, canManage: false,
+        saved: [own], current: null, login: 'anna', canCopy: false,
       },
     });
     expect(mine.find('.fwde-saved__manage').text()).toBe('FeinwerkDataExploration_ManageExplorations');
@@ -130,9 +134,20 @@ describe('the manage link without admin access', () => {
         current: null,
         login: 'anna',
         canCopy: false,
-        canManage: false,
       },
     });
     expect(none.find('.fwde-saved__manage').exists()).toBe(false);
+  });
+
+  // an admin with nothing to manage on the website got an empty panel
+  it('shows for an admin only while something can be managed', () => {
+    const empty = mount(SavedPicker, { props: { saved: [], current: null, login: 'anna', canCopy: false } });
+    expect(empty.find('.fwde-saved__manage').exists()).toBe(false);
+    const theirs = mount(SavedPicker, {
+      props: {
+        saved: [{ ...own, owner: 'ben', shared: true }], current: null, login: 'anna', canCopy: false,
+      },
+    });
+    expect(theirs.find('.fwde-saved__manage').exists()).toBe(true);
   });
 });

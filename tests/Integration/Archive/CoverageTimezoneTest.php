@@ -78,10 +78,10 @@ class CoverageTimezoneTest extends IntegrationTestCase
         $this->visitAt($timezone, '2026-03-12 00:30:00');
         $this->visitAt($timezone, '2026-03-12 23:30:00');
         $reader = $this->reader();
-        $this->assertSame([1, 1], $reader->coverage($e, 'day', '2026-03-12', ''));
-        $this->assertSame([0, 0], $this->reader()->coverage($e, 'day', '2026-03-11', ''), 'the day before');
-        $this->assertSame([0, 0], $this->reader()->coverage($e, 'day', '2026-03-13', ''), 'the day after');
-        $this->assertSame([1, 1], $this->reader()->coverage($e, 'range', '2026-03-11,2026-03-13', ''));
+        $this->assertSame([1, 1, 0], $reader->coverage($e, 'day', '2026-03-12', ''));
+        $this->assertSame([0, 0, 0], $this->reader()->coverage($e, 'day', '2026-03-11', ''), 'the day before');
+        $this->assertSame([0, 0, 0], $this->reader()->coverage($e, 'day', '2026-03-13', ''), 'the day after');
+        $this->assertSame([1, 1, 0], $this->reader()->coverage($e, 'range', '2026-03-11,2026-03-13', ''));
     }
 
     /**
@@ -96,10 +96,10 @@ class CoverageTimezoneTest extends IntegrationTestCase
         $this->visitAt($timezone, '2026-03-20 00:30:00');
         $this->visitAt($timezone, '2026-03-22 23:30:00');
         Rules::setBrowserTriggerArchiving(false);
-        $this->assertSame([0, 1], $this->reader()->coverage($e, 'day', '2026-03-20', ''), 'right after local midnight');
-        $this->assertSame([0, 0], $this->reader()->coverage($e, 'day', '2026-03-21', ''), 'no visits');
-        $this->assertSame([0, 1], $this->reader()->coverage($e, 'day', '2026-03-22', ''), 'right before local midnight');
-        $this->assertSame([0, 2], $this->reader()->coverage($e, 'range', '2026-03-19,2026-03-23', ''));
+        $this->assertSame([0, 1, 0], $this->reader()->coverage($e, 'day', '2026-03-20', ''), 'right after local midnight');
+        $this->assertSame([0, 0, 0], $this->reader()->coverage($e, 'day', '2026-03-21', ''), 'no visits');
+        $this->assertSame([0, 1, 0], $this->reader()->coverage($e, 'day', '2026-03-22', ''), 'right before local midnight');
+        $this->assertSame([0, 2, 0], $this->reader()->coverage($e, 'range', '2026-03-19,2026-03-23', ''));
     }
 
     /**
@@ -111,8 +111,8 @@ class CoverageTimezoneTest extends IntegrationTestCase
         $e = $this->site('Europe/Berlin');
         $this->visitAt('Europe/Berlin', '2026-03-30 00:30:00');
         Rules::setBrowserTriggerArchiving(false);
-        $this->assertSame([0, 0], $this->reader()->coverage($e, 'day', '2026-03-29', ''));
-        $this->assertSame([0, 1], $this->reader()->coverage($e, 'day', '2026-03-30', ''));
+        $this->assertSame([0, 0, 0], $this->reader()->coverage($e, 'day', '2026-03-29', ''));
+        $this->assertSame([0, 1, 0], $this->reader()->coverage($e, 'day', '2026-03-30', ''));
     }
 
     private function site(string $timezone): ArchivedExploration

@@ -6,6 +6,22 @@
 /** The label columns of the row dimensions, in order (ExplorationDefinition::LABEL_COLUMNS). */
 export const LABEL_COLUMNS = ['label', 'secondary_label', 'tertiary_label'];
 
+/**
+ * Below this width (pixels) the page is laid out for phones: a table shows the dimensions of a row
+ * in one column, joined as the chart joins them.
+ */
+export const NARROW_WIDTH = 600;
+
+/**
+ * The page's one-column layout (phones and tablets, the stylesheet's breakpoint): there a bar's
+ * label gets a line of its own above its bar or group of bars, so labels of several dimensions
+ * show whole instead of cut beside the bars.
+ */
+export const NARROW_PAGE_QUERY = '(max-width: 960px)';
+
+/** how the chart and a narrow table join the values of a row's dimensions */
+export const LABEL_JOIN = ' · ';
+
 /** The label columns of a table with that many row dimensions. */
 export function labelColumns(dimensionCount: number): string[] {
   return LABEL_COLUMNS.slice(0, Math.max(1, Math.min(dimensionCount, LABEL_COLUMNS.length)));

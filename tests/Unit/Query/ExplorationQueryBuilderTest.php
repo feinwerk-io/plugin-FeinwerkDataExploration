@@ -800,7 +800,7 @@ class ExplorationQueryBuilderTest extends TestCase
     }
 
     /**
-     * Comparison columns (comparison design 5): the rows of the own view. The database decides which group belongs to
+     * Comparison columns: the rows of the own view. The database decides which group belongs to
      * which own row (its collation groups "Shoes" and "shoes" as one), so the query returns the own row's index;
      * IN lists filter first. No number filters, no sorting, no limit.
      */
@@ -837,7 +837,7 @@ class ExplorationQueryBuilderTest extends TestCase
         $this->assertStringContainsString('WHERE 1 = 0', $query['sql']);
     }
 
-    /** The total row (comparison design 3): what the table covers, before number filters and the row limit. */
+    /** The total row: what the table covers, before number filters and the row limit. */
     public function test_totals_have_no_grouping_but_keep_text_filters(): void
     {
         $json = '{"dimensions": ["pageUrl"], "metrics": ["nb_visits", "nb_pageviews"], '
@@ -859,7 +859,7 @@ class ExplorationQueryBuilderTest extends TestCase
         $this->assertSame(substr_count($query['sql'], '?'), count($query['bind']) - count($this->stageACalls[0][3]));
     }
 
-    /** Trend (trend design 5): the own rows by their index and the time key, without number filters and limit. */
+    /** Trend: the own rows by their index and the time key, without number filters and limit. */
     public function test_trend_rows_group_by_row_index_and_time_without_number_filters_and_limit(): void
     {
         $query = $this->trend('{"dimensions": ["browser"], "metrics": ["nb_visits"], "limit": 10, '

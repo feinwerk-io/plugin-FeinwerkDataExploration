@@ -82,6 +82,38 @@ class ConcurrencyGateTest extends TestCase
         $this->assertSame([7, 20], [(new Limits(maxRows: 7))->withSlotWait(20)->maxRows, (new Limits())->withSlotWait(20)->slotWait]);
     }
 
+    /** the wait ends a second before the call's budget, so a slot freed late still leaves time for a statement */
+    public function testTheWaitEndsWithTheCallsBudget(): void
+    {
+        $sleeps = 0;
+        $gate = new ConcurrencyGate($this->backend(2), function () use (&$sleeps): void {
+            $sleeps++;
+        });
+        // 30 seconds of time limit, started 50 seconds ago: 10 of its 60 seconds left, so 8 whole seconds of waiting
+        $limits = (new Limits(timeoutSeconds: 30, maxConcurrent: 2))->withSlotWait(20)->startingAt(microtime(true) - 50);
+        try {
+            $gate->acquire($limits);
+            $this->fail('no slot, yet acquired');
+        } catch (ExplorationException $e) {
+            $this->assertSame(['FeinwerkDataExploration_ErrorBusy', 8 * 4], [$e->getTranslationKey(), $sleeps]);
+        }
+        // a budget used up: one try, no wait
+        $sleeps = 0;
+        try {
+            $gate->acquire((new Limits(timeoutSeconds: 30, maxConcurrent: 2))->withSlotWait(20)->startingAt(microtime(true) - 70));
+            $this->fail('no slot, yet acquired');
+        } catch (ExplorationException $e) {
+            $this->assertSame(0, $sleeps);
+        }
+        // without a budget the whole wait
+        $sleeps = 0;
+        try {
+            $gate->acquire((new Limits(maxConcurrent: 2))->withSlotWait(3));
+        } catch (ExplorationException $e) {
+            $this->assertSame(12, $sleeps);
+        }
+    }
+
     private function backend(int $taken = 0): LockBackend
     {
         // $taken: that many slots are held by others until free()

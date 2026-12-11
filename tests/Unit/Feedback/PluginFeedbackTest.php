@@ -77,7 +77,7 @@ class PluginFeedbackTest extends TestCase
         PluginFeedback::payload('free_form_table', 'maybe', '1.0.0', '6.0.0', '', 'en');
     }
 
-    /** The funnel page asks its own question (spec 5); the store learns the topic with the release. */
+    /** The funnel page asks its own question; the store learns the topic with the release. */
     public function testFunnelIsATopic(): void
     {
         $this->assertSame(['free_form_table', 'funnel', 'saved_report', 'kpi_card'], PluginFeedback::TOPICS);

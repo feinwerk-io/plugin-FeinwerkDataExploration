@@ -19,14 +19,32 @@ use Piwik\Plugins\FeinwerkDataExploration\Engine\Limits;
  */
 class QueryRunner
 {
-    public function __construct(private readonly Limits $limits)
+    /** @var callable fn(): float the current Unix time */
+    private $clock;
+
+    public function __construct(private readonly Limits $limits, ?callable $clock = null)
     {
+        $this->clock = $clock ?? static fn (): float => microtime(true);
     }
 
     /**
-     * @param array{sql: string, bind: array} $query
-     * @throws ExplorationException when the statement hits the time limit
+     * The time limit of the next statement: the limit per statement, or what is left of the call's budget when less.
+     *
+     * @return int seconds, 0 for no limit
+     * @throws ExplorationException when the call's budget is used up (the time limit's message, 503)
      */
+    public static function statementSeconds(Limits $limits, float $now): int
+    {
+        if ($limits->deadline <= 0.0) {
+            return $limits->timeoutSeconds;
+        }
+        $left = (int) floor($limits->deadline - $now);
+        if ($left < 1) {
+            throw new ExplorationException(RoleText::key('FeinwerkDataExploration_ErrorTimeout'), [$limits->timeoutSeconds], 503);
+        }
+        return min($limits->timeoutSeconds, $left);
+    }
+
     /**
      * The version string of the database the explorations run on (read replica or main database).
      */
@@ -35,10 +53,15 @@ class QueryRunner
         return (string) ($this->limits->useReader ? Db::getReader() : Db::get())->getServerVersion();
     }
 
+    /**
+     * @param array{sql: string, bind: array} $query
+     * @throws ExplorationException when the statement hits the time limit, or the call's budget is used up
+     */
     public function fetchAll(array $query): array
     {
+        $seconds = self::statementSeconds($this->limits, ($this->clock)());
         $db = $this->limits->useReader ? Db::getReader() : Db::get();
-        $sql = StatementTimeLimit::apply(StatementTimeLimit::tag($query['sql']), $this->limits->timeoutSeconds, (string) $db->getServerVersion());
+        $sql = StatementTimeLimit::apply(StatementTimeLimit::tag($query['sql']), $seconds, (string) $db->getServerVersion());
 
         try {
             return $db->fetchAll($sql, $query['bind']);

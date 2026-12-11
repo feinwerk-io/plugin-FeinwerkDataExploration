@@ -15,7 +15,7 @@ use Piwik\Plugins\FeinwerkDataExploration\Engine\ExplorationException;
 use Piwik\Plugins\FeinwerkDataExploration\Engine\Limits;
 
 /**
- * The funnel definition (spec 3 and 4): 2 to maxFunnelSteps steps, each a text condition on one kind of action or a
+ * The funnel definition: 2 to maxFunnelSteps steps, each a text condition on one kind of action or a
  * goal of the website.
  *
  * @group FeinwerkDataExploration

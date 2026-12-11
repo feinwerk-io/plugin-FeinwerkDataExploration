@@ -43,7 +43,7 @@ final class RecordCleanup
         $keepAll = array_flip(array_map('intval', $keepAll));
         $keep = [];
         foreach ($current as $exploration) {
-            foreach ([$exploration->recordName(), $exploration->markerName(), $exploration->pivotTotalsName()] as $name) {
+            foreach ([$exploration->recordName(), $exploration->markerName(), $exploration->incompleteRawName(), $exploration->pivotTotalsName(), $exploration->memoryRefusedName()] as $name) {
                 $keep[$exploration->idSite][] = $name;
             }
         }

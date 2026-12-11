@@ -70,7 +70,7 @@ describe('footers in an embed', () => {
     expect(mount(SavedReportFooter, { props }).find('a.fwde-saved-footer__open').exists()).toBe(true);
   });
 
-  // the support link goes in a dashboard widget only (house rule), the
+  // a dashboard widget is too small for the support link, the
   // report's own menu page keeps it
   it('has the support link on the menu page, not in a dashboard widget', async () => {
     at('?module=CoreHome&action=index&idSite=1');
@@ -85,6 +85,45 @@ describe('footers in an embed', () => {
     });
     await nextTick();
     expect(dashboard.find('.fwde-feedback__support').exists()).toBe(false);
+    expect(dashboard.find('a.fwde-saved-footer__open').exists()).toBe(true);
+    dashboard.unmount();
+    document.body.removeChild(widget);
+  });
+
+  const promo = {
+    id: 'campaigns', text: 'Consistent campaign names', link: 'Learn more', url: 'https://example.com/',
+    dismissDays: 30, external: true,
+  };
+
+  it('shows the tip line under the report on its menu page', async () => {
+    at('?module=CoreHome&action=index&idSite=1');
+    const page = mount(SavedReportFooter, { props: { ...props, promo }, attachTo: document.body });
+    await nextTick();
+    const line = page.find('.fwpromo-line');
+    expect(line.exists()).toBe(true);
+    expect(line.attributes('data-fwpromo-id')).toBe('campaigns');
+    expect(line.find('.fwpromo-line__text').text()).toBe('Consistent campaign names');
+    // after the feedback line
+    const footer = page.find('.fwde-saved-footer').element;
+    expect(footer.lastElementChild?.classList.contains('fwpromo-line')).toBe(true);
+    page.unmount();
+  });
+
+  // the kit's promo.js claims the page's one notice as soon as a line enters the page,
+  // so a dashboard widget must never put one there, not even for a moment
+  it('never puts the tip line into a dashboard widget', async () => {
+    at('?module=CoreHome&action=index&idSite=1');
+    const widget = document.createElement('div');
+    widget.className = 'widget';
+    widget.innerHTML = '<div class="widgetTop">Team view</div><div class="widgetContent"></div>';
+    document.body.appendChild(widget);
+    const dashboard = mount(SavedReportFooter, {
+      props: { ...props, promo }, attachTo: widget.querySelector('.widgetContent') as HTMLElement,
+    });
+    // right after mounting, before any later update
+    expect(widget.querySelector('.fwpromo-line')).toBe(null);
+    await nextTick();
+    expect(dashboard.find('.fwpromo-line').exists()).toBe(false);
     expect(dashboard.find('a.fwde-saved-footer__open').exists()).toBe(true);
     dashboard.unmount();
     document.body.removeChild(widget);

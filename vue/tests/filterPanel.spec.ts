@@ -51,6 +51,15 @@ describe('filters in the side panel with Apply', () => {
     }
   });
 
+  // the filled button is the plugin's primary button (text contrast of at least 4.5:1), Cancel stays outlined
+  it('Apply is the primary button', async () => {
+    const wrapper = panel();
+    await wrapper.setProps({ open: true });
+    await settle();
+    expect(inPanel('.fwde-filters__apply')?.classList.contains('fwde-primary')).toBe(true);
+    expect(inPanel('.fwde-filters__cancel')?.classList.contains('fwde-primary')).toBe(false);
+  });
+
   it('Apply hands over filters and match once and closes the panel', async () => {
     const wrapper = panel('label~contains~fire;nb_visits~gt~2');
     await wrapper.setProps({ open: true });

@@ -3,8 +3,45 @@
  * @license https://www.gnu.org/licenses/gpl-3.0.html GPL v3 or later
  */
 import {
-  canRetry, isLargePeriod, isSlow, needsSmallerPeriod, noSmallerPeriodKey, RUN_DELAY_MS,
+  canRetry, isLargePeriod, isPeriodRefusal, isSlow, needsSmallerPeriod, noSmallerPeriodKey,
+  refusalBox, RUN_DELAY_MS, shortenedDays,
 } from '../src/hints';
+
+// a period too long or too large for the page is no failure: one calm box with the way out
+describe('refusalBox', () => {
+  it('keeps a refusal for the period calm, with the shorter period in the same box', () => {
+    expect(refusalBox(true, { date: '2026-10-08,2026-10-14' }, ''))
+      .toEqual({ severity: 'info', shorter: 'offer', place: false, separate: false });
+    expect(refusalBox(true, {}, '')).toEqual({ severity: 'info', shorter: 'none', place: false, separate: false });
+    expect(refusalBox(true, null, '')).toEqual({ severity: 'info', shorter: '', place: false, separate: false });
+    expect(refusalBox(true, { date: 'x' }, 'place').place).toBe(true);
+  });
+
+  it('leaves other errors red and the offer before a run in a box of its own', () => {
+    expect(refusalBox(false, { date: '2026-10-08,2026-10-14' }, 'place'))
+      .toEqual({ severity: 'danger', shorter: '', place: false, separate: true });
+    expect(refusalBox(false, null, '').separate).toBe(false);
+  });
+});
+
+// "Open in exploration" shortened a report's long period: the page names the days while it shows that range
+describe('shortenedDays', () => {
+  it('counts the days of the range the link opened', () => {
+    expect(shortenedDays({ period: 'range', date: '2025-12-01,2025-12-31', fwdeShortened: '2025-12-01,2025-12-31' }))
+      .toBe(31);
+    expect(shortenedDays({ period: 'range', date: '2026-02-01,2026-03-02', fwdeShortened: '2026-02-01,2026-03-02' }))
+      .toBe(30);
+  });
+
+  it('is 0 once another period is chosen, or without the key', () => {
+    expect(shortenedDays({ period: 'range', date: '2025-11-01,2025-11-30', fwdeShortened: '2025-12-01,2025-12-31' }))
+      .toBe(0);
+    expect(shortenedDays({ period: 'month', date: '2025-12-01,2025-12-31', fwdeShortened: '2025-12-01,2025-12-31' }))
+      .toBe(0);
+    expect(shortenedDays({ period: 'range', date: '2025-12-01,2025-12-31' })).toBe(0);
+    expect(shortenedDays({ period: 'range', date: 'x,y', fwdeShortened: 'x,y' })).toBe(0);
+  });
+});
 
 describe('isLargePeriod', () => {
   it('warns above a quarter of the visit threshold, not above the threshold', () => {
@@ -62,5 +99,31 @@ describe('canRetry', () => {
     // the same request would fail the same way
     expect(canRetry('An exploration covers at most 31 days.', busy, timeoutStart)).toBe(false);
     expect(canRetry('', busy, timeoutStart)).toBe(false);
+  });
+});
+
+describe('isPeriodRefusal', () => {
+  // the translated refusals with \u0000 where the numbers go
+  const templates = [
+    'An exploration covers at most \u0000 days. Please choose a shorter period.',
+    'Periods over \u0000 days are explored when they have at most \u0000 visits, and this one has more.',
+  ];
+  it('recognises a refusal for the period by its translated text', () => {
+    expect(isPeriodRefusal('An exploration covers at most 366 days. Please choose a shorter period.', templates))
+      .toBe(true);
+    expect(isPeriodRefusal(
+      'Periods over 31 days are explored when they have at most 200,000 visits, and this one has more.',
+      templates,
+    )).toBe(true);
+  });
+  it('recognises nothing else', () => {
+    expect(isPeriodRefusal('Other explorations are running right now.', templates)).toBe(false);
+    expect(isPeriodRefusal('', templates)).toBe(false);
+    // a number goes where the placeholder was, not text around a refusal
+    expect(isPeriodRefusal('Note: An exploration covers at most 366 days. Please choose a shorter period.', templates))
+      .toBe(false);
+    // characters of a regular expression in a translation stay literal
+    expect(isPeriodRefusal('At most 3 days (x)', ['At most \u0000 days (x)'])).toBe(true);
+    expect(isPeriodRefusal('At most 3 days x', ['At most \u0000 days (x)'])).toBe(false);
   });
 });

@@ -3,8 +3,8 @@
  * @license https://www.gnu.org/licenses/gpl-3.0.html GPL v3 or later
  */
 import {
-  dialogDefaults, differsFromSaved, findSaved, funnelDiffersFromSaved, groupSaved, linkNamesOnlySaved,
-  savedHashParams, savedKind, stateToSave, STATE_KEYS, withMenu,
+  archiveShapeChanged, dialogDefaults, differsFromSaved, findSaved, funnelDiffersFromSaved, groupSaved, linkNamesOnlySaved,
+  savedDescription, savedHashParams, savedKind, stateToSave, STATE_KEYS, withDescription, withMenu,
 } from '../src/saved';
 import { SavedExploration } from '../src/api';
 import { parseState, toHashParams } from '../src/state';
@@ -134,28 +134,67 @@ describe('findSaved', () => {
 describe('dialogDefaults', () => {
   it('starts with the open exploration\'s name and visibility when the user may change it', () => {
     expect(dialogDefaults(saved(3, 'anna', true), 'Browser', true))
-      .toEqual({ name: 'Exploration 3', shared: true, menu: '' });
+      .toEqual({
+        name: 'Exploration 3', shared: true, menu: '', description: '',
+      });
   });
 
   it('starts a copy of someone else\'s exploration as private', () => {
     expect(dialogDefaults(saved(1, 'bert', true), 'Browser', true))
-      .toEqual({ name: 'Exploration 1', shared: false, menu: 'FeinwerkDataExploration_Explorations' });
+      .toEqual({
+        name: 'Exploration 1', shared: false, menu: 'FeinwerkDataExploration_Explorations', description: '',
+      });
   });
 
   it('suggests the result title for a new exploration, at most 100 characters', () => {
     expect(dialogDefaults(null, 'x'.repeat(120), true))
-      .toEqual({ name: 'x'.repeat(100), shared: false, menu: 'FeinwerkDataExploration_Explorations' });
+      .toEqual({
+        name: 'x'.repeat(100), shared: false, menu: 'FeinwerkDataExploration_Explorations', description: '',
+      });
   });
 
   it('starts private for users who may not share (no write access)', () => {
     expect(dialogDefaults(saved(3, 'anna', true), 'Browser', false))
-      .toEqual({ name: 'Exploration 3', shared: false, menu: '' });
+      .toEqual({
+        name: 'Exploration 3', shared: false, menu: '', description: '',
+      });
   });
 
   // saved reports: new saves go into Explorations, an own one keeps its place
   it('keeps the menu place of an own exploration', () => {
     expect(dialogDefaults({ ...saved(3, 'anna'), menu: 'Goals_Goals' }, 'Browser', true).menu)
       .toBe('Goals_Goals');
+  });
+});
+
+// a description per saved exploration: what the report says, which campaign it belongs to
+describe('description of a saved exploration', () => {
+  const described = (owner: string) => ({
+    ...saved(3, owner), state: { fwdeDims: 'browser', fwdeDescription: 'Spring campaign\nlanding pages' },
+  });
+
+  it('is read from the saved state, empty without one', () => {
+    expect(savedDescription(described('anna'))).toBe('Spring campaign\nlanding pages');
+    expect(savedDescription(saved(3, 'anna'))).toBe('');
+  });
+
+  it('starts the save panel for an own exploration and for a copy of someone else\'s', () => {
+    expect(dialogDefaults(described('anna'), 'Browser', true).description).toBe('Spring campaign\nlanding pages');
+    expect(dialogDefaults(described('bert'), 'Browser', true).description).toBe('Spring campaign\nlanding pages');
+    expect(dialogDefaults(null, 'Browser', true).description).toBe('');
+  });
+
+  it('goes into the saved state trimmed, never into the link', () => {
+    expect(withDescription({ fwdeDims: 'browser' }, '  Spring campaign\n '))
+      .toEqual({ fwdeDims: 'browser', fwdeDescription: 'Spring campaign' });
+    expect(withDescription({ fwdeDims: 'browser' }, '   ')).toEqual({ fwdeDims: 'browser' });
+    expect(savedHashParams(described('anna'))).not.toHaveProperty('fwdeDescription');
+    expect(STATE_KEYS).not.toContain('fwdeDescription');
+  });
+
+  it('is no change of the exploration on the page', () => {
+    const opened = toHashParams(parseState(described('anna').state, CATALOG, LIMITS));
+    expect(differsFromSaved(described('anna'), opened, '', CATALOG, LIMITS)).toBe(false);
   });
 });
 
@@ -183,6 +222,19 @@ describe('differsFromSaved', () => {
     expect(differsFromSaved(s, { ...opened(s), fwdeMetrics: 'nb_actions' }, 'browserCode==FF', CATALOG, LIMITS))
       .toBe(true);
     expect(differsFromSaved(s, opened(s), '', CATALOG, LIMITS)).toBe(true);
+  });
+});
+
+describe('archiveShapeChanged', () => {
+  const opened = (s: SavedExploration) => toHashParams(parseState(s.state, CATALOG, LIMITS));
+
+  it('keeps the archive for how the result is shown, not for what it holds', () => {
+    const s = saved(2, 'bert', true);
+    expect(archiveShapeChanged(s, opened(s), 'browserCode==FF', CATALOG, LIMITS)).toBe(false);
+    expect(archiveShapeChanged(s, { ...opened(s), fwdeOrder: 'asc', fwdeLimit: '10', fwdeView: 'chart' }, 'browserCode==FF',
+      CATALOG, LIMITS)).toBe(false);
+    expect(archiveShapeChanged(s, { ...opened(s), fwdeMetrics: 'nb_actions' }, 'browserCode==FF', CATALOG, LIMITS)).toBe(true);
+    expect(archiveShapeChanged(s, opened(s), '', CATALOG, LIMITS)).toBe(true);
   });
 });
 

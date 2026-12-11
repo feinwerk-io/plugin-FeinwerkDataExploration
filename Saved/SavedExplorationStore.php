@@ -16,7 +16,7 @@ use Piwik\Plugins\UsersManager\Model as UsersModel;
 use Piwik\DbHelper;
 
 /**
- * Saved explorations (spec section 13): one row per exploration of a site, private to its owner or shared with
+ * Saved explorations: one row per exploration of a site, private to its owner or shared with
  * everyone who may use explorations on that site. Access rules live in the API; this class only stores.
  */
 final class SavedExplorationStore

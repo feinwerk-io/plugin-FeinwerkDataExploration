@@ -15,7 +15,7 @@ use Piwik\Site;
 
 /**
  * The time window of an exploration: the checked period of one site as UTC times, and how long results of it may be
- * cached (spec 3.5).
+ * cached.
  */
 final class ExplorationWindow
 {

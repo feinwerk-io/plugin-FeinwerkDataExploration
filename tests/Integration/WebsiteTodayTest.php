@@ -82,7 +82,7 @@ class WebsiteTodayTest extends IntegrationTestCase
         $this->assertNotNull($exploration);
         Rules::setBrowserTriggerArchiving(false);
         Cache::getTransientCache()->flushAll();
-        $this->assertSame([0, 1], (new ArchivedReportReader())->coverage($exploration, 'day', 'today', ''));
+        $this->assertSame([0, 1, 0], (new ArchivedReportReader())->coverage($exploration, 'day', 'today', ''));
     }
 
     /** "Open in exploration" under this year's report opens the last 31 days up to the website's today (without longer periods) */

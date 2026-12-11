@@ -10,8 +10,9 @@ import { hasShare, isInteger, zeroForMissing as metricZeroForMissing } from './m
 import { addsUp } from './additivity';
 import { ResultRow } from './api';
 import { NUMBER_OPERATORS } from './state';
-import { labelColumns, LABEL_COLUMNS } from './labels';
+import { labelColumns, LABEL_COLUMNS, LABEL_JOIN } from './labels';
 import { PivotValue } from './pivot';
+import { withoutHost } from './urlHost';
 
 /** First dimensions shown as a line over time instead of bars. */
 export const TIME_DIMENSIONS = ['date', 'hour', 'weekday'];
@@ -32,6 +33,8 @@ export interface ChartOptions {
   maxSeries?: number;
   /** the pivot's values: one bar or line per value */
   pivotValues?: PivotValue[];
+  /** label columns whose URLs all share this host: bars are named by the path (urlHost.ts) */
+  hosts?: Record<string, string>;
 }
 
 export interface Scale {
@@ -235,9 +238,13 @@ export function compareKeys(a: number|string, b: number|string): number {
   return String(a).localeCompare(String(b));
 }
 
-function rowLabel(row: ResultRow): string {
+/**
+ * a bar's label: the row's dimension values joined; a URL column whose values all share one host
+ * (`hosts`) by its path, as the tables show it (tooltips keep the whole URL)
+ */
+export function rowLabel(row: ResultRow, hosts: Record<string, string> = {}): string {
   return LABEL_COLUMNS.filter((column) => row[column] !== undefined)
-    .map((column) => String(row[column])).join(' · ');
+    .map((column) => String(withoutHost(row[column], hosts[column]))).join(LABEL_JOIN);
 }
 
 function barModel(
@@ -245,6 +252,7 @@ function barModel(
   metric: string,
   maxBars: number,
   tickCount: number,
+  hosts: Record<string, string>,
 ): ChartModel {
   const top = [...rows]
     .sort((a, b) => valueOf(b, metric) - valueOf(a, metric))
@@ -252,7 +260,7 @@ function barModel(
   const values = top.map((row) => valueOf(row, metric));
   return {
     type: 'bar',
-    categories: top.map(rowLabel),
+    categories: top.map((row) => rowLabel(row, hosts)),
     series: [{
       label: metric,
       points: top.map((row) => ({ label: rowLabel(row), value: valueOf(row, metric) })),
@@ -337,6 +345,7 @@ function pivotBarModel(
   metric: string,
   maxBars: number,
   tickCount: number,
+  hosts: Record<string, string>,
 ): ChartModel {
   const top = [...rows]
     .sort((a, b) => (numberOrNull(b[metric]) ?? 0) - (numberOrNull(a[metric]) ?? 0))
@@ -352,7 +361,7 @@ function pivotBarModel(
     .filter((value): value is number => value !== null);
   return {
     type: 'bar',
-    categories: top.map(rowLabel),
+    categories: top.map((row) => rowLabel(row, hosts)),
     series,
     omittedRows: Math.max(0, rows.length - maxBars),
     omittedSeries: 0,
@@ -376,9 +385,9 @@ export function compareBarModel(
   rows: ResultRow[],
   columns: ComparisonColumn[],
   metric: string,
-  options: { maxBars?: number, tickCount?: number },
+  options: { maxBars?: number, tickCount?: number, hosts?: Record<string, string> },
 ): ChartModel {
-  const { maxBars = 10, tickCount = 5 } = options;
+  const { maxBars = 10, tickCount = 5, hosts = {} } = options;
   const data = rows.filter((row) => !row.fwde_total);
   const top = [...data]
     .sort((a, b) => (numberOrNull(b[metric]) ?? 0) - (numberOrNull(a[metric]) ?? 0))
@@ -401,7 +410,7 @@ export function compareBarModel(
     .filter((value): value is number => value !== null);
   return {
     type: 'bar',
-    categories: top.map(rowLabel),
+    categories: top.map((row) => rowLabel(row, hosts)),
     series,
     omittedRows: Math.max(0, data.length - maxBars),
     omittedSeries: 0,
@@ -454,18 +463,18 @@ export function chartModel(
 ): ChartModel {
   const {
     weekdayNames, hourLabels = [], periodDays = null, complete = true,
-    tickCount = 5, maxBars = 20, pivotValues = [],
+    tickCount = 5, maxBars = 20, pivotValues = [], hosts = {},
   } = options;
   let { maxSeries = 5 } = options;
   const own = rows.filter((row) => !row.fwde_total);
   // the first time dimension is the axis, one line per value of the others ("Browser x Date": one
-  // line per browser, trend design 3)
+  // line per browser)
   const axis = state.dimensions.findIndex((id) => TIME_DIMENSIONS.includes(id));
   if (pivotValues.length && (axis < 0 || state.dimensions.length > 1)) {
-    return pivotBarModel(own, pivotValues, metric, Math.min(maxBars, 10), tickCount);
+    return pivotBarModel(own, pivotValues, metric, Math.min(maxBars, 10), tickCount, hosts);
   }
   if (axis < 0) {
-    return barModel(own, metric, maxBars, tickCount);
+    return barModel(own, metric, maxBars, tickCount, hosts);
   }
   const dimension = state.dimensions[axis];
   const columns = labelColumns(state.dimensions.length);
@@ -532,17 +541,103 @@ export function linePath(
   return parts.join(' ');
 }
 
-/**
- * A label cut to a number of characters with an ellipsis in the middle, so labels that start alike
- * (URLs) keep their different ends.
- */
-export function truncateLabel(label: string, maxChars: number): string {
-  if (label.length <= maxChars) {
-    return label;
+/** the fewest characters a dimension keeps when a label is cut per dimension */
+const MIN_PART_CHARS = 6;
+/** the fewest characters a cut takes from a dimension: the ellipsis costs one of them */
+const MIN_CUT = 3;
+
+/** text cut to a number of characters with an ellipsis in the middle */
+function cutMiddle(text: string, maxChars: number): string {
+  if (text.length <= maxChars) {
+    return text;
   }
   const keep = Math.max(0, maxChars - 1);
   const tail = Math.floor(keep / 2);
-  return `${label.slice(0, keep - tail)}…${tail > 0 ? label.slice(-tail) : ''}`;
+  return `${text.slice(0, keep - tail)}…${tail > 0 ? text.slice(-tail) : ''}`;
+}
+
+/**
+ * How many characters each dimension may show, so that dimensions of these lengths fit into room:
+ * characters come from the longest dimension first (from one already cut when two are equal), a
+ * dimension's first cut takes at least MIN_CUT and none goes below MIN_PART_CHARS.
+ */
+function dimensionBudgets(lengths: number[], room: number): number[] {
+  const budgets = [...lengths];
+  let excess = budgets.reduce((sum, n) => sum + n, 0) - room;
+  while (excess > 0) {
+    let pick = -1;
+    budgets.forEach((budget, index) => {
+      if (budget <= MIN_PART_CHARS) {
+        return;
+      }
+      const cut = budget < lengths[index];
+      const best = pick < 0 ? -1 : budgets[pick];
+      const pickUncut = pick >= 0 && budgets[pick] === lengths[pick];
+      if (budget > best || (budget === best && cut && pickUncut)) {
+        pick = index;
+      }
+    });
+    if (pick < 0) {
+      break;
+    }
+    const step = budgets[pick] === lengths[pick] ? MIN_CUT : 1;
+    const taken = Math.min(step, budgets[pick] - MIN_PART_CHARS);
+    budgets[pick] -= taken;
+    excess -= taken;
+  }
+  return budgets;
+}
+
+/** a dimension's value within its budget: one just over it loses MIN_CUT characters all the same */
+function cutPart(part: string, budget: number): string {
+  if (part.length <= budget) {
+    return part;
+  }
+  return cutMiddle(part, Math.min(budget, Math.max(MIN_PART_CHARS, part.length - MIN_CUT)));
+}
+
+/**
+ * The labels of a chart, each cut to a number of characters with an ellipsis in the middle, so
+ * labels that start alike (URLs) keep their different ends. Labels of several dimensions are cut
+ * per dimension, with one room per dimension for all labels: a value reads the same in every row,
+ * each dimension keeps its start and end (rows that differ only in a middle one stay apart), and a
+ * dimension whose values fit stays whole and leaves the room to the longer ones. Where there is no
+ * room for a readable piece of every dimension, or a label splits into another number of parts than
+ * dimensions (a value that holds the join itself), that label is cut on its own. Labels that all
+ * fit stay whole, though the longest values of the dimensions may sit in different rows.
+ */
+export function truncateLabels(labels: string[], maxChars: number, dimensions?: number): string[] {
+  if (labels.every((label) => label.length <= maxChars)) {
+    return labels;
+  }
+  const split = labels.map((label) => label.split(LABEL_JOIN));
+  const counts = split.map((parts) => parts.length);
+  const count = dimensions ?? Math.max(0, ...counts);
+  const room = maxChars - LABEL_JOIN.length * (count - 1);
+  const shared = count > 1 && room >= count * MIN_PART_CHARS;
+  const lengths = Array.from({ length: count }, (_, index) => Math.max(0, ...split
+    .filter((parts) => parts.length === count).map((parts) => parts[index].length)));
+  const budgets = shared ? dimensionBudgets(lengths, room) : [];
+  return labels.map((label, index) => {
+    if (label.length <= maxChars && !(shared && counts[index] === count)) {
+      return label;
+    }
+    if (shared && counts[index] === count) {
+      return split[index].map((part, p) => cutPart(part, budgets[p])).join(LABEL_JOIN);
+    }
+    const parts = split[index];
+    const ownRoom = maxChars - LABEL_JOIN.length * (parts.length - 1);
+    if (parts.length < 2 || ownRoom < parts.length * MIN_PART_CHARS) {
+      return cutPart(label, maxChars);
+    }
+    const own = dimensionBudgets(parts.map((part) => part.length), ownRoom);
+    return parts.map((part, p) => cutPart(part, own[p])).join(LABEL_JOIN);
+  });
+}
+
+/** one label cut as truncateLabels cuts it among others of its kind */
+export function truncateLabel(label: string, maxChars: number): string {
+  return truncateLabels([label], maxChars)[0];
 }
 
 /** A slice of the donut; "Others" carries Matomo's key as its label. */

@@ -5,6 +5,7 @@
 import { mount } from '@vue/test-utils';
 import ResultTable from '../src/ResultTable.vue';
 import TableScroller from '../src/TableScroller.vue';
+import RowMenu from '../src/RowMenu.vue';
 import { parseState } from '../src/state';
 import { pretendValuesCut } from './cutValues';
 import { CATALOG, LIMITS } from './fixtures';
@@ -27,7 +28,8 @@ const rows: ResultRow[] = [
     label: 'Mobile Safari', secondary_label: 'outdoor-shop-demo.example/wandern/', nb_visits: 80, bounce_rate: 0.4,
   },
   {
-    label: 'Chrome', secondary_label: 'outdoor-shop-demo.example/', nb_visits: 20, bounce_rate: 0.6,
+    // another host: the URLs keep their host (see "URLs of one host")
+    label: 'Chrome', secondary_label: 'blog.example/', nb_visits: 20, bounce_rate: 0.6,
   },
 ];
 
@@ -67,6 +69,42 @@ describe('result table', () => {
     expect(full.find('table').classes()).toContain('fwde-table__table--full');
   });
 
+  // phones have no hover title: a tap on a long value shows it in full, a second tap shortens it
+  it('shows one long value in full on a click in its cell, and shortens it on the next', async () => {
+    const shown = table();
+    const cell = () => shown.findAll('tbody tr')[0].findAll('td')[1];
+    await cell().trigger('click');
+    expect(cell().find('.fwde-ellipsis').exists()).toBe(false);
+    expect(cell().find('.fwde-fullvalue--long').text()).toBe('outdoor-shop-demo.example/wandern/');
+    expect(shown.findAll('tbody tr')[1].findAll('td')[1].find('.fwde-ellipsis').exists()).toBe(true);
+    await cell().trigger('click');
+    expect(cell().find('.fwde-ellipsis__tail').exists()).toBe(true);
+  });
+
+  it('leaves a short value as it is on a click', async () => {
+    const shown = table();
+    const cell = shown.findAll('tbody tr')[0].findAll('td')[0];
+    await cell.trigger('click');
+    expect(cell.find('.fwde-fullvalue').exists()).toBe(false);
+    expect(cell.classes()).not.toContain('fwde-table__dimension--opens');
+    expect(shown.findAll('tbody tr')[0].findAll('td')[1].classes()).toContain('fwde-table__dimension--opens');
+  });
+
+  it('shortens a value opened by a click when all values are shortened again', async () => {
+    const shown = table();
+    await shown.findAll('tbody tr')[0].findAll('td')[1].trigger('click');
+    await shown.setProps({ state: { ...state, fullValues: true } });
+    await shown.setProps({ state: { ...state, fullValues: false } });
+    expect(shown.find('tbody .fwde-fullvalue').exists()).toBe(false);
+  });
+
+  it('shortens an opened value again when the rows change', async () => {
+    const shown = table();
+    await shown.findAll('tbody tr')[0].findAll('td')[1].trigger('click');
+    await shown.setProps({ rows: [...rows].reverse() });
+    expect(shown.find('tbody .fwde-fullvalue').exists()).toBe(false);
+  });
+
   // full values: a quiet link at the foot of the table, not a button in its header
   it('offers full values at the foot of the table, only when a value is cut', async () => {
     const restore = pretendValuesCut();
@@ -99,7 +137,8 @@ describe('result table', () => {
   it('lets a whole long value break after slashes and before query parts', () => {
     const full = mount(ResultTable, {
       props: {
-        rows: rows.map((row) => ({ ...row, secondary_label: 'shop.example/wandern/zelte/?utm_source=a&utm_medium=b' })),
+        // the second row on another host, so the URLs keep theirs
+        rows: rows.map((row, i) => ({ ...row, secondary_label: i ? 'blog.example/' : 'shop.example/wandern/zelte/?utm_source=a&utm_medium=b' })),
         state: { ...state, fullValues: true },
         catalog: CATALOG,
         actionScope: false,
@@ -205,6 +244,178 @@ describe('result table', () => {
       rows: rows.map((row) => ({ ...row, label: row.secondary_label, secondary_label: row.label })),
     });
     expect(longFirst.find('thead th').classes()).toContain('fwde-table__dimension--fit');
+  });
+
+  it('keeps three dimensions together: every dimension column but the last is only as wide as its values', async () => {
+    const three = (dims: string, values: string[][]) => mount(ResultTable, {
+      props: {
+        rows: values.map(([label, secondary, tertiary], i) => ({
+          label, secondary_label: secondary, tertiary_label: tertiary, nb_visits: 10 - i, bounce_rate: 0.5,
+        })),
+        state: parseState({ fwdeDims: dims, fwdeMetrics: 'nb_visits,bounce_rate' }, CATALOG, LIMITS),
+        catalog: CATALOG,
+        actionScope: false,
+        currencySymbol: '$',
+      },
+    });
+    const fits = (wrapper: ReturnType<typeof three>) => wrapper.findAll('thead th')
+      .slice(0, 3).map((th) => th.classes().includes('fwde-table__dimension--fit'));
+    // short, short, long: the free width goes behind the third dimension, not between the first two and the third
+    const shortFirst = three('browser,country,pageUrl', [
+      ['Chrome', 'Germany', 'outdoor-shop-demo.example/wandern/'],
+      ['Firefox', 'Austria', 'outdoor-shop-demo.example/'],
+    ]);
+    expect(fits(shortFirst)).toEqual([true, true, false]);
+    expect(shortFirst.findAll('tbody tr')[0].findAll('td')[1].classes()).toContain('fwde-table__dimension--fit');
+    // a long middle dimension is as wide as its values while the table has room, and shrinks when it runs out
+    // (two hosts, so the URLs stay whole)
+    const longMiddle = three('browser,pageUrl,country', [
+      ['Chrome', 'outdoor-shop-demo.example/wandern/', 'Germany'],
+      ['Firefox', 'blog.outdoor-shop-demo.example/', 'Austria'],
+    ]);
+    const scroller = longMiddle.findComponent(TableScroller);
+    await scroller.vm.$emit('layout', { overflow: false, width: 900 });
+    expect(fits(longMiddle)).toEqual([true, true, false]);
+    expect(longMiddle.find('table').classes()).toContain('fwde-table__table--natural');
+    await scroller.vm.$emit('layout', { overflow: true, width: 900 });
+    expect(fits(longMiddle)).toEqual([true, false, false]);
+  });
+
+  describe('on a phone: one column for all dimensions, joined as the chart joins them', () => {
+    const threeState = parseState({ fwdeDims: 'channelType,country,pageUrl', fwdeMetrics: 'nb_visits,bounce_rate' }, CATALOG, LIMITS);
+    const threeRows = [
+      {
+        label: 'Search Engines', secondary_label: 'Germany', tertiary_label: 'outdoor-shop-demo.example/wandern/zelte/ultraleicht/', nb_visits: 9, bounce_rate: 0.5,
+      },
+      {
+        label: 'Direct Entry', secondary_label: 'Austria', tertiary_label: '/kontakt/', nb_visits: 4, bounce_rate: 0.25,
+      },
+    ];
+    const phone = async (width: number, extra: Record<string, unknown> = {}) => {
+      const wrapper = mount(ResultTable, {
+        props: {
+          rows: threeRows, state: threeState, catalog: CATALOG, actionScope: false, currencySymbol: '$', ...extra,
+        },
+      });
+      await wrapper.findComponent(TableScroller).vm.$emit('layout', { overflow: false, width });
+      return wrapper;
+    };
+
+    it('joins the dimensions of a row into one column below 600 pixels: the first on a line, the others below it', async () => {
+      const wrapper = await phone(360);
+      const heads = wrapper.findAll('thead th.fwde-table__dimension');
+      expect(heads).toHaveLength(1);
+      expect(heads[0].find('.fwde-table__first').text().replace(/\s+/g, ' ')).toBe('Channel type');
+      expect(heads[0].find('.fwde-table__second').text().replace(/\s+/g, ' ')).toBe('Country · Page URL');
+      const cell = wrapper.findAll('tbody tr')[1].find('td.fwde-table__dimension');
+      expect(cell.classes()).toContain('fwde-table__joined');
+      expect(cell.find('.fwde-table__first').text()).toBe('Direct Entry');
+      expect(cell.find('.fwde-table__second').text().replace(/\s+/g, ' ')).toBe('Austria · /kontakt/');
+      // the first value ends its line: the one dot sits between the second and the third
+      expect(cell.findAll('.fwde-table__join')).toHaveLength(1);
+      expect(cell.find('.fwde-table__first .fwde-table__join').exists()).toBe(false);
+      expect(cell.attributes('title')).toBe('Direct Entry · Austria · /kontakt/');
+      // two dimensions: one per line, no dot
+      const two = await phone(360, {
+        state: parseState({ fwdeDims: 'channelType,country', fwdeMetrics: 'nb_visits' }, CATALOG, LIMITS),
+      });
+      const twoCell = two.find('tbody td.fwde-table__dimension');
+      expect([twoCell.find('.fwde-table__first').text(), twoCell.find('.fwde-table__second').text()])
+        .toEqual(['Search Engines', 'Germany']);
+      expect(twoCell.findAll('.fwde-table__join')).toHaveLength(0);
+      // the metrics keep their columns
+      expect(wrapper.findAll('thead th.fwde-table__metric')).toHaveLength(2);
+      // marked for the styles that let a long metric name wrap in its heading
+      expect(wrapper.find('table').classes()).toContain('fwde-table__table--joined');
+      expect((await phone(900)).find('table').classes()).not.toContain('fwde-table__table--joined');
+    });
+
+    it('keeps a column per dimension on wider tables and before the width is known', async () => {
+      expect((await phone(900)).findAll('thead th.fwde-table__dimension')).toHaveLength(3);
+      const unmeasured = mount(ResultTable, {
+        props: {
+          rows: threeRows, state: threeState, catalog: CATALOG, actionScope: false, currencySymbol: '$',
+        },
+      });
+      expect(unmeasured.findAll('thead th.fwde-table__dimension')).toHaveLength(3);
+    });
+
+    it('sorts by the first dimension from the joined heading, or turns round a dimension sort it shows', async () => {
+      const bySecond = await phone(360, { state: { ...threeState, sort: 'secondary_label', sortOrder: 'asc' } });
+      const head = bySecond.find('thead th.fwde-table__dimension');
+      expect(head.attributes('aria-sort')).toBe('ascending');
+      expect(head.find('.sortIcon').exists()).toBe(true);
+      await head.find('button').trigger('click');
+      expect(bySecond.emitted('sort')).toEqual([['secondary_label']]);
+      const byMetric = await phone(360, { state: { ...threeState, sort: 'nb_visits', sortOrder: 'desc' } });
+      await byMetric.find('thead th.fwde-table__dimension button').trigger('click');
+      expect(byMetric.emitted('sort')).toEqual([['label']]);
+    });
+
+    it('opens the long values of a row on a tap anywhere in its joined cell, and shortens them on the next', async () => {
+      const wrapper = await phone(360);
+      const cell = () => wrapper.find('tbody tr td.fwde-table__dimension');
+      expect(cell().classes()).toContain('fwde-table__dimension--opens');
+      await cell().trigger('click');
+      expect(cell().find('.fwde-fullvalue').text()).toBe('outdoor-shop-demo.example/wandern/zelte/ultraleicht/');
+      await cell().trigger('click');
+      expect(cell().find('.fwde-fullvalue').exists()).toBe(false);
+      // the second row has no long value: nothing to open
+      expect(wrapper.findAll('tbody tr')[1].find('td.fwde-table__dimension').classes())
+        .not.toContain('fwde-table__dimension--opens');
+    });
+
+    it('keeps each dot inside the value before it, so a line never starts with a dot', async () => {
+      // the dot after the second value, here a long one, of three
+      const urlFirst = parseState({ fwdeDims: 'channelType,pageUrl,country', fwdeMetrics: 'nb_visits' }, CATALOG, LIMITS);
+      const rowsUrlFirst = threeRows.map((row) => ({
+        ...row, secondary_label: row.tertiary_label, tertiary_label: row.secondary_label,
+      }));
+      const check = async (extra: Record<string, unknown>) => {
+        const wrapper = await phone(360, { rows: rowsUrlFirst, ...extra });
+        const cell = wrapper.find('tbody tr td.fwde-table__dimension');
+        const dots = cell.findAll('.fwde-table__join');
+        expect(dots).toHaveLength(1);
+        // the long value (shortened, or whole) carries its dot: they wrap together, and the line may
+        // break only after it (the space is outside the value)
+        expect(dots[0].element.closest('.fwde-ellipsis--long, .fwde-fullvalue--long')).not.toBeNull();
+        expect(dots[0].element.textContent).toBe('\u00a0·');
+        expect(cell.find('.fwde-table__second').text().replace(/\s+/g, ' ')).toMatch(/^\S.* · (Germany|Austria)$/);
+        return { wrapper, cell };
+      };
+      const { cell } = await check({ state: urlFirst });
+      await cell.trigger('click');
+      // whole: the dot glued to the value's last character, which a long value could otherwise wrap before
+      expect(cell.find('.fwde-fullvalue--long .fwde-table__glue').text()).toBe('/\u00a0·');
+      await check({ state: { ...urlFirst, fullValues: true } });
+    });
+
+    it('glues the dot only to a long value: a short one is kept whole on its line anyway', async () => {
+      const wrapper = await phone(360, { state: { ...threeState, fullValues: true } });
+      const glues = wrapper.find('tbody tr td.fwde-table__dimension').findAll('.fwde-table__glue');
+      // "Germany" is short: its glue holds the dot alone ("Search Engines" ends its line, no dot after it)
+      expect(glues.map((glue) => glue.element.textContent)).toEqual(['\u00a0·']);
+    });
+
+    it('keeps a value open across the switch between one joined column and a column per dimension', async () => {
+      const wrapper = await phone(360);
+      await wrapper.find('tbody tr td.fwde-table__dimension').trigger('click');
+      const scroller = wrapper.findComponent(TableScroller);
+      await scroller.vm.$emit('layout', { overflow: false, width: 900 });
+      expect(wrapper.find('tbody tr').findAll('td.fwde-table__dimension')[2].find('.fwde-fullvalue').exists()).toBe(true);
+      await scroller.vm.$emit('layout', { overflow: false, width: 360 });
+      expect(wrapper.find('tbody tr td.fwde-table__dimension .fwde-fullvalue').exists()).toBe(true);
+    });
+
+    it('puts the "Others" row\'s name into the one dimension column', async () => {
+      const visits = parseState({ fwdeDims: 'channelType,country', fwdeMetrics: 'nb_visits' }, CATALOG, LIMITS);
+      const wrapper = await phone(360, { state: visits, cut: true });
+      const others = wrapper.find('tr.fwde-table__others');
+      expect(others.exists()).toBe(true);
+      const cells = others.findAll('td.fwde-table__dimension');
+      expect(cells).toHaveLength(1);
+      expect(cells[0].text()).toBe('General_Others');
+    });
   });
 
   it('never shortens a short value; only a long one may shrink when the table runs out of room', () => {
@@ -350,5 +561,161 @@ describe('Others row (exact rest, on demand)', () => {
     expect(othersRow(mountOthers({
       state: overcounting, cut: true, othersState: 'idle', others: null,
     })).exists()).toBe(false);
+  });
+});
+
+describe('URLs of one host', () => {
+  const urlState = parseState({ fwdeDims: 'pageUrl,browser', fwdeMetrics: 'nb_visits' }, CATALOG, LIMITS);
+  const shopRows = [
+    {
+      label: 'outdoor-shop.example/wandern/zelte/ultraleicht/', secondary_label: 'Firefox', nb_visits: 9,
+    },
+    { label: 'outdoor-shop.example/', secondary_label: 'Chrome', nb_visits: 4 },
+  ];
+  const mountRows = async (rowsShown: Record<string, unknown>[], width = 900, extra: Record<string, unknown> = {}) => {
+    const wrapper = mount(ResultTable, {
+      props: {
+        rows: rowsShown, state: urlState, catalog: CATALOG, actionScope: false, currencySymbol: '$', ...extra,
+      },
+    });
+    await wrapper.findComponent(TableScroller).vm.$emit('layout', { overflow: false, width });
+    return wrapper;
+  };
+  const shown = (cell: ReturnType<ReturnType<typeof mount>['find']>) => cell.text().replace(/\s+/g, '');
+
+  it('shows the paths and names the host they all share once, in the heading', async () => {
+    const wrapper = await mountRows(shopRows);
+    const cells = wrapper.findAll('tbody tr').map((tr) => tr.find('td.fwde-table__dimension'));
+    expect(cells.map(shown)).toEqual(['/wandern/zelte/ultraleicht/', '/']);
+    // the whole URL stays in the title (and in filters, segments and exports, which read the row)
+    expect(cells[0].attributes('title')).toBe('outdoor-shop.example/wandern/zelte/ultraleicht/');
+    const heads = wrapper.findAll('thead th.fwde-table__dimension');
+    expect(heads[0].find('.fwde-table__host').text()).toBe('outdoor-shop.example');
+    expect(heads[1].find('.fwde-table__host').exists()).toBe(false);
+  });
+
+  it('opens a path by its own length: a short one stays as it is', async () => {
+    const wrapper = await mountRows(shopRows);
+    const cells = wrapper.findAll('tbody tr').map((tr) => tr.find('td.fwde-table__dimension'));
+    expect(cells[0].classes()).toContain('fwde-table__dimension--opens');
+    expect(cells[1].classes()).not.toContain('fwde-table__dimension--opens');
+  });
+
+  it('measures the column by its paths: with full values on, short paths keep it only as wide as them', async () => {
+    const shortPaths = [
+      { label: 'outdoor-shop.example/kontakt/', secondary_label: 'Firefox', nb_visits: 9 },
+      { label: 'outdoor-shop.example/', secondary_label: 'Chrome', nb_visits: 4 },
+    ];
+    const wrapper = await mountRows(shortPaths, 900, { state: { ...urlState, fullValues: true } });
+    expect(wrapper.findAll('thead th.fwde-table__dimension')[0].classes()).toContain('fwde-table__dimension--fit');
+  });
+
+  it('keeps whole URLs when the rows have different hosts', async () => {
+    const wrapper = await mountRows([...shopRows, { label: 'blog.example/', secondary_label: 'Edge', nb_visits: 1 }]);
+    expect(wrapper.find('thead .fwde-table__host').exists()).toBe(false);
+    expect(wrapper.find('tbody tr td.fwde-table__dimension').attributes('title'))
+      .toBe('outdoor-shop.example/wandern/zelte/ultraleicht/');
+    expect(shown(wrapper.findAll('tbody tr')[2].find('td.fwde-table__dimension'))).toBe('blog.example/');
+  });
+
+  it('names the host right under the line of its dimension in the joined heading', async () => {
+    const order = (wrapper: ReturnType<typeof mount>) => wrapper.find('thead th.fwde-table__dimension')
+      .findAll('.fwde-table__first, .fwde-table__host, .fwde-table__second')
+      .map((el: { classes: () => string[] }) => el.classes()[0]);
+    // Page URL first: its host under its own line, before the others
+    expect(order(await mountRows(shopRows, 360))).toEqual(['fwde-table__first', 'fwde-table__host', 'fwde-table__second']);
+    const urlSecond = await mountRows(
+      shopRows.map((row) => ({ label: row.secondary_label, secondary_label: row.label, nb_visits: row.nb_visits })),
+      360,
+      { state: parseState({ fwdeDims: 'browser,pageUrl', fwdeMetrics: 'nb_visits' }, CATALOG, LIMITS) },
+    );
+    expect(order(urlSecond)).toEqual(['fwde-table__first', 'fwde-table__second', 'fwde-table__host']);
+  });
+
+  it('lets the host break only after a dot or a hyphen', async () => {
+    const host = (await mountRows(shopRows, 360)).find('thead .fwde-table__host').element;
+    const parts = Array.from(host.childNodes)
+      .filter((node) => node.nodeType !== Node.COMMENT_NODE)
+      .map((node) => (node.nodeName === 'WBR' ? '|' : node.textContent))
+      .join('');
+    expect(parts).toBe('outdoor-|shop.|example');
+    // a column per dimension keeps the host on one line: a browser breaks at <wbr> even where the text may not wrap
+    expect((await mountRows(shopRows, 900)).find('thead .fwde-table__host').findAll('wbr')).toHaveLength(0);
+  });
+
+  it('lets the host break on a phone with one URL column, so it does not widen the column', async () => {
+    const one = parseState({ fwdeDims: 'pageUrl', fwdeMetrics: 'nb_visits' }, CATALOG, LIMITS);
+    const rows = shopRows.map((row) => ({ label: row.label, nb_visits: row.nb_visits }));
+    const phone = await mountRows(rows, 360, { state: one });
+    expect(phone.find('thead .fwde-table__host').findAll('wbr').length).toBeGreaterThan(0);
+    expect(phone.find('thead .fwde-table__heading--wraps').exists()).toBe(true);
+    const wide = await mountRows(rows, 900, { state: one });
+    expect(wide.find('thead .fwde-table__host').findAll('wbr')).toHaveLength(0);
+    expect(wide.find('thead .fwde-table__heading--wraps').exists()).toBe(false);
+  });
+
+  it('keeps the URLs of the joined second line whole where it would name two hosts', async () => {
+    const three = parseState({ fwdeDims: 'browser,pageUrl,downloadUrl', fwdeMetrics: 'nb_visits' }, CATALOG, LIMITS);
+    const twoHosts = [
+      {
+        label: 'Firefox', secondary_label: 'outdoor-shop.example/', tertiary_label: 'files.example/a.pdf', nb_visits: 3,
+      },
+      {
+        label: 'Chrome', secondary_label: 'outdoor-shop.example/kontakt/', tertiary_label: 'files.example/b.pdf', nb_visits: 2,
+      },
+    ];
+    const phone = await mountRows(twoHosts, 360, { state: three });
+    expect(phone.find('thead .fwde-table__host').exists()).toBe(false);
+    expect(phone.find('tbody tr td.fwde-table__dimension').attributes('title'))
+      .toBe('Firefox · outdoor-shop.example/ · files.example/a.pdf');
+    expect(shown(phone.find('tbody tr td.fwde-table__dimension .fwde-table__second')))
+      .toContain('outdoor-shop.example/');
+    // on a wide table each column names its own host
+    const wide = await mountRows(twoHosts, 900, { state: three });
+    expect(wide.findAll('thead .fwde-table__host').map((host) => host.text())).toEqual(['outdoor-shop.example', 'files.example']);
+  });
+
+  it('names the host below the joined heading on a phone, the paths in the cells', async () => {
+    const wrapper = await mountRows(shopRows, 360, { state: { ...urlState, fullValues: true } });
+    const heads = wrapper.findAll('thead th.fwde-table__dimension');
+    expect(heads).toHaveLength(1);
+    expect(heads[0].find('.fwde-table__host').text()).toBe('outdoor-shop.example');
+    const cell = wrapper.find('tbody tr td.fwde-table__dimension');
+    expect(cell.find('.fwde-table__first').text().replace(/\s+/g, '')).toBe('/wandern/zelte/ultraleicht/');
+    expect(cell.attributes('title')).toBe('outdoor-shop.example/wandern/zelte/ultraleicht/ · Firefox');
+  });
+});
+
+// the row limit sits at the foot of the table, next to the row count (the page puts it there)
+describe('row limit slot', () => {
+  it('stands in the footer line', () => {
+    const wrapper = mount(ResultTable, {
+      props: {
+        rows, state, catalog: CATALOG, actionScope: false, currencySymbol: '$',
+      },
+      slots: { limit: '<span class="probe-limit">limit</span>' },
+    });
+    expect(wrapper.find('.fwde-table__footer .probe-limit').exists()).toBe(true);
+  });
+});
+
+// an archived result on the exploration page: filtering or breaking down a row would change what the archive holds
+// and lose the result, so the row menu says why it cannot; the row's visits stay
+describe('rows that cannot be filtered on this page', () => {
+  it('give every row menu the reason', () => {
+    const wrapper = mount(ResultTable, {
+      props: {
+        rows, state, catalog: CATALOG, actionScope: false, currencySymbol: '$', visitsLogEnabled: true,
+        filterBlocked: 'Filtering needs a shorter period.',
+      },
+    });
+    const menus = wrapper.findAllComponents(RowMenu);
+    expect(menus.length).toBe(2);
+    menus.forEach((menu) => expect(menu.props('filterReason')).toBe('Filtering needs a shorter period.'));
+  });
+
+  it('leave the row\'s own reason when nothing blocks them', () => {
+    const menus = table().findAllComponents(RowMenu);
+    expect(menus[0].props('filterReason')).toBe('');
   });
 });

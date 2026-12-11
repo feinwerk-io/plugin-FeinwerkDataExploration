@@ -4,6 +4,7 @@
  */
 import { mount } from '@vue/test-utils';
 import CompareTable from '../src/CompareTable.vue';
+import TableScroller from '../src/TableScroller.vue';
 import { parseState } from '../src/state';
 import { pretendValuesCut } from './cutValues';
 import { CATALOG, LIMITS } from './fixtures';
@@ -51,6 +52,110 @@ function table(columnErrors: Record<number, string> = {}) {
 }
 
 describe('comparison table', () => {
+  it('on a phone joins the dimensions of a row into one column, the total row\'s name in it, a tap opening its long values', async () => {
+    const three = parseState({ fwdeDims: 'browser,country,pageUrl', fwdeMetrics: 'nb_visits,bounce_rate' }, CATALOG, LIMITS);
+    const url = 'outdoor-shop-demo.example/wandern/zelte/ultraleicht/';
+    const threeRows = rows.map((row) => (row.fwde_total ? row : { ...row, secondary_label: 'Germany', tertiary_label: url }));
+    const wrapper = mount(CompareTable, {
+      props: {
+        rows: threeRows, state: three, catalog: CATALOG, columns, columnErrors: {}, actionScope: false, currencySymbol: '$',
+      },
+    });
+    await wrapper.findComponent(TableScroller).vm.$emit('layout', { overflow: true, width: 360 });
+    const heads = wrapper.findAll('thead th.fwde-table__dimension');
+    expect(heads).toHaveLength(1);
+    expect(heads[0].find('.fwde-table__first').text()).toBe('Browser');
+    expect(heads[0].find('.fwde-table__second').text().replace(/\s+/g, ' ')).toBe('Country · Page URL');
+    expect(heads[0].classes()).toContain('fwde-table__joined');
+    // the compared columns' headings (name and dates) may wrap on a phone, so a whole column fits beside the dimensions
+    expect(wrapper.find('table').classes()).toContain('fwde-table__table--joined');
+    const total = wrapper.findAll('tr.fwde-compare__total td.fwde-table__dimension');
+    expect(total.map((td) => td.text())).toEqual(['Total']);
+    const cells = wrapper.findAll('tbody tr:not(.fwde-compare__total) td.fwde-table__dimension');
+    expect(cells).toHaveLength(1);
+    expect(cells[0].classes()).toContain('fwde-table__joined');
+    expect(cells[0].attributes('title')).toBe(`Chrome · Germany · ${url}`);
+    expect(cells[0].find('.fwde-table__first').text()).toBe('Chrome');
+    expect(cells[0].find('.fwde-table__second').text()).toMatch(/^Germany\s·\s/);
+    await cells[0].trigger('click');
+    // the one row's URL shows its path, its host named in the heading (the title keeps the whole URL)
+    expect(wrapper.find('tbody td.fwde-table__joined .fwde-fullvalue--long').text()).toBe('/wandern/zelte/ultraleicht/');
+    expect(wrapper.find('thead .fwde-table__host').text()).toBe('outdoor-shop-demo.example');
+    // a table of 600 pixels or more keeps a column per dimension
+    await wrapper.findComponent(TableScroller).vm.$emit('layout', { overflow: true, width: 900 });
+    expect(wrapper.findAll('thead th.fwde-table__dimension')).toHaveLength(3);
+    expect(wrapper.find('table').classes()).not.toContain('fwde-table__table--joined');
+  });
+
+  it('on a phone keeps each dot inside the value before it, so a line never starts with a dot', async () => {
+    // the dot after the second value, here a long one, of three
+    const urlFirst = parseState({ fwdeDims: 'browser,pageUrl,country', fwdeMetrics: 'nb_visits,bounce_rate' }, CATALOG, LIMITS);
+    const url = 'outdoor-shop-demo.example/wandern/zelte/ultraleicht/';
+    const urlRows = rows.map((row) => (row.fwde_total ? row : { ...row, secondary_label: url, tertiary_label: 'Germany' }));
+    const mounted = async (shown: typeof urlFirst) => {
+      const wrapper = mount(CompareTable, {
+        props: {
+          rows: urlRows, state: shown, catalog: CATALOG, columns, columnErrors: {}, actionScope: false, currencySymbol: '$',
+        },
+      });
+      await wrapper.findComponent(TableScroller).vm.$emit('layout', { overflow: true, width: 360 });
+      const cell = wrapper.find('tbody tr:not(.fwde-compare__total) td.fwde-table__joined');
+      const dots = cell.findAll('.fwde-table__join');
+      expect(dots).toHaveLength(1);
+      expect(dots[0].element.closest('.fwde-ellipsis--long, .fwde-fullvalue--long')).not.toBeNull();
+      expect(dots[0].element.textContent).toBe('\u00a0·');
+      expect(cell.find('.fwde-table__second').text().replace(/\s+/g, ' ')).toMatch(/^\S.* · Germany$/);
+      return cell;
+    };
+    const cell = await mounted(urlFirst);
+    await cell.trigger('click');
+    expect(cell.find('.fwde-fullvalue--long .fwde-table__glue').text()).toBe('/\u00a0·');
+    const full = await mounted({ ...urlFirst, fullValues: true });
+    expect(full.find('.fwde-fullvalue--long .fwde-table__glue').text()).toBe('/\u00a0·');
+  });
+
+  it('keeps three dimensions together: every dimension column but the last is only as wide as its values', () => {
+    const three = parseState({ fwdeDims: 'browser,country,pageUrl', fwdeMetrics: 'nb_visits,bounce_rate' }, CATALOG, LIMITS);
+    const threeRows = rows.map((row) => (row.fwde_total ? row : {
+      ...row, secondary_label: 'Germany', tertiary_label: 'outdoor-shop-demo.example/wandern/zelte/',
+    }));
+    const wrapper = mount(CompareTable, {
+      props: {
+        rows: threeRows, state: three, catalog: CATALOG, columns, columnErrors: {}, actionScope: false, currencySymbol: '$',
+      },
+    });
+    expect(wrapper.findAll('thead th.fwde-table__dimension').map((th) => th.classes().includes('fwde-table__dimension--fit')))
+      .toEqual([true, true, false]);
+  });
+
+  it('shortens a value opened by a click when all values are shortened again', async () => {
+    const longRows = rows.map((row) => (row.fwde_total ? row : { ...row, label: 'outdoor-shop-demo.example/wandern/zelte/ultraleicht/' }));
+    const shown = mount(CompareTable, {
+      props: {
+        rows: longRows, state, catalog: CATALOG, columns, columnErrors: {}, actionScope: false, currencySymbol: '$',
+      },
+    });
+    await shown.find('tbody .fwde-table__dimension--opens').trigger('click');
+    expect(shown.find('tbody .fwde-fullvalue').exists()).toBe(true);
+    await shown.setProps({ state: { ...state, fullValues: true } });
+    await shown.setProps({ state: { ...state, fullValues: false } });
+    expect(shown.find('tbody .fwde-fullvalue').exists()).toBe(false);
+  });
+
+  it('shows one long value in full on a click in its cell', async () => {
+    const longRows = rows.map((row) => (row.fwde_total ? row : { ...row, label: 'outdoor-shop-demo.example/wandern/zelte/ultraleicht/' }));
+    longRows.push({ ...rows[1], label: 'outdoor-shop-demo.example/kaufen/rucksaecke/tagesrucksack/' });
+    const shown = mount(CompareTable, {
+      props: {
+        rows: longRows, state, catalog: CATALOG, columns, columnErrors: {}, actionScope: false, currencySymbol: '$',
+      },
+    });
+    const cells = () => shown.findAll('tbody td.fwde-table__dimension').filter((td) => td.classes().includes('fwde-table__dimension--opens'));
+    await cells()[0].trigger('click');
+    expect(cells()[0].find('.fwde-fullvalue--long').text()).toBe('outdoor-shop-demo.example/wandern/zelte/ultraleicht/');
+    expect(cells()[1].find('.fwde-ellipsis').exists()).toBe(true);
+  });
+
   it('shows a long value in full when the full values switch is on', async () => {
     const longRows = rows.map((row) => (row.fwde_total ? row : { ...row, label: 'outdoor-shop-demo.example/wandern/zelte/ultraleicht/' }));
     const props = {
@@ -77,6 +182,22 @@ describe('comparison table', () => {
     expect(groups[0].attributes('colspan')).toBe('3');
     expect(table().findAll('.fwde-compare__column').map((th) => th.text()))
       .toEqual(['All visits', 'Firefox', 'Nov 12', 'All visits', 'Firefox', 'Nov 12']);
+  });
+
+  it('keeps each word of a compared period whole, so a heading that wraps on a phone never breaks inside a date', () => {
+    const periods: ComparisonColumn[] = columns.map((column, n) => ({
+      ...column, segmentTitle: column.title, periodTitle: n === 2 ? 'From 2026-11-09 to 2026-11-15' : 'From 2026-11-16 to 2026-11-22',
+    }));
+    const wrapper = mount(CompareTable, {
+      props: {
+        rows, state, catalog: CATALOG, columns: periods, columnErrors: {}, actionScope: false, currencySymbol: '$',
+      },
+    });
+    const period = wrapper.findAll('.fwde-compare__column')[2].find('.fwde-compare__period');
+    expect(period.findAll('.fwde-compare__word').map((word) => word.text()))
+      .toEqual(['From', '2026-11-09', 'to', '2026-11-15']);
+    // the words read as before, a space between them
+    expect(period.element.textContent).toBe('From 2026-11-09 to 2026-11-15');
   });
 
   it('shares for counts in own and segment columns, changes in period columns, none for rates', () => {
@@ -142,5 +263,41 @@ describe('overcount hint while comparing', () => {
       },
     });
     expect(wrapper.find('.fwde-table__overcount').text()).toBe('FeinwerkDataExploration_OvercountHintVisit');
+  });
+});
+
+describe('total row and number conditions', () => {
+  const mountWith = (hash: Record<string, string>) => mount(CompareTable, {
+    props: {
+      rows,
+      state: parseState({ fwdeDims: 'browser', fwdeMetrics: 'nb_visits', ...hash }, CATALOG, LIMITS),
+      catalog: CATALOG,
+      columns,
+      actionScope: false,
+      currencySymbol: '$',
+    },
+  });
+
+  it('says the total and the shares count the rows a number condition hides', () => {
+    expect(mountWith({ fwdeFilters: 'nb_visits~gt~2' }).find('.fwde-table__totals-note').text())
+      .toBe('FeinwerkDataExploration_TotalsNumberConditions');
+  });
+
+  it('says nothing with text conditions only', () => {
+    expect(mountWith({ fwdeFilters: 'label~contains~Fire' }).find('.fwde-table__totals-note').exists()).toBe(false);
+    expect(mountWith({}).find('.fwde-table__totals-note').exists()).toBe(false);
+  });
+});
+
+// the row limit sits at the foot of the table, next to the row count (the page puts it there)
+describe('row limit slot', () => {
+  it('stands in the footer line', () => {
+    const wrapper = mount(CompareTable, {
+      props: {
+        rows, state, catalog: CATALOG, columns, columnErrors: {}, actionScope: false, currencySymbol: '$',
+      },
+      slots: { limit: '<span class="probe-limit">limit</span>' },
+    });
+    expect(wrapper.find('.fwde-table__footer .probe-limit').exists()).toBe(true);
   });
 });

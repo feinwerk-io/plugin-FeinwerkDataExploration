@@ -13,7 +13,7 @@ use Piwik\Plugins\FeinwerkDataExploration\Engine\ExplorationException;
 use Piwik\Plugins\FeinwerkDataExploration\Engine\Limits;
 
 /**
- * A funnel as the API receives it (spec 3 and 4), e.g.
+ * A funnel as the API receives it, e.g.
  * {"steps": [{"type": "pageUrl", "operator": "contains", "value": "/shop"}, {"type": "goal", "idGoal": 3}]}.
  * It has 2 to maxSteps() steps; texts are trimmed and at most 1,000 characters; URL steps drop a leading scheme and
  * "www.", as Matomo stores URLs without them; goal steps name a goal of the website.

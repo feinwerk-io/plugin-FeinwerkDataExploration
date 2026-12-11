@@ -10,8 +10,10 @@
 namespace Piwik\Plugins\FeinwerkDataExploration\tests\Integration;
 
 use Piwik\Cache;
+use Piwik\Config;
 use Piwik\Plugins\FeinwerkDataExploration\API;
 use Piwik\Plugins\FeinwerkDataExploration\Controller;
+use Piwik\Plugins\FeinwerkDataExploration\Promo\PromoLine;
 use Piwik\Plugins\UsersManager\API as UsersManagerApi;
 use Piwik\Tests\Framework\Fixture;
 use Piwik\Tests\Framework\Mock\FakeAccess;
@@ -92,6 +94,46 @@ class SavedReportWidgetTest extends IntegrationTestCase
         $this->assertSame('', (new Controller())->reportFooter());
     }
 
+    /**
+     * Under a saved report the tip line shows for admins and super users (the page leaves it out in a dashboard
+     * widget), never for users with view access only and never with `promotions = 0`.
+     */
+    public function testFooterShowsTheTipLineToAdminsOnly(): void
+    {
+        $shared = $this->save('anna', 'Team view', 1);
+        $_GET += ['period' => 'day', 'date' => '2026-03-27', 'idSaved' => $shared];
+
+        FakeAccess::clearAccess(false, [1], [], 'anna');
+        $line = $this->footerPromo();
+        $this->assertNotNull($line, 'an admin of the website');
+        $this->assertSame(PromoLine::current(1)['id'], $line['id']);
+        $this->assertNotSame('', $line['text']);
+
+        FakeAccess::clearAccess(false, [], [1], 'bert');
+        $this->assertNull($this->footerPromo(), 'view access only');
+
+        FakeAccess::clearAccess(true, [], [], 'superUserLogin');
+        FakeAccess::$superUser = true;
+        $this->assertNotNull($this->footerPromo(), 'a super user');
+        $config = Config::getInstance();
+        $before = $config->FeinwerkDataExploration;
+        $config->FeinwerkDataExploration = ['promotions' => 0] + (is_array($before) ? $before : []);
+        try {
+            $this->assertNull($this->footerPromo(), 'promotions = 0');
+        } finally {
+            $config->FeinwerkDataExploration = is_array($before) ? $before : [];
+        }
+    }
+
+    /** the footer's tip line prop, decoded */
+    private function footerPromo(): ?array
+    {
+        Cache::getTransientCache()->flushAll();
+        $html = (new Controller())->reportFooter();
+        $this->assertSame(1, preg_match('/ promo="([^"]*)"/', $html, $match), $html);
+        return json_decode(html_entity_decode($match[1]), true);
+    }
+
     /** a period longer than an exploration covers opens its last days, never the error */
     public function testFooterOpensTheLastDaysOfALongPeriod(): void
     {
@@ -107,11 +149,14 @@ class SavedReportWidgetTest extends IntegrationTestCase
         $html = html_entity_decode((new Controller())->reportFooter());
         $this->assertSame(2, substr_count($html, 'period=range&date=2025-12-01,2025-12-31'), 'in the address and its hash');
         $this->assertStringNotContainsString('period=year', $html);
+        // the page says it opened the last days (while it shows that range)
+        $this->assertStringContainsString('fwdeShortened=2025-12-01,2025-12-31', $html);
 
         // 30 days fit: the period stays
         $_GET['period'] = 'month';
         $html = html_entity_decode((new Controller())->reportFooter());
         $this->assertStringContainsString('period=month&date=2025-06-15', $html);
+        $this->assertStringNotContainsString('fwdeShortened', $html);
     }
 
     /** the KPI card widget: the card's entry for visible cards, no support link, nothing otherwise */

@@ -119,3 +119,26 @@ export function filterSummaryLines(
   });
   return lines;
 }
+
+/**
+ * The chip in the result header that says the table is filtered ("2 filters",
+ * every summary line in its title), for narrow screens, where the setup with
+ * the summary starts closed; null without filters.
+ */
+export function filterChip(
+  state: ExplorationState,
+  catalog: Catalog,
+  actionScope: boolean,
+  translate: (key: string, ...args: string[]) => string,
+): { text: string, title: string } | null {
+  const count = filterSummary(state, catalog, actionScope, translate).length;
+  if (!count) {
+    return null;
+  }
+  return {
+    text: count === 1
+      ? translate('FeinwerkDataExploration_FilterChipOne')
+      : translate('FeinwerkDataExploration_FilterChipMany', String(count)),
+    title: filterSummaryLines(state, catalog, actionScope, translate).map((line) => line.text).join('\n'),
+  };
+}

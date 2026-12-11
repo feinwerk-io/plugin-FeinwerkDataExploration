@@ -29,7 +29,9 @@ anonymous users). Sharing needs at least write access to the website; with view 
 yourself. Only the person who saved it, or a super user, can change it; administrators of the website can also delete
 shared ones. Under **Manage explorations** (below the list of saved explorations) you see all of your own
 explorations, private and shared, and delete or place them in the menu; administrators also see the ones others
-shared. Each person can save up to 100 explorations per website.
+shared. Each one shows how far back its report reaches (the first day of its history, or that the history is being
+prepared), or why its report covers only short periods. The link shows only while there is something to manage.
+Each person can save up to 100 explorations per website.
 
 __Where do saved explorations appear as reports?__
 Every saved exploration is a Matomo report for the people who see it: a private one for you only, a shared one for
@@ -42,9 +44,22 @@ place. A report with two or three dimensions shows the first one and opens each 
 adds up. Matomo archives saved explorations like its own reports, so their reports cover any period: weeks, months,
 years and date ranges, in emails too (see "How far back do saved reports go?"). KPI cards, explorations over the limit
 per website, explorations with only unique visitors as metrics or with a condition on unique visitors, and all of them
-while archiving is switched off stay live reports of at most 31 days. Matomo's own scheduled email leaves out a
+while archiving is switched off stay live reports: they cover what the exploration page covers, up to 31 days and up to
+12 months while the period has at most 200,000 visits (KPI cards up to 31 days). Matomo's own scheduled email leaves out a
 report it cannot build (an exploration that was deleted or that the email's owner can no longer see, or a period that
-is too long); Feinwerk Email Reports Pro shows a note in its place.
+is too long); Feinwerk Email Reports Pro shows a note in its place. The notes a report shows on its page (days the
+archive does not hold yet, days without raw data, metrics left out of long periods) come with the report for other
+plugins and API clients too: `API.getProcessedReport` names them in the report's `metadata` as `fwdeNotes`, each with
+a `type` and a plain `text`, and says in `fwdeSource` whether the archive (`archive`) or the raw data (`live`)
+answered. Matomo's own scheduled email has no place for them.
+
+__Can I see a saved exploration for a long period on the exploration page?__
+Yes, when Matomo archives it (a saved table without a pivot): opened for a period longer than the page calculates
+itself, the page shows its archived result in its own table and chart, with the report's notes and a line that says
+the figures come from the archive. You can sort it and change the row limit; changing what it shows (dimensions,
+metrics, filters, segment) needs a shorter period again, which the page offers. Comparisons, the trend chart, the
+donut and "Others" are not available for such a result, and Export gives the report's figures. When the archive
+cannot answer the period yet, the page offers the exploration's report instead.
 
 __How far back do saved reports go?__
 Matomo builds a saved exploration's report day by day in its regular archiving (core:archive), and adds up weeks,
@@ -52,10 +67,14 @@ months and years from the days. When you save an exploration, or change what it 
 segment, the pivot's dimension), its last 6 months are built in the background within the next hours, a few
 explorations per hour; renaming it or moving it in the menu changes nothing. Days before Matomo deleted its raw data
 cannot be built; when a change would lose them, the save panel says so and you can save it as a new exploration
-instead. While days are missing, a period of up to 31 days is answered live as before, and a longer one shows how many
-of its days with visits the report holds. Unique visitors cannot be added up across days: a period of up to 31 days
-counts them live as before, a longer one leaves them out. For long periods, choose "Unique visitors (daily sum)": the
-unique visitors of each day, added up, the same as Matomo's own column of that name; it is kept for every period.
+instead. While days are missing, a period is answered live as on the exploration page: up to 31 days, and a longer
+one of up to 12 months while it has at most 200,000 visits. A longer one with more visits reads the archive and says
+above the table how many of its days with visits the report holds and which are missing. Unique visitors cannot be
+added up across days: a period answered live counts them, one read from the archive over several days leaves them
+out. For long periods,
+choose "Unique visitors (daily sum)": the unique visitors of each day, added up, the same as Matomo's own column of
+that name; it is kept for every period. When you save an exploration with unique visitors and a place in the menu, the
+save panel offers to add it with one click.
 Unique pageviews of a period read from the archive (complete weeks and months, longer periods) are the sum of its
 days, as in Matomo's own page reports; since Matomo starts a new visit after midnight by default, that is the same
 number as a live count, also for the daily sum of unique visitors (with `create_new_visit_after_midnight = 0` in
@@ -64,26 +83,46 @@ greater than 100")
 applies to the whole period; the archive keeps at most 1,000 rows per day on the first level and 100 per row below it,
 the rest as "Others". An exploration with many dimensions, metrics or a pivot reads fewer combinations per day (those with
 the most of its first metric) so that its archiving stays within `archive_memory_mb`; what it leaves out is missing from
-"Others" too.
+"Others" too. Adding up a week, month or year stops before PHP runs out of memory (at 70 % of what PHP's `memory_limit`
+leaves; nothing is checked without a limit): that exploration's report then lacks the period, or the part of a longer
+period, and says so, while the period's other reports are archived as usual. Matomo's archiving log names the refused
+period ("saved exploration 12 not added up for the week 2026-03-02,2026-03-08"). After raising `memory_limit` for
+archiving, invalidate that period, for example `./console core:invalidate-report-data --dates=2026-03-02 --periods=week
+--sites=1` with its dates, type and website; Matomo then builds it again, together with the month and the year that
+contain it. Invalidating only the month would add it up from the same refused week.
 
 On a website with many visits, calculating a week or a month live can take longer than the time limit. So a period of up
 to 31 days that would be answered live (days still missing, or unique visitors over several days) is read from the
-archive instead when it has more than 200,000 visits (the visits setting for longer periods, see "Settings"; 0 switches
-this off) and the archive holds at least one of its days; the same happens when a live calculation is stopped (time
-limit, too many visits, or other explorations running). The report then shows how many of the period's days with visits
-it holds and leaves out unique visitors, with a note under the table. If the archive holds none of the period's days yet
+archive instead when it has more than 200,000 visits (the setting "Saved reports from the archive above this many
+visits", see "Settings"; 0 switches this off) and the archive holds at least one of its days. This applies to explorations that read actions (a dimension,
+pivot, metric, condition or segment about pageviews, events, downloads and other actions). Explorations of visits alone
+(visit dimensions, visit and goal metrics, no segment on actions) stay fast on large websites: they are calculated live up to the largest number of
+visits (2 million) and keep their unique visitors. Either kind reads the archive when a live calculation is stopped
+(time limit, too many visits, or other explorations running). The report then says above the table how many of the
+period's days with visits it holds and which days are missing, and leaves out unique visitors, with a note under the
+table. If the archive holds none of the period's days yet
 but Matomo's archiving will build them, the report says so instead of asking for a shorter period. The note "The history
 of this report is being prepared" stays until Matomo's archiving has built the queued days.
+
+**Saved reports with a segment:** the archive holds a saved report for a segment only with `archive_segments = 1` and
+a segment Matomo pre-processes (in the segment editor "pre-processed (faster, requires cron)", or listed in
+`config.ini.php`); core:archive then builds it in its regular runs (with browser archiving on, Matomo also builds it
+when someone opens a period it has not archived yet, as for every report). With any other segment, and with every
+segment under the default `archive_segments = 0`, the report is calculated live from the raw data as on the
+exploration page (up to 31 days, and up to 12 months while the period has at most 200,000 visits); a longer period
+asks for a shorter one or for the report without the segment.
+Nothing is archived for such a segment, so opening one report with it never makes Matomo build every saved
+exploration of the website for that segment while the page loads.
 
 Administrators can change this in Matomo's `config.ini.php`, section `[FeinwerkDataExploration]`, for example
 `./console config:set --section=FeinwerkDataExploration --key=archive_history_months --value=12`:
 
 | Setting | Default | Meaning |
 |---|---|---|
-| `archive_reports` | 1 | 0: saved explorations are not archived and their reports cover at most 31 days |
+| `archive_reports` | 1 | 0: saved explorations are not archived; their reports are calculated live as on the exploration page |
 | `archive_history_months` | 6 | months built for a new or changed exploration; 0: none |
-| `archive_history_segments` | 0 | 1: the history for your pre-processed segments too (more work for core:archive) |
-| `archive_segments` | 0 | 1: build the reports in core:archive's runs for pre-processed segments too |
+| `archive_history_segments` | 0 | 1: the history for your pre-processed segments too (with `archive_segments = 1`; more work for core:archive) |
+| `archive_segments` | 0 | 1: build the reports for pre-processed segments too (core:archive, and browser archiving where it is on); other segments stay live |
 | `archive_history_batch` | 5 | explorations whose history is queued per hour |
 | `archive_max_explorations_per_site` | 50 | archived explorations per website (shared ones first, then the most recently changed); 0: no limit |
 | `archive_max_rows` | 1000 | rows per day on a report's first level |
@@ -92,15 +131,18 @@ Administrators can change this in Matomo's `config.ini.php`, section `[FeinwerkD
 | `archive_memory_mb` | 512 | memory one exploration may use for one day while Matomo archives it, never more than 80 % of what PHP's `memory_limit` leaves; a wider exploration keeps fewer rows per day; a day that does not fit is tried again in the next hours (up to three times, with Matomo's archiving cron) and otherwise left out of the report |
 
 The history needs Matomo's core:archive (a cron job). Without it, where reports are archived when someone opens them,
-a saved report covers only the days archived after it was saved; periods of up to 31 days are still answered live.
+a saved report covers only the days archived after it was saved; periods are still answered live as on the
+exploration page.
 
 __What does a KPI card compare?__
-A KPI card shows one metric of an exploration for the dashboard's period (its segment and filters included) and
+A KPI card shows one metric of an exploration for the dashboard's period (its segment and its conditions on dimensions
+included; conditions on numbers pick rows of a table and do not change the card's total) and
 compares it with what you chose when saving it: the average of the same weekday in the four weeks before (for a week or
 a month: the four weeks or months before), the same weekday a week before, the day, week or month before, or nothing.
 Today, and a week or month that includes today, count up to the current time, and so does every day they are compared
-with. Days before your website's data starts and rates on days without visits are left out of the average; the card
-says how many it used. A date range has no comparison. The card shows the change in percent or as a number, green when
+with. Days before your website's data starts, days whose raw data is gone although Matomo counted their visits (a
+week or month with such a day is left out whole) and rates on days without visits are left out of the average; the card
+says how many it used, and its line has no point on such days. A date range has no comparison. The card shows the change in percent or as a number, green when
 it is good news for that metric (a lower bounce rate is good news), and a line of the last 7 or 30 days with the
 compared days marked. In Matomo's scheduled e-mails and in Feinwerk Email Reports Pro the card is a report with its one
 number.
@@ -119,7 +161,9 @@ Explorations read raw data, and their time grows with the visits and actions the
 website gets up to 31 days. A longer period of up to 12 months is explored when it has at most 200,000 visits, so
 smaller websites can look at a quarter or a whole year at once; larger ones are offered the most recent days that fit.
 Super users can change that number or turn longer periods off (0) in the plugin settings. For long periods on large
-websites, save the exploration: its report is archived and covers any period.
+websites, save the exploration: its report is archived and covers any period. When you open such a saved exploration
+for a period it cannot explore, one click opens its report, after placing it under Explorations in the menu if it has
+no place yet.
 
 __Why can anonymous users not use explorations?__
 Explorations query raw data and can be expensive, so they are only for signed-in users, even when anonymous users
@@ -139,6 +183,10 @@ __Why can an exploration differ from an archived report?__
 If Matomo deletes old raw data (Administration → Privacy → Anonymize data → delete old raw data), explorations only
 see the days still present; the free-form table names the missing days above the result (see "Missing raw data"). Archived reports may also group rare values
 under "Others"; explorations list single values up to the row limit instead.
+Campaign names, sources and media that differ only in upper and lower case (for example "Newsletter" and
+"newsletter"), and with the database's usual settings also in accents ("Café" and "Cafe"), are one row in an
+exploration, shown with one of the spellings, because the database compares them that way. Marketing Campaigns Reporting lists them as separate rows when it keeps the case of campaign values; add those
+rows up to compare them with the exploration.
 
 __Does an exploration slow down Matomo?__
 An exploration covers at most 31 days (up to 12 months for periods with at most 200,000 visits) and shows at most
@@ -152,8 +200,9 @@ An exploration reads the raw data of the period, so its time grows with the rows
 (channel, country, device), actions for page, event, download or outlink dimensions, which are often many times the
 visits. Before exploring, the page counts the visits of the period: above a quarter of the threshold (default
 2 million) it warns, above the threshold it offers the most recent days of the period that fit. A query that
-takes longer than the time limit (default 30 seconds) is stopped, and after a slow exploration the page says how to
-make it faster. Results, visit counts and filter values are kept for an hour (five minutes while today is included),
+takes longer than the time limit (default 30 seconds) is stopped, and one request (several queries for comparisons, a
+pivot or a saved report) stops after twice that time; a dashboard widget waits about 20 seconds for a free slot. After
+a slow exploration the page says how to make it faster. Results, visit counts and filter values are kept for an hour (five minutes while today is included),
 so going back to an earlier exploration is instant, and a few quick changes start only one query.
 
 __What happens when a period is too large?__

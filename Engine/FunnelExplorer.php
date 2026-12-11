@@ -19,7 +19,7 @@ use Piwik\Plugins\FeinwerkDataExploration\Query\QueryRunner;
 use Piwik\Segment;
 
 /**
- * Runs a funnel (spec 3 and 4) with the guards of the free-form table: the period window, the visit threshold, the
+ * Runs a funnel with the guards of the free-form table: the period window, the visit threshold, the
  * concurrency slots, the result cache and the statement time limit. One row per step: the visits that reached it in
  * order, their share of step 1 and of the previous step (percent, one decimal) and the drop-offs.
  */

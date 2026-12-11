@@ -1,5 +1,154 @@
 # Changelog
 
+## 5.14.0
+
+- French: a colon, semicolon, exclamation or question mark always stays on the line of the word before it.
+- The calculation of an exploration or a saved report from the raw data stops after twice the time limit (60 seconds
+  by default), waiting for a free slot included, so a dashboard widget no longer runs on after the browser has given
+  up. A widget waits about 20 seconds for a free slot (before: up to 65). Matomo's scheduled e-mails keep their longer
+  wait.
+- A saved report for a week, month or year the archive does not hold completely no longer adds the same days up a
+  second time while the page waits; only Matomo's scheduled e-mails still try that.
+- Saved reports follow the exploration page for longer periods: a report that is not archived, has a segment the
+  archive does not hold, or whose period the archive does not hold completely yet (its history is still being built)
+  is calculated live for up to 12 months while the period has at most 200,000 visits, with every day and its unique
+  visitors. Before, such a report was refused beyond 31 days or showed only the days already archived.
+- A saved exploration shown as bars or a donut shows the metric chosen for its chart on the exploration page, not
+  always the first one.
+- KPI cards name their comparison in words: "vs. average of the last 4 Sundays" instead of "vs. ⌀ Sunday, last 4
+  weeks".
+- A setting of its own decides above how many visits saved reports of up to 31 days read Matomo's archive ("Saved
+  reports from the archive above this many visits", 200,000 by default; 0: only when a live calculation stops). Before,
+  the setting for longer periods decided both, so switching longer periods off also brought back slow live months for
+  large saved reports. If you had changed the visits for longer periods to tune saved reports, set the new one too.
+- A number filter picks rows, while the total row and the shares count every row: a line under the table now says so
+  while comparing or with a pivot, and below a saved report of more than one level, whose upper rows count all their
+  rows (also in the notes for e-mails and the API).
+- Saved explorations get an optional description of up to 500 characters (what the report shows, which campaign it
+  belongs to): set in the save panel, shown under the result's title, in Manage explorations and as the help text of
+  its report (the info icon next to the report's title). Copies to other websites keep it.
+- A calmer result header: the number of rows is chosen at the foot of the table next to the row count (under the chart
+  when it stands alone), and "Copy link" moved into a ⋮ menu at the end of the result header.
+- On wide screens, **Setup** at the start of the result's header folds the choices on the left away, so a wide table
+  or comparison gets the whole width. The page remembers it in your browser; a second click shows them again.
+- A period longer or larger than an exploration covers is no longer shown as a red error: one calm box says why and
+  offers the most recent days that fit.
+- Above a saved report, what its figures lack (days not archived, missing raw data, combinations left out) now stands
+  in Matomo's yellow warning box instead of light grey text.
+- "Open in exploration" below a report of a longer period than an exploration covers opens its last days, as
+  before, and the page now says so while it shows them.
+- KPI cards leave a day whose raw data is gone (imported reports, deleted raw data) out of the average, as they do
+  with days before the website's data, instead of counting it as 0; a compared week or month with such a day is left
+  out whole, and the card's line has no point there.
+- A saved report opened with a segment that Matomo does not pre-process is calculated live from the raw data, as the
+  exploration page calculates it (up to 31 days, or up to 12 months while the period has at most 200,000 visits; a
+  longer period asks for a shorter one or for the report without the segment). Before, Matomo built every
+  archived saved exploration of the website for that segment while the page loaded, which could take minutes on a
+  large website. The archive holds a segment only with `archive_segments = 1` and a segment Matomo pre-processes; with
+  the default setting every segment is calculated live, pre-processed ones too (before, Matomo built those when
+  someone opened them).
+- A saved report with a segment no longer counts days on which only other visitors came as missing days.
+- The main button of the filter and save panels (Apply, Save) is easier to read: a darker shade of Matomo's colour with
+  white text in light mode, Matomo's colour with dark text in dark mode. Matomo's own buttons elsewhere stay as they are.
+  The chosen option of the switches (such as Table | Chart, all | any, Exploration | KPI card) is framed in that colour
+  instead of filled with a blue of its own, so only the main button of a panel stands out.
+- The FAQ explains that campaign names, sources and media that differ only in upper and lower case (or in accents) are
+  one row in an exploration, while Marketing Campaigns Reporting can list them separately. The description of saved
+  explorations no longer says that nothing is archived, and the KPI card's FAQ says that conditions on numbers do not
+  change its total.
+- Saved reports of visits alone (visit dimensions, visit and goal metrics, no segment on pages, events or other
+  actions) on large websites are calculated live again up to the largest number of visits (2 million), as before
+  version 6.9.0, and keep their unique visitors. Only explorations that read actions (a dimension, metric or segment
+  about pageviews, events, downloads and other actions) use Matomo's archive above the visits setting for longer
+  periods.
+- The button under the warning for missing raw data now says what it does: "Show from" with the new first day, or
+  while comparing periods how many days it leaves out of each period (the new periods show when you point at it).
+- The mark on a compared column with missing raw data takes the header's text colour, so it no longer looks like
+  part of an orange comparison series.
+- A click or tap on a long value in the table shows it in full in its row, a second one shortens it again (phones
+  show no hover text). "Show full values" at the foot of the table still opens all of them.
+- On narrow screens (up to 960 pixels wide, phones and tablets) the result comes first. The choices of dimensions,
+  metrics, filters and saved explorations open with the **Setup** button above it; "Break down" in a row's menu opens
+  them too. A filtered table shows a chip such as "2 filters" next to the period and segment, which opens the filters.
+  While the setup is open, a **Show result** bar at the bottom of the screen closes it and goes back to the result.
+- While a wide table scrolls sideways, its first dimension columns stay in view, as long as a whole number column
+  still fits beside them.
+- In dark mode the chart shows Matomo's dark magenta, purple and dark blue in lighter shades, so they stand out on the
+  dark background. Comparison lines keep Matomo's colours, so they still match their columns.
+- Below a saved exploration's report on its own menu page, admins and super users see the same one-line Feinwerk tip
+  as below the table (never in dashboard widgets or embeds; `promotions = 0` switches it off).
+- Bar charts on phones and tablets (up to 960 pixels wide): each label has a line of its own above its bar, so long
+  values and two or three dimensions show far more of their text. Where a label of several dimensions must still be shortened, each dimension keeps its start
+  and end, so rows such as Smartphone and Tablet with the same browser are told apart.
+- Bar charts on wider screens give the labels beside the bars the room of the longest one (up to almost half the
+  chart), so labels of three dimensions show whole from tablets on. Where they must be shortened, a value reads the
+  same in every row and loses at least three characters.
+- With three dimensions and few metrics, the dimension columns stay together on the left: the first two are only as
+  wide as their values, so the third no longer sits far right next to the metrics. Tables with a pivot do the same
+  for dimensions with short values.
+- On phones a table with two or three dimensions shows them in one column, so at least one whole metric shows beside
+  them: the first dimension on a line of its own, the others below it in a lighter colour, joined with dots (such as
+  "Search Engines" above "Smartphone · Mobile Safari"), the heading alike. Long metric names (such as "Unique visitors
+  (daily sum)") wrap in their heading, and the dates of a compared period stay whole. The heading sorts by the first
+  dimension, or turns round a sort by another dimension; a tap on a row's dimensions opens its long values. In a table
+  with a pivot the Total comes right after the dimensions, before the pivot's values.
+- Page URLs, entry and exit page URLs, download and outlink URLs that all start with the same host show only their
+  paths (such as "/hiking/tents/"), and the host is named once below the column's name, as in Matomo's Pages report.
+  The bar chart names its bars by these paths too, with the host once above the bars. Pointing at a value or a bar,
+  filters, segments, the row's menu and exports keep the whole URL.
+- A flat saved report (Matomo's scheduled e-mails and flat exports ask for one) whose live calculation was refused and
+  answered from the archive now takes every row's next level from the archive too. Before, a date inside the period
+  (such as a monthly e-mail's) tried the live calculation again for those rows and the report could fail.
+- On servers that switch off PHP's function `gc_mem_caches`, saved explorations are archived again: before, every day
+  was refused there.
+- Right after saving or changing an archived exploration, its report says that its history is being prepared and
+  that the days fill in with Matomo's next archiving runs (before, it only said that it held none of the days yet).
+- A saved exploration that Matomo archives (a table without a pivot) shows its result on the exploration page for
+  periods longer than the page calculates itself: read from its archive, in the page's own table and chart, with the
+  report's notes as warnings and a line that says where the figures come from. Sort and row limit can be changed as
+  usual; a change of what it shows (dimensions, metrics, filters, segment) needs a shorter period, which the page
+  offers. Comparisons, the trend chart, the donut and "Others" are not available for such a result, and Export gives
+  the report's figures. An exploration with very many combinations for the period (such as three dimensions on a
+  large website) opens its report from the same box instead, which shows them level by level. New API method
+  `getArchivedExploration`.
+  - The choices on the left start folded there on wide screens (each change of them would end this view); **Setup**
+    shows them, and the page's remembered choice stays as it was.
+  - While the archive holds none of the period's days yet, one box says that its history is being prepared, with the
+    shorter period, instead of four messages. Several notes stand in one box as a list.
+  - After a change of what it shows, **Back to the saved setup** returns to the archived result for the same period.
+  - Where unique visitors are left out of the period, the note offers to add "Unique visitors (daily sum)" to the
+    saved exploration: the save panel opens with the metric added, to save it there or as a new exploration (the
+    change starts the report's history again). The metric list marks the metric that is left out.
+- When the archive cannot answer such a period yet, the page shows no error either: one click opens the exploration's
+  report for that period (after placing it under Explorations in the menu, when it has no place yet), and the shorter
+  period is offered in the same box.
+- The notes of a saved report (days the archive does not hold yet, days without raw data, metrics left out of long
+  periods) now also reach Feinwerk Email Reports Pro and API clients: `API.getProcessedReport` lists them in the
+  report's `metadata` as `fwdeNotes` and says in `fwdeSource` whether the archive or the raw data answered.
+- When an exploration with unique visitors gets a place in the menu, the save panel says that its report leaves them
+  out of long periods and adds "Unique visitors (daily sum)" with one click, right after unique visitors.
+- **Manage explorations** lists each exploration as a block with one line about it: its kind, who shared it, how
+  far back its report reaches (the first day of its history, or that it is being prepared) or why its report covers
+  only short periods (over the limit of archived explorations per website, metrics that cannot be added up across
+  days, archiving switched off), and its last change as a date in words. The link no longer opens an empty panel for
+  administrators when there is nothing to manage.
+- Saved reports say above the table, not below it, what their figures lack: how many of the period's days with visits
+  the archive holds and which days are missing, that the history is being prepared, or which days lack raw data. An
+  opened row no longer repeats these notes.
+- Saved reports read from Matomo's archive now also warn about missing raw data: when Matomo archives a day for a saved
+  exploration before or at the start of the raw data and finds fewer visits there than Matomo counted for that day
+  (raw data deleted, or imported data without raw data), the day is marked, and the report names it with the same
+  sentence as the live reports ("Raw data is missing for ..., so the figures are too low"). This covers days archived
+  from this version on; days archived before are not checked again. Reports for a segment show no such note.
+- The note about missing raw data names at most three days or runs of days; with more it gives their number.
+- Archiving a week, month or year of saved explorations needs far less memory: the days, weeks or months are added up
+  one stored table at a time, as Matomo does for its own reports, instead of all of them at once. On a large website a
+  wide exploration (such as three dimensions and a pivot) could need several gigabytes for a month or a year, and a
+  period that ran out of memory was archived for no plugin.
+- Adding up a week, month or year of a saved exploration stops before PHP runs out of memory (at 70 % of what PHP's
+  `memory_limit` leaves). That exploration's report then lacks the period, or that part of a longer period, and a note
+  above it says why; the period's other reports are archived as usual.
+
 ## 5.13.0
 
 - New warning for missing raw data: the free-form table checks the period you look at and every compared period for

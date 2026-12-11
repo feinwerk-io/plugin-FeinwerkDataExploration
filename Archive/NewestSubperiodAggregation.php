@@ -18,6 +18,7 @@ use Piwik\Common;
 use Piwik\DataTable;
 use Piwik\DataTable\DataTableInterface;
 use Piwik\DataTable\Manager;
+use Piwik\DataTable\Row;
 
 /**
  * Weeks, months, years and ranges add up the NEWEST archive of each sub-period (the workaround
@@ -47,14 +48,18 @@ trait NewestSubperiodAggregation
 
     /**
      * Adds up the records from one launching archive of all sub-periods, stored like Matomo stores them (truncated
-     * tables, sub tables, numeric sums).
+     * tables, sub tables, numeric sums). With a $budget the sum is checked after each stored table added, and a sum that
+     * passes it throws ArchiveMemoryLimit before anything is stored: the records are written all together at the end.
      *
      * @param Record[] $records
+     * @throws ArchiveMemoryLimit
      */
-    private function aggregateNewestSubperiods(ArchiveProcessor $archiveProcessor, array $records): void
+    private function aggregateNewestSubperiods(ArchiveProcessor $archiveProcessor, array $records, ?MemoryBudget $budget = null): void
     {
         $params = $archiveProcessor->getParams();
         $archive = Archive::factory($params->getSegment(), $params->getSubPeriods(), $params->getIdSites());
+        $check = $budget === null ? null : $budget->checkSum(...);
+        $blobs = [];
         $numerics = [];
         foreach ($records as $record) {
             $name = $record->getName();
@@ -64,25 +69,121 @@ trait NewestSubperiodAggregation
             }
             $ops = (array) ($record->getBlobColumnAggregationOps() ?? $this->columnAggregationOps ?? []);
             $latestUsedTableId = Manager::getInstance()->getMostRecentTableId();
-            $table = new DataTable();
-            $table->setMetadata(DataTable::COLUMN_AGGREGATION_OPS_METADATA_NAME, $ops);
-            $this->addSubperiodTables($table, $archive->getDataTableExpanded($name, null, null, false), $ops);
-            $archiveProcessor->insertBlobRecord($name, $table->getSerialized(
-                $record->getMaxRowsInTable() ?? $this->maxRowsInTable,
-                $record->getMaxRowsInSubtable() ?? $this->maxRowsInSubtable,
-                $record->getColumnToSortByBeforeTruncation() ?? $this->columnToSortByBeforeTruncation
-            ));
-            Common::destroy($table);
+            try {
+                $table = method_exists($archive, 'querySingleBlob')
+                    ? self::sumStoredTables($archive->querySingleBlob($name), $name, $ops, $check)
+                    : $this->sumSubperiodBySubperiod($params, $name, $ops, $check);
+                $blobs[$name] = $table->getSerialized(
+                    $record->getMaxRowsInTable() ?? $this->maxRowsInTable,
+                    $record->getMaxRowsInSubtable() ?? $this->maxRowsInSubtable,
+                    $record->getColumnToSortByBeforeTruncation() ?? $this->columnToSortByBeforeTruncation
+                );
+                Common::destroy($table);
+            } finally {
+                Manager::getInstance()->deleteAll($latestUsedTableId);
+            }
+        }
+        if ($numerics !== []) {
+            $latestUsedTableId = Manager::getInstance()->getMostRecentTableId();
+            self::addSubperiodNumerics($numerics, $archive->getDataTableFromNumeric(array_keys($numerics)));
             Manager::getInstance()->deleteAll($latestUsedTableId);
         }
-        if ($numerics === []) {
-            return;
+        foreach ($blobs as $name => $serialized) {
+            $archiveProcessor->insertBlobRecord($name, $serialized);
         }
-        $latestUsedTableId = Manager::getInstance()->getMostRecentTableId();
-        self::addSubperiodNumerics($numerics, $archive->getDataTableFromNumeric(array_keys($numerics)));
-        Manager::getInstance()->deleteAll($latestUsedTableId);
         foreach ($numerics as $name => $value) {
             $archiveProcessor->insertNumericRecord($name, $value == (int) $value ? (int) $value : $value);
+        }
+    }
+
+    /**
+     * The sum of the stored tables of a record, read one at a time as Matomo's own aggregation reads them: each
+     * sub-period's tables together, a table before its sub tables (Matomo numbers sub tables depth first). Of the
+     * record's tables only the sum and the one being added are kept (besides the database's result and the current
+     * chunk of stored sub tables, as in Matomo's own aggregation): loading every sub-period's whole record at once
+     * needed gigabytes for a wide exploration on a large website.
+     *
+     * @param iterable<array{idsite: int|string, name: string, date1: string, date2: string, value: string}> $blobs
+     * @param (callable(): void)|null $check called after each table added (throws when the sum grows too large)
+     */
+    private static function sumStoredTables(iterable $blobs, string $name, array $ops, ?callable $check = null): DataTable
+    {
+        $sum = new DataTable();
+        $sum->setMetadata(DataTable::COLUMN_AGGREGATION_OPS_METADATA_NAME, $ops);
+        // the row of the sum each stored sub table adds into, per website and sub-period (each archive numbers its own);
+        // a sub-period's tables come together, so only those of the current start day are kept
+        $parents = [];
+        $start = null;
+        $prefix = $name . '_';
+        foreach ($blobs as $blob) {
+            if ($blob['date1'] !== $start) {
+                $parents = [];
+                $start = $blob['date1'];
+            }
+            $key = $blob['idsite'] . '|' . $blob['date1'] . ',' . $blob['date2'];
+            $into = $sum;
+            if ($blob['name'] !== $name) {
+                $id = substr((string) $blob['name'], strlen($prefix));
+                $parent = str_starts_with((string) $blob['name'], $prefix) && ctype_digit($id) ? ($parents[$key][(int) $id] ?? null) : null;
+                if (!$parent instanceof Row) {
+                    // a sub table whose row was not stored (cut off before) adds nothing, as in Matomo's aggregation
+                    continue;
+                }
+                $into = $parent->getSubtable();
+                if (!$into instanceof DataTable) {
+                    $into = new DataTable();
+                    $parent->setSubtable($into);
+                }
+                $into->setMetadata(DataTable::COLUMN_AGGREGATION_OPS_METADATA_NAME, $ops);
+            }
+            $stored = DataTable::fromSerializedArray($blob['value']);
+            $into->addDataTable($stored);
+            foreach ($stored->getRows() as $row) {
+                $idSubtable = (int) $row->getIdSubDataTable();
+                if ($idSubtable !== 0) {
+                    $added = $into->getRowFromLabel($row->getColumn('label'));
+                    if ($added instanceof Row) {
+                        $parents[$key][abs($idSubtable)] = $added;
+                    }
+                }
+            }
+            Common::destroy($stored);
+            if ($check !== null) {
+                $check();
+            }
+        }
+        return $sum;
+    }
+
+    /**
+     * Where Matomo cannot read a record table by table: one sub-period's whole record at a time, each through its own
+     * archive.
+     *
+     * @param (callable(): void)|null $check called after each sub-period added
+     */
+    private function sumSubperiodBySubperiod(Parameters $params, string $name, array $ops, ?callable $check = null): DataTable
+    {
+        $sum = new DataTable();
+        $sum->setMetadata(DataTable::COLUMN_AGGREGATION_OPS_METADATA_NAME, $ops);
+        foreach ($params->getSubPeriods() as $period) {
+            $loaded = Archive::factory($params->getSegment(), [$period], $params->getIdSites())->getDataTableExpanded($name, null, null, false);
+            $this->addSubperiodTables($sum, $loaded, $ops);
+            self::destroyTables($loaded);
+            if ($check !== null) {
+                $check();
+            }
+        }
+        return $sum;
+    }
+
+    private static function destroyTables(DataTableInterface $tables): void
+    {
+        if ($tables instanceof DataTable\Map) {
+            foreach ($tables->getDataTables() as $child) {
+                self::destroyTables($child);
+            }
+        } elseif ($tables instanceof DataTable) {
+            Common::destroy($tables);
         }
     }
 

@@ -14,7 +14,7 @@ use Piwik\NumberFormatter;
 use Piwik\Plugins\FeinwerkDataExploration\Query\QueryRunner;
 
 /**
- * Refuses periods with more visits than Limits::$maxVisits before the exploration query runs (spec 3.2). The count
+ * Refuses periods with more visits than Limits::$maxVisits before the exploration query runs. The count
  * stops at the threshold, so a large site costs no more than a range scan of maxVisits + 1 index entries.
  */
 final class CostGuard

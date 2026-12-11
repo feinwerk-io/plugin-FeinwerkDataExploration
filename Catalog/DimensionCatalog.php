@@ -15,7 +15,7 @@ use Piwik\Plugins\FeinwerkDataExploration\Query\LocalTimeSql;
 use Piwik\Plugins\FeinwerkDataExploration\Query\QueryContext;
 
 /**
- * The tested positive list of dimensions (spec 2.2). A dimension backed by a core dimension is available only when
+ * The tested positive list of dimensions. A dimension backed by a core dimension is available only when
  * Matomo's dimension registry knows it (its plugin is active); custom dimensions come from the site's configuration.
  */
 final class DimensionCatalog
@@ -51,7 +51,7 @@ final class DimensionCatalog
     private const PLUGIN_COLUMNS = ['channelGroup' => 'channel_grouping', 'aiAgent' => 'ai_agent_name'];
 
     /**
-     * Standard reports that get "Open in exploration" (spec 2.1), API method => dimension id; the custom dimension
+     * Standard reports that get "Open in exploration", API method => dimension id; the custom dimension
      * report links to the dimension of its idDimension.
      */
     private const REPORT_LINKS = [

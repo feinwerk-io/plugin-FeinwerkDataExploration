@@ -81,7 +81,21 @@ export function weekdayKey(day: string): string {
   return `Intl_Day_Long_StandAlone_${weekday === 0 ? 7 : weekday}`;
 }
 
-/** What the change is measured against, e.g. "vs. ⌀ Wednesday, last 4 weeks"; '' without one. */
+/**
+ * "vs. average of the last N Mondays" and so on: one text per weekday (Monday 1 to Sunday 7), as
+ * languages need the weekday's plural
+ */
+const AVERAGE_DAY_KEYS: Record<string, string> = {
+  1: 'FeinwerkDataExploration_KpiVsAverageDay1',
+  2: 'FeinwerkDataExploration_KpiVsAverageDay2',
+  3: 'FeinwerkDataExploration_KpiVsAverageDay3',
+  4: 'FeinwerkDataExploration_KpiVsAverageDay4',
+  5: 'FeinwerkDataExploration_KpiVsAverageDay5',
+  6: 'FeinwerkDataExploration_KpiVsAverageDay6',
+  7: 'FeinwerkDataExploration_KpiVsAverageDay7',
+};
+
+/** What the change is measured against, e.g. "vs. average of the last 4 Wednesdays"; '' if none. */
 export function comparisonLabel(card: KpiCardData, translate: Translate): string {
   const { comparison } = card;
   if (!comparison) {
@@ -93,7 +107,7 @@ export function comparisonLabel(card: KpiCardData, translate: Translate): string
   }
   if (kind === 'average4') {
     if (period === 'day') {
-      return translate('FeinwerkDataExploration_KpiVsAverageWeekdays', translate(weekdayKey(card.lastDay)), used);
+      return translate(AVERAGE_DAY_KEYS[weekdayKey(card.lastDay).slice(-1)], used);
     }
     return translate(period === 'week'
       ? 'FeinwerkDataExploration_KpiVsAverageWeeks'

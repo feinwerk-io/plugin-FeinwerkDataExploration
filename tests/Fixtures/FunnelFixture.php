@@ -15,7 +15,7 @@ use Piwik\Tests\Framework\Fixture;
 use Piwik\Tracker\Cache as TrackerCache;
 
 /**
- * Visits with known action sequences for the funnel (spec 8): one site in UTC, one day, one visitor per visit. Times
+ * Visits with known action sequences for the funnel: one site in UTC, one day, one visitor per visit. Times
  * are exact; two actions with the same time are tracked in the listed order (so the second has the higher idlink_va).
  */
 class FunnelFixture extends Fixture

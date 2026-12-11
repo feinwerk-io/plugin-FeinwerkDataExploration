@@ -26,11 +26,12 @@
         >{{ line }}</li>
       </ul>
       <button
-        v-if="canCut"
+        v-if="cut"
         type="button"
         class="fwde-alert-link fwde-rawcoverage__cut"
+        :title="cut.title || undefined"
         @click="$emit('cut')"
-      >{{ translate('FeinwerkDataExploration_RawCoverageShowComplete') }}</button>
+      >{{ cut.label }}</button>
     </Alert>
     <p
       v-if="warning.beforeData"
@@ -41,7 +42,7 @@
 
 <script lang="ts">
 import { defineComponent, PropType } from 'vue';
-import { Alert, translate } from 'CoreHome';
+import { Alert } from 'CoreHome';
 
 export default defineComponent({
   components: { Alert },
@@ -50,12 +51,12 @@ export default defineComponent({
       type: Object as PropType<{ intro: string, lines: string[], beforeData: string|null }>,
       required: true,
     },
-    /** every affected period can be cut by the same days and keeps at least one */
-    canCut: { type: Boolean, default: false },
+    /**
+     * the button that cuts every affected period by the same days, null when no cut keeps a day:
+     * its label names the cut, its title the new periods
+     */
+    cut: { type: Object as PropType<{ label: string, title: string }|null>, default: null },
   },
   emits: ['cut'],
-  methods: {
-    translate,
-  },
 });
 </script>

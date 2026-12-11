@@ -13,7 +13,7 @@ use Piwik\Common;
 use Piwik\Plugins\FeinwerkDataExploration\Definition\FunnelStep;
 
 /**
- * Turns a text step of a funnel into the ids of the matching actions of one site and period (spec 4), so the funnel
+ * Turns a text step of a funnel into the ids of the matching actions of one site and period, so the funnel
  * query compares ids on log_link_visit_action instead of joining texts. Only the actions of the period are read (by
  * index_idsite_servertime, each joined with its log_action row by primary key), never all of log_action, which has no
  * index for texts and holds every site's actions. Comparison is that of the existing filters (the database collation,

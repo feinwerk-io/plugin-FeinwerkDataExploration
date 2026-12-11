@@ -28,7 +28,7 @@ use Piwik\Tests\Framework\Mock\FakeAccess;
 use Piwik\Tests\Framework\TestCase\IntegrationTestCase;
 
 /**
- * The funnel against visits with known action sequences (spec 3, 4 and 8). Counts are visits per step.
+ * The funnel against visits with known action sequences. Counts are visits per step.
  *
  * @group FeinwerkDataExploration
  */
@@ -116,7 +116,7 @@ class ApiFunnelTest extends IntegrationTestCase
         $this->assertSame([9, 1, 1], $this->counts($steps));
     }
 
-    /** One conversion never counts for two goal steps (spec 3: one action, one step). */
+    /** One conversion never counts for two goal steps (one action, one step). */
     public function testGoalAfterGoalNeedsAnotherConversion(): void
     {
         $newsletter = self::goal(FunnelFixture::GOAL_NEWSLETTER);

@@ -14,7 +14,7 @@ use Piwik\Plugins\FeinwerkDataExploration\Definition\ExplorationDefinition;
 use Piwik\Plugins\FeinwerkDataExploration\Definition\FunnelDefinition;
 
 /**
- * Query results in Matomo's cache (spec 3.5). Raw rows are cached, labels are formatted per request (language).
+ * Query results in Matomo's cache. Raw rows are cached, labels are formatted per request (language).
  */
 final class ResultCache
 {
@@ -29,7 +29,7 @@ final class ResultCache
         return 'fwde_' . sha1(json_encode(['restricted', $pluginVersion, $idSite, $startUtc, $endUtc, $segment, $definition->normalized(), $onlyKeys]));
     }
 
-    /** The totals of a column (comparison design 3). */
+    /** The totals of a column. */
     public function totalsKey(int $idSite, string $startUtc, string $endUtc, string $segment, ExplorationDefinition $definition, string $pluginVersion): string
     {
         return 'fwde_' . sha1(json_encode(['totals', $pluginVersion, $idSite, $startUtc, $endUtc, $segment, $definition->normalized()]));
@@ -56,7 +56,7 @@ final class ResultCache
         return 'fwde_' . sha1(json_encode(['first', $pluginVersion, $idSite, $startUtc, $endUtc, $segment, $definition->normalized(), sha1(json_encode($firstKeys))]));
     }
 
-    /** The trend (trend design 5): the own rows by $onlyKeys, or the totals (null), per day or hour. */
+    /** The trend: the own rows by $onlyKeys, or the totals (null), per day or hour. */
     public function trendKey(int $idSite, string $startUtc, string $endUtc, string $segment, ExplorationDefinition $definition, ?array $onlyKeys, string $unit, string $pluginVersion): string
     {
         return 'fwde_' . sha1(json_encode(['trend', $pluginVersion, $idSite, $startUtc, $endUtc, $segment, $definition->normalized(), $onlyKeys, $unit]));

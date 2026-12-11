@@ -33,6 +33,8 @@ final class HistoryQueue
 {
     private const VERSION = 'fw_dataexploration.archive_version.';
     private const QUEUE = 'fw_dataexploration.archive_history.';
+    /** the first day of an exploration's queued history (the manage list names it) */
+    private const FROM = 'fw_dataexploration.archive_from.';
     /** the websites that had archived explorations: the weekly cleanup scans only these */
     private const SITES = 'fw_dataexploration.archive_sites';
 
@@ -81,6 +83,8 @@ final class HistoryQueue
                 'site' => $exploration->idSite, 'version' => $exploration->version, 'queued' => microtime(true),
             ]));
             Option::set(self::VERSION . $exploration->idSaved, $exploration->version);
+            // a new version's history starts with its run
+            Option::delete(self::FROM . $exploration->idSaved);
         }
         $sites = array_values(array_unique($sites));
         sort($sites);
@@ -91,6 +95,7 @@ final class HistoryQueue
             if (!isset($current[$idSaved])) {
                 Option::delete(self::VERSION . $idSaved);
                 Option::delete(self::QUEUE . $idSaved);
+                Option::delete(self::FROM . $idSaved);
                 $this->retries()->forget($idSaved);
             }
         }
@@ -126,7 +131,11 @@ final class HistoryQueue
                 continue;
             }
             // the history up to the website's yesterday (patch 6.3.1: UTC's yesterday left out a day east of UTC)
-            $this->invalidate($exploration, $this->days($exploration->idSite, $settings->historyMonths, $today ?? ($this->todayOf)($exploration->idSite)), $settings);
+            $days = $this->days($exploration->idSite, $settings->historyMonths, $today ?? ($this->todayOf)($exploration->idSite));
+            $this->invalidate($exploration, $days, $settings);
+            if ($days !== []) {
+                Option::set(self::FROM . $idSaved, $days[0]);
+            }
             $handled++;
         }
         foreach ($this->retries()->due() as $idSaved => $days) {
@@ -187,6 +196,62 @@ final class HistoryQueue
         }
         $sql = 'SELECT 1 FROM ' . Common::prefixTable('archive_invalidations') . ' WHERE idsite = ? AND report = ? LIMIT 1';
         return Db::fetchOne($sql, [$exploration->idSite, $exploration->recordName()]) !== false;
+    }
+
+    /**
+     * Whether the hourly run has seen the exploration in its current version (and so queued its history); not yet
+     * right after saving or a change, the case the manage list counts as being prepared (states()).
+     */
+    public function isSeen(ArchivedExploration $exploration): bool
+    {
+        return Option::get(self::VERSION . $exploration->idSaved) === $exploration->version;
+    }
+
+    /**
+     * The history of each of the website's archived explorations, for the manage list: whether it is still to come (as
+     * isBuilding, and before the hourly run has seen the exploration in its current version: the records of that
+     * version hold no day yet) and the first day of its queued history (null before its first run, or when it queued
+     * no days). One lookup of the known versions, one of the queue, one of the first days and one among the website's
+     * open invalidations for all of them.
+     *
+     * @param list<ArchivedExploration> $explorations the website's archived explorations
+     * @return array<int, array{building: bool, from: ?string}> by saved exploration id
+     */
+    public function states(int $idSite, array $explorations): array
+    {
+        if ($explorations === []) {
+            return [];
+        }
+        $known = [];
+        foreach (Option::getLike(self::VERSION . '%') as $name => $version) {
+            $known[(int) substr((string) $name, strlen(self::VERSION))] = (string) $version;
+        }
+        $queued = [];
+        foreach (array_keys(Option::getLike(self::QUEUE . '%')) as $name) {
+            $queued[(int) substr((string) $name, strlen(self::QUEUE))] = true;
+        }
+        $from = [];
+        foreach (Option::getLike(self::FROM . '%') as $name => $day) {
+            $from[(int) substr((string) $name, strlen(self::FROM))] = (string) $day;
+        }
+        $open = [];
+        $sql = 'SELECT DISTINCT report FROM ' . Common::prefixTable('archive_invalidations') . ' WHERE idsite = ? AND report LIKE ?';
+        foreach (Db::fetchAll($sql, [$idSite, 'FeinwerkDataExploration\\_saved%']) as $row) {
+            $open[(string) $row['report']] = true;
+        }
+        $states = [];
+        foreach ($explorations as $exploration) {
+            if (($known[$exploration->idSaved] ?? null) !== $exploration->version) {
+                // not seen by the hourly run in this version: its history is to come, an older first day is not its own
+                $states[$exploration->idSaved] = ['building' => true, 'from' => null];
+                continue;
+            }
+            $states[$exploration->idSaved] = [
+                'building' => isset($queued[$exploration->idSaved]) || isset($open[$exploration->recordName()]),
+                'from' => $from[$exploration->idSaved] ?? null,
+            ];
+        }
+        return $states;
     }
 
     /**

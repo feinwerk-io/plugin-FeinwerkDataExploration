@@ -14,6 +14,7 @@ use Piwik\DataTable;
 use Piwik\DataTable\Row;
 use Piwik\Period;
 use Piwik\Period\Factory as PeriodFactory;
+use Piwik\Segment;
 use Piwik\Site;
 use Piwik\Plugins\FeinwerkDataExploration\Archive\ArchivedExploration;
 use Piwik\Plugins\FeinwerkDataExploration\Archive\ArchivedReportReader;
@@ -54,6 +55,18 @@ final class SavedReportTable
     /** Table metadata: the metrics an archived table leaves out because they cannot be added up across days. */
     public const LEFT_OUT = 'fwde_left_out';
 
+    /** Table metadata of an archived table: a part of the period was too large to add up within PHP's memory_limit. */
+    public const MEMORY_REFUSED = 'fwde_archive_memory';
+
+    /** Table metadata of an incomplete archived table: the period, date and segment of the archive that answered. */
+    public const ARCHIVE_SOURCE = 'fwde_archive_source';
+
+    /** table metadata: answered live because the archive does not hold the request's segment (no history comes for it) */
+    public const SEGMENT_NOT_ARCHIVED = 'fwde_segment_not_archived';
+
+    /** metadata: a number condition picks the last level's rows, which the rows above total regardless (true) */
+    public const NUMBER_CONDITIONS = 'fwde_number_conditions';
+
     private const LIVE = 'live';
 
     private const FROM_ARCHIVE = 'archive';
@@ -85,8 +98,9 @@ final class SavedReportTable
         $sourceKey = $archived !== null && !Period::isMultiplePeriod($date, $period) ? self::sourceKey($idSite, $period, $date, $archived, $requestSegment) : null;
         $picked = $sourceKey !== null ? Cache::getLazyCache()->fetch($sourceKey) : false;
         if ($archived !== null) {
-            $reader ??= new ArchivedReportReader($this->dimensions);
-            if ($picked === self::FROM_ARCHIVE || ($picked !== self::LIVE && !self::servesLive($idSite, $period, $date, $archived, $reader, $requestSegment, $this->limits))) {
+            // a range of the period's days is compared only in a scheduled run, never while a page waits
+            $reader ??= new ArchivedReportReader($this->dimensions, ReportVisibility::currentContext()['runningTask']);
+            if ($picked === self::FROM_ARCHIVE || ($picked !== self::LIVE && !self::servesLive($idSite, $period, $date, $archived, $reader, $requestSegment, $this->limits, $this->readsOnlyVisits($idSite, $definition, $segment)))) {
                 $this->pick($sourceKey, self::FROM_ARCHIVE, $idSite, $period, $date);
                 return $this->fromArchive($idSite, $period, $date, $definition, $savedSegment, $requestSegment, $idSubtable, $archived, $reader);
             }
@@ -103,12 +117,14 @@ final class SavedReportTable
             if ($archived === null || $reader === null || $sourceKey === null || $idSubtable > 0 || !self::isRefusal($e)) {
                 throw $e;
             }
-            [, , $covered] = $reader->source($archived, $period, $date, trim($requestSegment));
-            if ($covered > 0) {
+            $source = $reader->source($archived, $period, $date, trim($requestSegment));
+            if ($source[2] > 0) {
                 $this->pick($sourceKey, self::FROM_ARCHIVE, $idSite, $period, $date);
                 return $this->fromArchive($idSite, $period, $date, $definition, $savedSegment, $requestSegment, $idSubtable, $archived, $reader);
             }
-            if ($e->getTranslationKey() === 'FeinwerkDataExploration_ErrorBusy' || !self::archiveWillHold($idSite, $period, $date, $requestSegment, $archived)) {
+            // a period too large to add up within PHP's memory_limit will not be "ready" later either: the refusal stays
+            if ($e->getTranslationKey() === 'FeinwerkDataExploration_ErrorBusy' || (int) ($source[4] ?? 0) > 0
+                || !self::archiveWillHold($idSite, $period, $date, $requestSegment, $archived)) {
                 throw $e;
             }
             throw new SavedReportUnavailable('FeinwerkDataExploration_ArchiveNotReady', [], 503);
@@ -116,13 +132,24 @@ final class SavedReportTable
         $this->pick($sourceKey, self::LIVE, $idSite, $period, $date);
         $this->prefixRowSegments($table, $savedSegment);
         $this->decorate($table, $idSite, PeriodFactory::makePeriodFromQueryParams(Site::getTimezoneFor($idSite), $period, $date), $definition, $definition->metricIds);
+        $this->markNumberConditions($table, $definition);
         return $table;
     }
 
-    /** the cache key of the source that answered an archived exploration's period, per version and request segment */
+    /**
+     * The cache key of the source that answered an archived exploration's period, per version and request segment. It
+     * names the period's first and last day, not the date as asked: Matomo loads the rows of a flat report with the
+     * period's first day as the date ("2026-11-01" for a monthly e-mail's "2026-11-09").
+     */
     private static function sourceKey(int $idSite, string $period, string $date, ArchivedExploration $archived, string $requestSegment): string
     {
-        return 'fwde_report_source_' . md5(implode('|', [$idSite, $period, $date, $archived->recordName(), trim($requestSegment)]));
+        try {
+            $built = PeriodFactory::makePeriodFromQueryParams(Site::getTimezoneFor($idSite), $period, $date);
+            $span = $built->getDateStart()->toString() . ',' . $built->getDateEnd()->toString();
+        } catch (\Throwable $e) {
+            $span = $date;
+        }
+        return 'fwde_report_source_' . md5(implode('|', [$idSite, $period, $span, $archived->recordName(), trim($requestSegment)]));
     }
 
     /** remembers the source as long as a live result of the period stays fresh */
@@ -141,18 +168,25 @@ final class SavedReportTable
     }
 
     /**
-     * The report from the archive: the period's own archive, or a range of its days when that covers more (Matomo 5,
-     * ArchivedReportReader::source()). Its metadata says what it lacks: `fwde_archive_coverage` [covered, needed] when
-     * it holds fewer days with visits than the period has, LEFT_OUT the metrics it cannot add up across days (unique
-     * visitors) outside a day.
+     * The report from the archive: the period's own archive, or in a scheduled run a range of its days when that covers
+     * more (ArchivedReportReader::source()). Its metadata says what answered and what it lacks: ARCHIVE_SOURCE, the archive
+     * that answered (the report's notes read its days), `fwde_archive_coverage` [covered, needed] when it holds fewer
+     * days with visits than the period has, LEFT_OUT the metrics it cannot add up across days (unique visitors) outside
+     * a day.
      */
     private function fromArchive(int $idSite, string $period, string $date, ExplorationDefinition $definition, string $savedSegment, string $requestSegment, int $idSubtable, ArchivedExploration $archived, ArchivedReportReader $reader): DataTable
     {
-        [$fromPeriod, $fromDate, $covered, $needed] = $reader->source($archived, $period, $date, trim($requestSegment));
+        $source = $reader->source($archived, $period, $date, trim($requestSegment));
+        [$fromPeriod, $fromDate, $covered, $needed] = $source;
         $table = $reader->read($archived, $fromPeriod, $fromDate, trim($requestSegment), $idSubtable, $archived->readFilters());
         $table->setMetadata('fwde_archived', true);
+        // the archive that answered, so the report's notes can name the days it lacks or built from incomplete raw data
+        $table->setMetadata(self::ARCHIVE_SOURCE, [$fromPeriod, $fromDate, trim($requestSegment)]);
         if ($covered < $needed) {
             $table->setMetadata('fwde_archive_coverage', [$covered, $needed]);
+        }
+        if ((int) ($source[4] ?? 0) > 0) {
+            $table->setMetadata(self::MEMORY_REFUSED, true);
         }
         $leftOut = $fromPeriod === 'day' ? [] : $archived->distinctMetrics();
         if ($leftOut !== []) {
@@ -160,13 +194,15 @@ final class SavedReportTable
         }
         $this->prefixRowSegments($table, $savedSegment);
         $this->decorate($table, $idSite, PeriodFactory::makePeriodFromQueryParams(Site::getTimezoneFor($idSite), $period, $date), $definition, $definition->metricIds);
+        $this->markNumberConditions($table, $definition);
         return $table;
     }
 
     /**
-     * Whether Matomo's archiving will hold the period later, so "not archived yet" is true: no request segment (one Matomo
-     * did not archive on request now will not be later), and the history being built or the period reaching into the
-     * days the history covers (archive_history_months back from the website's today).
+     * Whether Matomo's archiving will hold the period later, so "not archived yet" is true: no request segment (a
+     * segment's history is built only with archive_history_segments, and a segment the archive does not hold never
+     * reaches here), and the history being built or the period reaching into the days the history covers
+     * (archive_history_months back from the website's today).
      */
     private static function archiveWillHold(int $idSite, string $period, string $date, string $requestSegment, ArchivedExploration $archived): bool
     {
@@ -188,21 +224,24 @@ final class SavedReportTable
     private static function isRefusal(ExplorationException $e): bool
     {
         $key = (string) preg_replace('/SuperUser$/', '', $e->getTranslationKey());
-        return in_array($key, ['FeinwerkDataExploration_ErrorTimeout', 'FeinwerkDataExploration_ErrorTooManyVisits', 'FeinwerkDataExploration_ErrorBusy'], true);
+        return in_array($key, ['FeinwerkDataExploration_ErrorTimeout', 'FeinwerkDataExploration_ErrorTooManyVisits',
+            'FeinwerkDataExploration_ErrorLongPeriodTooManyVisits', 'FeinwerkDataExploration_ErrorBusy'], true);
     }
 
     /**
      * Whether a saved report for the period is answered live from the raw data rather than from the archive. Archived:
-     * complete periods and long ones (a long incomplete one with its coverage). Live: no archived exploration, several
-     * periods, and a period of up to maxDays days the archive cannot answer completely (an incomplete one, so nothing is
-     * emptier than before, or several days with a distinct metric: unique visitors cannot be added up across days).
-     * Such a period is read from the archive nonetheless when it has more visits than the threshold of longer periods
-     * (Limits::visitThreshold(true); 0: no threshold) and the archive holds a day of it: computed live it may take longer
+     * complete periods, and longer ones (over maxDays days) that are incomplete but have more visits than longer
+     * periods allow, with their coverage. Live: no archived exploration, several periods, a period of up to maxDays days
+     * the archive cannot answer completely (an incomplete one, so nothing is emptier than before, or several days with a
+     * distinct metric: unique visitors cannot be added up across days), and, as on the exploration page, a longer one of
+     * up to allowedDays days the archive does not hold completely yet while it has few visits. A period of up to maxDays
+     * days is read from the archive nonetheless when it has more visits than the archive threshold
+     * (Limits::archiveThreshold; 0: no threshold) and the archive holds a day of it: computed live it may take longer
      * than the time limit (a month of a large website).
      *
      * @param Limits|null $limits null: the instance's limits
      */
-    public static function servesLive(int $idSite, string $period, string $date, ?ArchivedExploration $archived, ArchivedReportReader $reader, string $requestSegment, ?Limits $limits = null): bool
+    public static function servesLive(int $idSite, string $period, string $date, ?ArchivedExploration $archived, ArchivedReportReader $reader, string $requestSegment, ?Limits $limits = null, bool $onlyVisits = false): bool
     {
         if ($archived === null || Period::isMultiplePeriod($date, $period)) {
             return true;
@@ -210,11 +249,18 @@ final class SavedReportTable
         $limits ??= (new LimitsProvider())->get();
         $days = self::periodDays($idSite, $period, $date);
         if ($days > $limits->maxDays) {
-            return false;
+            // as the page: a longer period the archive does not hold completely yet (its history is being built) runs
+            // live up to allowedDays days while it has no more visits than longer periods allow
+            if ($days > $limits->allowedDays()) {
+                return false;
+            }
+            [, , $covered, $needed] = $reader->source($archived, $period, $date, trim($requestSegment));
+            return $covered < $needed && !self::hasManyVisits($idSite, $period, $date, $limits, $limits->visitThreshold(true));
         }
+        $threshold = $limits->archiveThreshold($onlyVisits);
         if ($archived->distinctMetrics() !== [] && $period !== 'day') {
             // live as before unless the period is large: a smaller website neither reads nor builds the archive for it
-            if (!self::hasManyVisits($idSite, $period, $date, $limits)) {
+            if (!self::hasManyVisits($idSite, $period, $date, $limits, $threshold)) {
                 return true;
             }
             [, , $covered] = $reader->source($archived, $period, $date, trim($requestSegment));
@@ -224,16 +270,57 @@ final class SavedReportTable
         if ($covered >= $needed) {
             return false;
         }
-        return $covered <= 0 || !self::hasManyVisits($idSite, $period, $date, $limits);
+        return $covered <= 0 || !self::hasManyVisits($idSite, $period, $date, $limits, $threshold);
     }
 
     /**
-     * More visits in the period than the threshold of longer periods, counted only up to one above it. With longer
-     * periods switched off (0) there is no threshold: the report runs live as before, a refused run still falls back.
+     * Whether the exploration reads no actions: its dimensions, metrics, pivot and metric conditions are about visits
+     * or goals, and its segment (saved and requested) is about the visit alone. Such an exploration stays fast on large
+     * websites, so it runs live up to the largest number of visits and keeps its unique visitors; an unknown dimension,
+     * metric or segment counts as reading actions.
      */
-    private static function hasManyVisits(int $idSite, string $period, string $date, Limits $limits): bool
+    private function readsOnlyVisits(int $idSite, ExplorationDefinition $definition, string $segment): bool
     {
-        $threshold = $limits->visitThreshold(true);
+        try {
+            if ($definition->scope($this->dimensions, $this->metrics, $idSite) !== DimensionCatalog::SCOPE_VISIT) {
+                return false;
+            }
+            $pivot = $definition->pivot['dimension'] ?? null;
+            if ($pivot !== null && $this->dimensions->get($idSite, (string) $pivot)->scope !== DimensionCatalog::SCOPE_VISIT) {
+                return false;
+            }
+            foreach ($definition->filters as $filter) {
+                // a condition on a row dimension is one of the exploration's own dimensions
+                $metric = $this->metrics->get((string) $filter['target'], $idSite);
+                if ($metric !== null && $metric->scope === MetricCatalog::SCOPE_ACTION) {
+                    return false;
+                }
+            }
+            return !self::segmentReadsActions($idSite, $segment);
+        } catch (\Throwable $e) {
+            return false;
+        }
+    }
+
+    /**
+     * Whether Matomo's query for the segment joins the actions to the visits (a condition on page URLs, titles, events,
+     * downloads ...): then the live query reads every action of the period's visits.
+     */
+    private static function segmentReadsActions(int $idSite, string $segment): bool
+    {
+        if (trim($segment) === '') {
+            return false;
+        }
+        $query = (new Segment($segment, [$idSite]))->getSelectQuery('log_visit.idvisit', 'log_visit', 'log_visit.idsite = ?', [$idSite]);
+        return strpos((string) ($query['sql'] ?? ''), 'log_link_visit_action') !== false;
+    }
+
+    /**
+     * More visits in the period than the threshold, counted only up to one above it; a threshold of 0 is none (the
+     * report runs live, a refused run still falls back).
+     */
+    private static function hasManyVisits(int $idSite, string $period, string $date, Limits $limits, int $threshold): bool
+    {
         if ($threshold <= 0) {
             return false;
         }
@@ -309,6 +396,22 @@ final class SavedReportTable
         $table->setMetadata(DataTable::EXTRA_PROCESSED_METRICS_METADATA_NAME, $formatted);
     }
 
+    /**
+     * A report of more than one row dimension with a number condition: the condition picks the combinations of the last
+     * row dimension, while each row above them totals every combination the text conditions let through (ReportLevels),
+     * so it can show more than its opened rows add up to. The report's notes say so. A pivot does not count: its cells
+     * take no number condition, so one dimension and a pivot keep the rows the condition picked.
+     */
+    private function markNumberConditions(DataTable $table, ExplorationDefinition $definition): void
+    {
+        foreach ($definition->filters as $filter) {
+            if (count($definition->dimensionIds) > 1 && in_array($filter['operator'] ?? '', ExplorationDefinition::NUMBER_OPERATORS, true)) {
+                $table->setMetadata(self::NUMBER_CONDITIONS, true);
+                return;
+            }
+        }
+    }
+
     /** a row's visitor log keeps the exploration's own segment */
     private function prefixRowSegments(DataTable $table, string $savedSegment): void
     {
@@ -331,15 +434,17 @@ final class SavedReportTable
     }
 
     /**
-     * Seconds a report waits for a slot: as long as two statements at the time limit may hold the slots (a two-dimension
-     * report runs two), at least 20; a scheduler run (Matomo's e-mails) twice as long, at least 120.
+     * Seconds a report waits for a slot: about 20 in a web request (a dashboard loads its widgets in parallel; proxies
+     * often give up after 60 seconds, and PHP notices a browser that left only when it sends the answer), within the
+     * call's budget; a scheduler run (Matomo's e-mails, which drop a report that fails) as long as two statements at the
+     * time limit may hold the slots, at least 120.
      */
     public static function slotWait(Limits $limits, bool $runningTask): int
     {
         if ($runningTask) {
             return $limits->timeoutSeconds > 0 ? max(120, 4 * $limits->timeoutSeconds + 5) : 120;
         }
-        return $limits->timeoutSeconds > 0 ? max(20, 2 * $limits->timeoutSeconds + 5) : 20;
+        return 20;
     }
 
     /**

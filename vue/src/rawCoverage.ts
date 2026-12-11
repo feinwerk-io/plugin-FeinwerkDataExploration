@@ -60,11 +60,12 @@ export function coverageRequests(
   return requests;
 }
 
+/** days and runs of days; "; " between them, as a date in English holds a comma itself */
 function dayList(ranges: [string, string][], language: string, translate: Translate): string {
   return ranges.map(([from, to]) => (from === to
     ? formatLongDate(from, language)
     : translate(`${KEY}RawCoverageRange`, formatLongDate(from, language), formatLongDate(to, language))
-  )).join(', ');
+  )).join('; ');
 }
 
 /** The warning's line for one period, '' when it is complete. */
@@ -79,7 +80,7 @@ export function coverageLine(entry: CoverageEntry, language: string, translate: 
   }
   const incomplete = result.incompleteDays
     .map((day) => translate(`${KEY}RawCoverageIncomplete`, formatLongDate(day, language)))
-    .join(', ');
+    .join('; ');
   if (result.missingDays === 0) {
     return `${label}: ${incomplete}`;
   }
@@ -90,7 +91,7 @@ export function coverageLine(entry: CoverageEntry, language: string, translate: 
     String(result.checkedDays),
     dayList(result.missingRanges, language, translate),
   );
-  return incomplete === '' ? missing : `${missing}, ${incomplete}`;
+  return incomplete === '' ? missing : `${missing}; ${incomplete}`;
 }
 
 function addDays(day: string, days: number): string {
@@ -118,9 +119,9 @@ function coverageSentence(result: RawCoverage, language: string, translate: Tran
   const days = daysOf(result.first, result.last);
   // "1 of the period's 1 days" reads oddly: when every day lacks raw data, the days are named only
   if (affected >= days) {
-    return translate(`${KEY}RawCoverageReportNoteAll`, parts.join(', '));
+    return translate(`${KEY}RawCoverageReportNoteAll`, parts.join('; '));
   }
-  return translate(`${KEY}RawCoverageReportNote`, String(affected), String(days), parts.join(', '));
+  return translate(`${KEY}RawCoverageReportNote`, String(affected), String(days), parts.join('; '));
 }
 
 /**
@@ -169,6 +170,36 @@ export function cutDays(results: RawCoverage[]): number|null {
     return null;
   }
   return n;
+}
+
+/**
+ * The label of the button that cuts n days, and as its title the new periods: without compared
+ * periods the new first day ("Show from 5 November"), with them the days left out of each period,
+ * so the cost shows before the click (a complete period loses those days too).
+ * results: the own period first, then each distinct compared period.
+ */
+export function cutButton(
+  results: RawCoverage[],
+  n: number,
+  language: string,
+  translate: Translate,
+): { label: string, title: string } {
+  if (results.length <= 1) {
+    return {
+      label: translate(`${KEY}RawCoverageShowFrom`, formatLongDate(addDays(results[0].first, n), language)),
+      title: '',
+    };
+  }
+  return {
+    label: n === 1
+      ? translate(`${KEY}RawCoverageCutOne`)
+      : translate(`${KEY}RawCoverageCutMany`, String(n)),
+    title: results.map((result) => translate(
+      `${KEY}RawCoverageRange`,
+      formatLongDate(addDays(result.first, n), language),
+      formatLongDate(result.last, language),
+    )).join('; '),
+  };
 }
 
 /** The period from n days later to its last day, as Matomo's date of a range. */

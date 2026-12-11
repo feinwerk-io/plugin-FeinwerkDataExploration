@@ -32,6 +32,8 @@ class SystemSettings extends \Piwik\Settings\Plugin\SystemSettings
     /** @var SystemSetting */
     public $longPeriodVisits;
     /** @var SystemSetting */
+    public $archiveVisits;
+    /** @var SystemSetting */
     public $useReader;
     /** @var SystemSetting */
     public $minimumRole;
@@ -47,6 +49,8 @@ class SystemSettings extends \Piwik\Settings\Plugin\SystemSettings
         $this->maxVisits = $this->makeWholeNumberSetting('maxVisits', 2000000, 10000, 100000000);
         // longer periods for websites that are not too big; 0 turns them off
         $this->longPeriodVisits = $this->makeWholeNumberSetting('longPeriodVisits', 200000, 0, 100000000);
+        // saved reports of large periods read the archive above it; 0: only when a live run is refused
+        $this->archiveVisits = $this->makeWholeNumberSetting('archiveVisits', 200000, 0, 100000000);
 
         $this->useReader = $this->makeSetting('useReader', true, FieldConfig::TYPE_BOOL, function (FieldConfig $field) {
             $field->introduction = Piwik::translate('FeinwerkDataExploration_SettingsDatabaseIntro');

@@ -114,8 +114,35 @@ final class ArchivedExplorations
         return $all;
     }
 
+    /**
+     * The website's archived explorations and the ids of those that could be archived but are over the limit per
+     * website (archive_max_explorations_per_site); both empty while archiving is off.
+     *
+     * @return array{0: list<ArchivedExploration>, 1: list<int>}
+     */
+    public function forSiteWithCapped(int $idSite): array
+    {
+        if (!$this->settings->reports) {
+            return [[], []];
+        }
+        $all = $this->archivable(($this->rowsOfSite)($idSite));
+        $archived = $this->capped($all);
+        $kept = array_flip(array_map(static fn (ArchivedExploration $e): int => $e->idSaved, $archived));
+        $over = array_values(array_filter(
+            array_map(static fn (ArchivedExploration $e): int => $e->idSaved, $all),
+            static fn (int $id): bool => !isset($kept[$id])
+        ));
+        return [$archived, $over];
+    }
+
     /** @return list<ArchivedExploration> */
     private function select(array $rows): array
+    {
+        return $this->capped($this->archivable($rows));
+    }
+
+    /** @return list<ArchivedExploration> the rows that can be archived, shared ones first, then by most recent change */
+    private function archivable(array $rows): array
     {
         $archived = [];
         foreach ($rows as $row) {
@@ -126,8 +153,17 @@ final class ArchivedExplorations
         }
         usort($archived, static fn (ArchivedExploration $a, ArchivedExploration $b): int => [$b->shared, $b->updated, $b->idSaved]
             <=> [$a->shared, $a->updated, $a->idSaved]);
+        return $archived;
+    }
+
+    /**
+     * @param list<ArchivedExploration> $archivable
+     * @return list<ArchivedExploration>
+     */
+    private function capped(array $archivable): array
+    {
         $cap = $this->settings->maxExplorationsPerSite;
-        return $cap > 0 ? array_slice($archived, 0, $cap) : $archived;
+        return $cap > 0 ? array_slice($archivable, 0, $cap) : $archivable;
     }
 
     /** @return callable(array, int): ExplorationDefinition as getSavedReport builds it */

@@ -3,7 +3,7 @@
  * @license https://www.gnu.org/licenses/gpl-3.0.html GPL v3 or later
  */
 import {
-  coverageLines, coverageRequests, cutDays, shiftStart,
+  coverageLines, coverageRequests, cutButton, cutDays, shiftStart,
 } from '../src/rawCoverage';
 import { ComparisonColumn, RawCoverage } from '../src/types';
 
@@ -20,6 +20,9 @@ const TEXTS: Record<string, string> = {
   FeinwerkDataExploration_RawCoverageReportNote: 'Raw data is missing for %1$s of the period\'s %2$s days (%3$s), so the figures are too low.',
   FeinwerkDataExploration_RawCoverageNoneNote: 'There is no raw data for this period, so the table is empty.',
   FeinwerkDataExploration_RawCoverageReportNoteAll: 'Raw data is missing for this period (%s), so the figures are too low.',
+  FeinwerkDataExploration_RawCoverageShowFrom: 'Show from %s',
+  FeinwerkDataExploration_RawCoverageCutOne: 'Leave out the first day of each period',
+  FeinwerkDataExploration_RawCoverageCutMany: 'Leave out the first %s days of each period',
 };
 
 /** Matomo's translate(): numbered and plain placeholders */
@@ -167,7 +170,7 @@ describe('coverageLines', () => {
       }),
     }], 'en', translate);
 
-    expect(intro).toContain('2 of the period\'s 30 days (November 5, 2026, November 9, 2026)');
+    expect(intro).toContain('2 of the period\'s 30 days (November 5, 2026; November 9, 2026)');
   });
 
   it('says in one sentence when the own period has no raw data at all', () => {
@@ -221,7 +224,7 @@ describe('coverageLines', () => {
       }),
     }], 'en', translate);
     expect(missingAndCut.lines).toEqual([
-      'Compared period (November 2025): 12 of 30 days missing (November 1, 2025 to November 12, 2025), November 13, 2025 incomplete',
+      'Compared period (November 2025): 12 of 30 days missing (November 1, 2025 to November 12, 2025); November 13, 2025 incomplete',
     ]);
 
     const cutOnly = coverageLines([{
@@ -305,5 +308,32 @@ describe('shiftStart', () => {
   it('moves the first day and keeps the last', () => {
     expect(shiftStart('2025-11-01', '2025-11-30', 12)).toBe('2025-11-13,2025-11-30');
     expect(shiftStart('2026-02-20', '2026-03-10', 9)).toBe('2026-03-01,2026-03-10');
+  });
+});
+
+describe('cutButton', () => {
+  it('names the new first day when only the own period is shown', () => {
+    const own = result({ complete: false, missingDays: 4, leadingGapDays: 4 });
+
+    expect(cutButton([own], 4, 'en', translate)).toEqual({ label: 'Show from November 5, 2026', title: '' });
+  });
+
+  it('names the days it leaves out of each period while comparing periods, and the new ranges as its title', () => {
+    const own = result({ complete: true });
+    const compared = result({
+      first: '2025-11-01', last: '2025-11-30', complete: false, missingDays: 12, leadingGapDays: 12,
+    });
+
+    const button = cutButton([own, compared], 12, 'en', translate);
+
+    expect(button.label).toBe('Leave out the first 12 days of each period');
+    expect(button.title).toBe('November 13, 2026 to November 30, 2026; November 13, 2025 to November 30, 2025');
+  });
+
+  it('says "the first day" for a cut of one day', () => {
+    const own = result({ complete: false, missingDays: 1, leadingGapDays: 1 });
+    const compared = result({ first: '2025-11-01', last: '2025-11-30' });
+
+    expect(cutButton([own, compared], 1, 'en', translate).label).toBe('Leave out the first day of each period');
   });
 });

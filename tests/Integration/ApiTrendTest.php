@@ -25,7 +25,7 @@ use Piwik\Log\LoggerInterface;
 use Piwik\Log\NullLogger;
 
 /**
- * getTrend (trend design): the first rows of the table, or the total of each comparison column, per day or hour. The
+ * getTrend: the first rows of the table, or the total of each comparison column, per day or hour. The
  * exploration with "Date" or "Hour" as a dimension is the oracle: the trend counts days and hours as they do.
  *
  * @group FeinwerkDataExploration

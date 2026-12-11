@@ -29,7 +29,7 @@ class SavedExplorationRulesTest extends TestCase
         $this->assertSame($filters, $state['fwdeFilters']);
     }
 
-    /** The chart type (trend design 3) belongs to a saved table. */
+    /** The chart type belongs to a saved table. */
     /** saved reports: the menu place is a state key, one of Matomo's sections or empty */
     public function testMenuSectionsAccepted(): void
     {
@@ -42,6 +42,30 @@ class SavedExplorationRulesTest extends TestCase
         $this->assertNull(SavedExplorationRules::menuOf(['fwdeDims' => 'browser', 'fwdeMenu' => 'Gone_Section']));
         $this->assertSame(['General_Visitors', 'General_Actions', 'Referrers_Referrers', 'Goals_Ecommerce', 'Goals_Goals',
             'FeinwerkDataExploration_Explorations'], SavedExplorationRules::MENU_SECTIONS);
+    }
+
+    /** a description per saved exploration: plain text of at most 500 characters, counted as characters */
+    public function testDescriptionUpTo500CharactersNamingTheFieldOtherwise(): void
+    {
+        $longest = str_repeat('ä', 500);
+        $state = SavedExplorationRules::state(json_encode(['fwdeDims' => 'browser', 'fwdeDescription' => $longest]));
+        $this->assertSame($longest, $state['fwdeDescription']);
+        try {
+            SavedExplorationRules::state(json_encode(['fwdeDims' => 'browser', 'fwdeDescription' => $longest . 'a']));
+            $this->fail('a description over 500 characters was accepted');
+        } catch (ExplorationException $e) {
+            $this->assertSame('FeinwerkDataExploration_ErrorSavedDescription', $e->getTranslationKey());
+            $this->assertSame(['fwdeDescription', SavedExplorationRules::MAX_DESCRIPTION], $e->getParams());
+            $this->assertSame(500, SavedExplorationRules::MAX_DESCRIPTION);
+            $this->assertSame(400, $e->getCode());
+        }
+    }
+
+    /** the description of a saved state: trimmed, empty without one */
+    public function testDescriptionOf(): void
+    {
+        $this->assertSame('Spring campaign', SavedExplorationRules::descriptionOf(['fwdeDescription' => "  Spring campaign\n "]));
+        $this->assertSame('', SavedExplorationRules::descriptionOf(['fwdeDims' => 'browser']));
     }
 
     public function testUnknownMenuRefusedNamingTheField(): void
@@ -78,7 +102,7 @@ class SavedExplorationRulesTest extends TestCase
         $this->assertSame(['fwdeDims' => 'browser', 'fwdeChartType' => 'trend'], $state);
     }
 
-    /** A saved funnel carries its kind and steps (spec 3, saving); entries without a kind are tables. */
+    /** A saved funnel carries its kind and steps; entries without a kind are tables. */
     /** KPI cards: their kind and settings are kept; a setting outside its choices names them */
     public function testKpiCardKeys(): void
     {

@@ -91,6 +91,25 @@ final class ArchivedExploration
         return $this->recordName() . '_days';
     }
 
+    /**
+     * a numeric record per day built from incomplete raw data, so its figures are too low: 1 the website's raw data
+     * starts inside the day, 2 the day has no raw data (ExplorationRecordBuilder); absent where nothing is known.
+     * Matomo adds it up for periods, so a period's value only says whether one of its days is marked.
+     */
+    public function incompleteRawName(): string
+    {
+        return $this->recordName() . '_rawshort';
+    }
+
+    /**
+     * a numeric record of a week, month, year or range that was too large to add up within PHP's memory_limit (1): the
+     * period then has neither table nor marker. Matomo adds it up, so a longer period knows that one of its parts lacks.
+     */
+    public function memoryRefusedName(): string
+    {
+        return $this->recordName() . '_mem';
+    }
+
     /** the exact totals per pivot value, from which reading picks a period's top values */
     public function pivotTotalsName(): string
     {

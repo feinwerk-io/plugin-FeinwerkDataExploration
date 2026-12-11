@@ -96,7 +96,7 @@ import {
 import ManageSavedDialog from './ManageSavedDialog.vue';
 import SidePanel from './SidePanel.vue';
 import {
-  CopySupport, copySupport, groupSaved, savedKind,
+  CopySupport, copySupport, groupSaved, manageGroups, savedKind,
 } from './saved';
 
 const { translate } = CoreHome;
@@ -109,8 +109,6 @@ export default defineComponent({
     login: { type: String, required: true },
     /** write access on some website: Matomo's copy dialog lists only those */
     canCopy: { type: Boolean, default: false },
-    /** admin access to the website: also manage others' shared explorations */
-    canManage: { type: Boolean, default: false },
     /** Matomo's sections a saved exploration can show in as a report */
     menuSections: { type: Array as PropType<MenuSection[]>, default: () => [] },
   },
@@ -122,9 +120,10 @@ export default defineComponent({
     groups(): { mine: SavedExploration[], shared: SavedExploration[] } {
       return groupSaved(this.saved, this.login);
     },
-    /** admins manage the website's shared ones, everyone their own */
+    /** only while something can be managed: own ones, or shared ones an admin may change */
     showManage(): boolean {
-      return this.canManage || this.groups.mine.length > 0;
+      const { mine, others } = manageGroups(this.saved, this.login);
+      return mine.length + others.length > 0;
     },
     /** null on Matomo before 5.14: no copy action */
     copy(): CopySupport | null {

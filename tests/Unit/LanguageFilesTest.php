@@ -84,4 +84,14 @@ class LanguageFilesTest extends TestCase
             }
         }
     }
+
+    /** French typography: a no-break space (U+00A0) before : ; ! ?, never a plain one that could break the line there */
+    public function test_french_puts_a_no_break_space_before_double_punctuation(): void
+    {
+        foreach (self::sections('fr') as $texts) {
+            foreach ($texts as $key => $text) {
+                self::assertSame(0, preg_match('/ [:;!?]/u', $text), "fr: $key has a plain space before : ; ! or ?");
+            }
+        }
+    }
 }

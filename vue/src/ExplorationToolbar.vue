@@ -13,23 +13,6 @@
       :label="translate('FeinwerkDataExploration_View')"
       @update:model-value="$emit('view', $event)"
     />
-    <label
-      v-if="state"
-      class="fwde-toolbar__limit"
-    >
-      <span>{{ translate('FeinwerkDataExploration_Rows') }}</span>
-      <select
-        class="browser-default fwde-select"
-        :value="String(state.limit)"
-        @change="onLimit"
-      >
-        <option
-          v-for="option in limitOptions"
-          :key="option"
-          :value="String(option)"
-        >{{ option }}</option>
-      </select>
-    </label>
     <div
       v-if="state || exportUrlFor"
       ref="exportMenu"
@@ -70,40 +53,65 @@
         </li>
       </ul>
     </div>
-    <div
-      ref="copyBox"
-      class="fwde-copybox"
-    >
-      <button
-        type="button"
-        class="fwde-icon-button fwde-toolbar__copy"
-        :title="copyText"
-        :aria-label="copyText"
-        @click="copyLink"
-      >
-        <span
-          :class="copied ? 'icon-ok' : 'icon-content-copy'"
-          aria-hidden="true"
-        />
-      </button>
-      <!-- the browser refused to copy (no clipboard over http, a denied permission):
-           the link to copy by hand -->
+    <!-- the page's own actions (Save) and the ⋮ menu: one group, so they wrap together -->
+    <div class="fwde-toolbar__end">
+      <slot />
+      <!-- the ⋮ menu of the result, last as on Matomo's report card: "Copy link" -->
       <div
-        v-if="manualLink"
-        class="fwde-menu__list fwde-copylink"
+        ref="copyBox"
+        class="fwde-copybox"
       >
-        <label class="fwde-copylink__label">
-          <span>{{ translate('FeinwerkDataExploration_CopyLinkByHand') }}</span>
-          <input
-            ref="manualInput"
-            class="browser-default fwde-input"
-            type="text"
-            readonly
-            :value="manualLink"
-            @focus="selectAll"
-            @keydown.escape.stop="closeManual"
+        <button
+          type="button"
+          class="fwde-icon-button fwde-toolbar__more"
+          aria-haspopup="true"
+          :aria-expanded="moreOpen ? 'true' : 'false'"
+          :title="moreText"
+          :aria-label="moreText"
+          @click="toggleMore"
+        >
+          <span
+            :class="copied ? 'icon-ok' : 'icon-more-verti'"
+            aria-hidden="true"
           />
-        </label>
+        </button>
+        <ul
+          v-if="moreOpen"
+          class="fwde-menu__list"
+        >
+          <li>
+            <button
+              type="button"
+              class="fwde-menu__item fwde-toolbar__copy"
+              @click="copyLink"
+            >
+              <span
+                class="icon-content-copy"
+                aria-hidden="true"
+              />
+              {{ translate('FeinwerkDataExploration_CopyLink') }}
+            </button>
+          </li>
+        </ul>
+        <!-- the browser refused to copy (no clipboard over http, a denied permission):
+             the link to copy by hand -->
+        <div
+          v-if="manualLink"
+          class="fwde-menu__list fwde-copylink"
+        >
+          <label class="fwde-copylink__label">
+            <span>{{ translate('FeinwerkDataExploration_CopyLinkByHand') }}</span>
+            <input
+              ref="manualInput"
+              class="browser-default fwde-input"
+              type="text"
+              readonly
+              :value="manualLink"
+              @focus="selectAll"
+              @keydown.escape.stop="closeManual"
+            />
+          </label>
+        </div>
       </div>
     </div>
   </div>
@@ -113,16 +121,14 @@
 import { defineComponent, PropType } from 'vue';
 import { translate } from 'CoreHome';
 import { ChartView, ExplorationState } from './types';
-import { LIMIT_OPTIONS } from './state';
 import { exportUrl } from './exportLink';
 import SegmentedSwitch from './SegmentedSwitch.vue';
 
 export default defineComponent({
   components: { SegmentedSwitch },
   props: {
-    /** the free-form table; null for pages without view switch and row limit (funnel) */
+    /** the free-form table; null for pages without view switch (funnel) */
     state: { type: Object as PropType<ExplorationState|null>, default: null },
-    maxRows: { type: Number, default: 0 },
     view: { type: String as PropType<ChartView>, default: 'table' },
     canChart: { type: Boolean, default: false },
     /** the export link of a page without state (funnel) */
@@ -131,7 +137,7 @@ export default defineComponent({
       default: undefined,
     },
   },
-  emits: ['limit', 'view'],
+  emits: ['view'],
   data() {
     return {
       copied: false,
@@ -139,6 +145,7 @@ export default defineComponent({
       manualLink: '',
       timer: 0,
       exportOpen: false,
+      moreOpen: false,
       formats: ['CSV', 'TSV'] as ('CSV'|'TSV')[],
     };
   },
@@ -152,9 +159,6 @@ export default defineComponent({
     document.removeEventListener('keydown', this.onKeydown);
   },
   computed: {
-    limitOptions(): number[] {
-      return LIMIT_OPTIONS.filter((option) => option <= this.maxRows);
-    },
     viewOptions(): { view: ChartView, label: string }[] {
       return [
         { view: 'table', label: translate('FeinwerkDataExploration_ViewTable') },
@@ -174,10 +178,9 @@ export default defineComponent({
         };
       });
     },
-    copyText(): string {
-      return translate(this.copied
-        ? 'FeinwerkDataExploration_LinkCopied'
-        : 'FeinwerkDataExploration_CopyLink');
+    /** the ⋮ button's name; after a copy it says so for a moment */
+    moreText(): string {
+      return this.copied ? translate('FeinwerkDataExploration_LinkCopied') : translate('General_More');
     },
   },
   methods: {
@@ -188,23 +191,34 @@ export default defineComponent({
       }
       return this.state ? exportUrl(this.state, format) : '';
     },
-    onLimit(event: Event) {
-      this.$emit('limit', Number((event.target as HTMLSelectElement).value));
+    toggleMore() {
+      this.moreOpen = !this.moreOpen;
+      this.manualLink = '';
     },
     onDocumentClick(event: MouseEvent) {
+      // by the click's path as it began: a clicked menu item is gone from the page by the time
+      // the click reaches the document (the menu closed on it), yet the click was inside
+      const path = typeof event.composedPath === 'function' ? event.composedPath() : [];
+      const inside = (el: HTMLElement|undefined) => !!el
+        && (path.includes(el) || el.contains(event.target as Node));
       const copyBox = this.$refs.copyBox as HTMLElement|undefined;
-      if (this.manualLink && copyBox && !copyBox.contains(event.target as Node)) {
+      if ((this.manualLink || this.moreOpen) && !inside(copyBox)) {
         this.manualLink = '';
+        this.moreOpen = false;
       }
-      const menu = this.$refs.exportMenu as HTMLElement|undefined;
-      if (this.exportOpen && menu && !menu.contains(event.target as Node)) {
+      if (this.exportOpen && !inside(this.$refs.exportMenu as HTMLElement|undefined)) {
         this.exportOpen = false;
       }
     },
     onKeydown(event: KeyboardEvent) {
       if (event.key === 'Escape') {
+        const wasOpen = this.moreOpen;
         this.exportOpen = false;
+        this.moreOpen = false;
         this.manualLink = '';
+        if (wasOpen) {
+          this.focusMore();
+        }
       }
     },
     /**
@@ -215,6 +229,8 @@ export default defineComponent({
     copyLink() {
       const url = window.location.href;
       this.manualLink = '';
+      this.moreOpen = false;
+      this.focusMore();
       if (navigator.clipboard && navigator.clipboard.writeText) {
         navigator.clipboard.writeText(url)
           .then(() => this.copiedNow())
@@ -263,7 +279,10 @@ export default defineComponent({
     },
     closeManual() {
       this.manualLink = '';
-      const button = (this.$el as HTMLElement).querySelector<HTMLElement>('.fwde-toolbar__copy');
+      this.focusMore();
+    },
+    focusMore() {
+      const button = (this.$el as HTMLElement).querySelector<HTMLElement>('.fwde-toolbar__more');
       if (button) {
         button.focus();
       }

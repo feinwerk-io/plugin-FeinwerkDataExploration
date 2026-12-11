@@ -25,7 +25,7 @@ use Piwik\Tests\Framework\Mock\FakeAccess;
 use Piwik\Tests\Framework\TestCase\IntegrationTestCase;
 
 /**
- * Comparison columns of getExploration (comparison design). The existing exploration is the oracle (it is
+ * Comparison columns of getExploration. The existing exploration is the oracle (it is
  * parity-tested against Matomo's reports): each comparison column must show what an exploration with that column's
  * segment or period shows for the same row.
  *

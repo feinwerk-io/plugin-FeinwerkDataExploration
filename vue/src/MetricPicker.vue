@@ -40,6 +40,8 @@ export default defineComponent({
     catalog: { type: Object as PropType<Catalog>, required: true },
     state: { type: Object as PropType<ExplorationState>, required: true },
     actionScope: { type: Boolean, required: true },
+    /** metrics an archived result leaves out (they stay chosen, the list says so) */
+    leftOut: { type: Array as PropType<string[]>, default: () => [] },
   },
   emits: ['change'],
   computed: {
@@ -67,6 +69,9 @@ export default defineComponent({
           reason: reasons[m.id],
           description: m.description,
         };
+        if (this.leftOut.includes(m.id)) {
+          item.note = translate('FeinwerkDataExploration_ArchivedLeftOutMetric');
+        }
         return { rank, index, item };
       });
       return entries.sort((a, b) => a.rank - b.rank || a.index - b.index).map((e) => e.item);

@@ -18,7 +18,7 @@ use Piwik\Widget\Widget;
 use Piwik\Widget\WidgetConfig;
 
 /**
- * The funnel page (spec 3): a client-rendered Vue app inside Matomo's reporting page, like the free-form table; no
+ * The funnel page: a client-rendered Vue app inside Matomo's reporting page, like the free-form table; no
  * dashboard widget.
  */
 class GetFunnel extends Widget

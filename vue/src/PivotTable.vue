@@ -7,7 +7,10 @@
     <TableScroller @layout="onLayout">
       <table
         class="dataTable fwde-table__table fwde-compare__table"
-        :class="{ 'fwde-table__table--full': state.fullValues }"
+        :class="{
+          'fwde-table__table--full': state.fullValues,
+          'fwde-table__table--joined': joined,
+        }"
       >
         <thead>
           <tr>
@@ -17,22 +20,30 @@
               :class="{
                 label: true,
                 sortable: true,
-                columnSorted: state.sort === dimension.key,
+                columnSorted: state.sort === sortKey(dimension.key),
                 'fwde-table__dimension': true,
                 'fwde-table__dimension-last': dimension.key === lastDimension,
+                'fwde-table__dimension--fit': fitting.includes(dimension.key),
+                'fwde-table__joined': joined,
               }"
-              :aria-sort="ariaSort(dimension.key)"
+              :aria-sort="ariaSort(sortKey(dimension.key))"
               rowspan="2"
             >
               <button
                 type="button"
                 class="fwde-table__sort"
-                :title="translate('FeinwerkDataExploration_SortBy', dimension.label)"
-                @click="$emit('sort', dimension.key)"
+                :title="translate('FeinwerkDataExploration_SortBy', sortLabel(dimension))"
+                @click="$emit('sort', sortKey(dimension.key))"
               >
-                <span>{{ dimension.label }}</span>
+                <DimensionHeading
+                  :label="dimension.label"
+                  :second="dimension.second"
+                  :host="dimension.host"
+                  :second-host="dimension.secondHost"
+                  :wraps="hostWraps"
+                />
                 <span
-                  v-if="state.sort === dimension.key"
+                  v-if="state.sort === sortKey(dimension.key)"
                   :class="`sortIcon ${state.sortOrder}`"
                   aria-hidden="true"
                 />
@@ -111,6 +122,7 @@
                 'fwde-table__label': true,
                 'fwde-table__dimension': true,
                 'fwde-table__dimension-last': dimension.key === lastDimension,
+                'fwde-table__dimension--fit': fitting.includes(dimension.key),
               }"
             >{{ dimension.key === 'label' ? pivot.total.label : '' }}</td>
             <template
@@ -142,23 +154,21 @@
                 'fwde-table__label': true,
                 'fwde-table__dimension': true,
                 'fwde-table__dimension-last': dimension.key === lastDimension,
+                'fwde-table__dimension--fit': fitting.includes(dimension.key),
+                'fwde-table__dimension--opens': opensCell(row, dimension.key),
+                'fwde-table__joined': joined,
               }"
-              :title="String(row[dimension.key])"
+              :title="cellTitle(row, dimension.key)"
+              @click="toggleValue(row, dimension.key, $event)"
             >
-              <span
-                v-if="state.fullValues"
-                :class="fullValueClasses(row[dimension.key])"
-              ><template
-                v-for="(part, p) in fullValueParts(row[dimension.key])"
-                :key="p"
-              ><wbr v-if="p > 0">{{ part }}</template></span>
-              <span
-                v-else
-                :class="ellipsisClasses(row[dimension.key])"
-              >
-                <span class="fwde-ellipsis__head">{{ labelPart(row[dimension.key], 0) }}</span>
-                <span class="fwde-ellipsis__tail">{{ labelPart(row[dimension.key], 1) }}</span>
-              </span>
+              <DimensionValues
+                :row="row"
+                :keys="cellKeys(dimension.key)"
+                :value-keys="valueKeys"
+                :full-values="state.fullValues"
+                :opened="openValues"
+                :hosts="hosts"
+              />
             </td>
             <template
               v-for="group in groups"
@@ -200,8 +210,14 @@
       v-if="pivotOvercount"
       class="fwde-table__overcount fwde-pivot__overcount"
     >{{ translate('FeinwerkDataExploration_PivotOvercountHint') }}</p>
+    <p
+      v-if="totalsNote"
+      class="fwde-table__overcount fwde-table__totals-note"
+    >{{ translate('FeinwerkDataExploration_PivotTotalsNumberConditions') }}</p>
     <p class="fwde-table__footer">
       {{ translate(rowCountKey(pivot.rows.length), formatNumber(pivot.rows.length)) }}
+      <!-- the row limit, put here by the page -->
+      <slot name="limit" />
       <!-- long values in full on request, quietly at the foot -->
       <button
         v-if="offersFullValues"
@@ -227,16 +243,29 @@ import {
   formatDuration, formatMetric, Formatters, rowCountKey,
 } from './format';
 import { shouldSortClientSide, sortByLabel } from './sorting';
+import DimensionHeading from './DimensionHeading.vue';
+import DimensionValues from './DimensionValues.vue';
 import RowMenu from './RowMenu.vue';
 import TableScroller from './TableScroller.vue';
 import { canFilterTo } from './rows';
-import { barMaximum, cellBarWidth, headAndTail } from './cellBars';
-import { LABEL_COLUMNS } from './labels';
-import { anyValueCut, breakParts } from './valueCut';
+import {
+  barMaximum, cellBarWidth, fittingDimensions, headAndTail,
+} from './cellBars';
+import { LABEL_COLUMNS, LABEL_JOIN, NARROW_WIDTH } from './labels';
+import {
+  joinedHeading, joinedSortKey, joinsDimensions, onPhone, toggleOpened,
+} from './joinedLabels';
+import {
+  headingHosts, joinedHosts, sharedHosts, shownRows, withoutHost,
+} from './urlHost';
+import {
+  anyValueCut, breakParts, opensOnClick, selectingIn,
+} from './valueCut';
 import { TableLayout } from './scrollEdges';
 import { MAX_DIMENSIONS } from './state';
 import { parsePivotResult, PivotResult } from './pivot';
 import { overcountUnit, pivotOvercounts } from './additivity';
+import { hasNumberCondition } from './filterGroups';
 
 interface PivotGroup {
   /** p1, p2, …, p_others or total */
@@ -251,7 +280,9 @@ interface PivotGroup {
  * metrics; the total row first. Sorting by the row labels or a metric's Total.
  */
 export default defineComponent({
-  components: { RowMenu, TableScroller },
+  components: {
+    DimensionHeading, DimensionValues, RowMenu, TableScroller,
+  },
   props: {
     rows: { type: Array as PropType<ResultRow[]>, required: true },
     state: { type: Object as PropType<ExplorationState>, required: true },
@@ -269,6 +300,8 @@ export default defineComponent({
       valuesCut: false,
       /** the link stays after shortening again (toggleFullValues) */
       holdCut: false,
+      /** values opened by a click or tap, by valueCellKey (toggleValue) */
+      openValues: {} as Record<string, boolean>,
       /** the scroller's last width */
       boxWidth: 0,
     };
@@ -276,6 +309,11 @@ export default defineComponent({
   watch: {
     rows() {
       this.holdCut = false;
+      this.openValues = {};
+    },
+    // full values on or off: values opened one by one follow (shortened again)
+    'state.fullValues': function fullValuesChanged() {
+      this.openValues = {};
     },
   },
   mounted() {
@@ -294,7 +332,7 @@ export default defineComponent({
       const long = (value: unknown) => headAndTail(String(value))[1] !== '';
       return this.state.fullValues || (this.valuesCut && (
         this.pivot.values.some((value) => long(value.label))
-        || this.pivot.rows.some((row) => keys.some(
+        || shownRows(this.pivot.rows, this.hosts).some((row) => keys.some(
           (key) => row[key] !== undefined && long(row[key]),
         ))
       ));
@@ -321,14 +359,65 @@ export default defineComponent({
     pivotOvercount(): boolean {
       return pivotOvercounts(this.state, this.catalog);
     },
-    dimensionColumns(): { key: string, label: string }[] {
-      return this.state.dimensions.map((id, i) => ({
+    /** the total row counts the rows a number condition hides: say so */
+    totalsNote(): boolean {
+      return !!this.pivot.total && hasNumberCondition(this.state.filters);
+    },
+    /** the host all values of a URL dimension share, by label column (shown once in the heading) */
+    hosts(): Record<string, string> {
+      const hosts = sharedHosts(this.rows, this.state.dimensions);
+      return this.joined ? joinedHosts(hosts, this.valueKeys) : hosts;
+    },
+    /** the rows as their cells show them (paths where the heading names the host) */
+    shownRows(): ResultRow[] {
+      return shownRows(this.rows, this.hosts);
+    },
+    /** the dimension columns that key an opened value (valueCellKey) */
+    valueKeys(): string[] {
+      return LABEL_COLUMNS.slice(0, this.state.dimensions.length);
+    },
+    /** on a phone the dimensions of a row share one column (joinsDimensions) */
+    joined(): boolean {
+      return joinsDimensions(this.boxWidth, this.state.dimensions.length);
+    },
+    /** on a phone a heading's host may break, so it never sets the column's width */
+    hostWraps(): boolean {
+      return onPhone(this.boxWidth);
+    },
+    dimensionNames(): string[] {
+      return this.state.dimensions.map((id) => this.catalog.dimensions
+        .find((d) => d.id === id)?.name || id);
+    },
+    /** the dimension columns' headings; the joined one in two lines (second) */
+    dimensionColumns(): {
+      key: string, label: string, second: string, host: string, secondHost: string,
+    }[] {
+      const names = this.joined
+        ? [joinedHeading(this.dimensionNames)]
+        : this.dimensionNames.map((name) => [name, '']);
+      const lineHosts = headingHosts(this.hosts, this.valueKeys);
+      return names.map(([label, second], i) => ({
         key: LABEL_COLUMNS[i],
-        label: this.catalog.dimensions.find((d) => d.id === id)?.name || id,
+        label,
+        second,
+        host: this.joined ? lineHosts[0] : this.hosts[LABEL_COLUMNS[i]] || '',
+        secondHost: this.joined ? lineHosts[1] : '',
       }));
     },
     lastDimension(): string {
-      return LABEL_COLUMNS[this.state.dimensions.length - 1];
+      return this.dimensionColumns[this.dimensionColumns.length - 1].key;
+    },
+    /**
+     * the dimension columns only as wide as their values: all but the last whose values are short
+     * (a pivot table is wide, so long values always keep their room)
+     */
+    fitting(): string[] {
+      return fittingDimensions(
+        this.shownRows,
+        this.dimensionColumns.map((column) => column.key),
+        false,
+        this.state.fullValues,
+      );
     },
     metrics(): { id: string, label: string }[] {
       return this.state.metrics.map((id) => {
@@ -350,8 +439,10 @@ export default defineComponent({
       if (this.pivot.others && others.length) {
         groups.push({ key: 'p_others', title: translate('General_Others'), metrics: others });
       }
-      groups.push({ key: 'total', title: translate('General_Total'), metrics: this.metrics });
-      return groups;
+      const totalGroup = { key: 'total', title: translate('General_Total'), metrics: this.metrics };
+      // on a phone the Total comes right after the dimensions, so it is in view beside them
+      const phone = this.boxWidth > 0 && this.boxWidth < NARROW_WIDTH;
+      return phone ? [totalGroup, ...groups] : [...groups, totalGroup];
     },
     /** what each count's bar is measured against: its column's largest value */
     barMaxima(): Record<string, number> {
@@ -381,6 +472,27 @@ export default defineComponent({
     },
   },
   methods: {
+    /** a long value that a click shows in full (not while every value shows in full) */
+    opensCell(row: Record<string, unknown>, key: string): boolean {
+      return !this.state.fullValues && this.cellKeys(key)
+        .some((part) => opensOnClick(withoutHost(row[part], this.hosts[part])));
+    },
+    /** the values a dimension cell shows: its own, or on a phone every dimension of the row */
+    cellKeys(key: string): string[] {
+      return this.joined ? this.valueKeys : [key];
+    },
+    cellTitle(row: Record<string, unknown>, key: string): string {
+      return this.cellKeys(key).map((part) => String(row[part])).join(LABEL_JOIN);
+    },
+    /** what a dimension heading sorts by: the joined one by joinedSortKey */
+    sortKey(key: string): string {
+      return this.joined ? joinedSortKey(this.state.sort, this.valueKeys) : key;
+    },
+    sortLabel(dimension: { key: string, label: string }): string {
+      return this.joined
+        ? this.dimensionNames[this.valueKeys.indexOf(this.sortKey(dimension.key))]
+        : dimension.label;
+    },
     translate,
     rowCountKey,
     /** the column of a metric in a group: the plain metric is the row's Total */
@@ -397,9 +509,6 @@ export default defineComponent({
     formatNumber(value: number): string {
       return NumberFormatter.formatNumber(value, 0, 0);
     },
-    labelPart(value: unknown, part: 0|1): string {
-      return headAndTail(String(value))[part];
-    },
     onLayout(layout: TableLayout): void {
       if (layout.width !== this.boxWidth) {
         this.holdCut = false;
@@ -414,6 +523,24 @@ export default defineComponent({
     fullValueParts(value: unknown): string[] {
       const text = String(value);
       return headAndTail(text)[1] !== '' ? breakParts(text) : [text];
+    },
+    /**
+     * one long value in full on a click or tap, shortened again on the next; not while
+     * selecting text. A phone's joined cell opens (or shortens) every long value of its row.
+     */
+    toggleValue(row: Record<string, unknown>, key: string, event: Event): void {
+      if (!this.opensCell(row, key) || selectingIn(event.currentTarget)) {
+        return;
+      }
+      this.openValues = toggleOpened(
+        this.openValues,
+        row,
+        this.valueKeys,
+        this.cellKeys(key),
+        shownRows([row], this.hosts)[0],
+      );
+      // only the scroller re-renders: look again whether another value is cut
+      this.$nextTick(this.measureCut);
     },
     /**
      * whether a shortened value is cut on screen; measured after each
@@ -437,17 +564,6 @@ export default defineComponent({
       }
       this.$emit('full-values', !this.state.fullValues);
     },
-    /**
-     * a value in full (full values switch): a long one wraps anywhere and is at least 12em wide so
-     * it never runs letter by letter; a short one stays on one line, as when shortened
-     */
-    fullValueClasses(value: unknown): Record<string, boolean> {
-      const long = headAndTail(String(value))[1] !== '';
-      return { 'fwde-fullvalue': true, 'fwde-fullvalue--long': long };
-    },
-    ellipsisClasses(value: unknown): Record<string, boolean> {
-      return { 'fwde-ellipsis': true, 'fwde-ellipsis--long': headAndTail(String(value))[1] !== '' };
-    },
     barStyle(key: string, row: ResultRow): Record<string, string>|null {
       if (!(key in this.barMaxima)) {
         return null;
@@ -457,7 +573,7 @@ export default defineComponent({
     },
     rowLabel(row: ResultRow): string {
       return LABEL_COLUMNS.filter((column) => row[column] !== undefined)
-        .map((column) => String(row[column])).join(' · ');
+        .map((column) => String(row[column])).join(LABEL_JOIN);
     },
     filterReason(row: ResultRow): string {
       return canFilterTo(row) ? '' : translate('FeinwerkDataExploration_NoFilterForRow');

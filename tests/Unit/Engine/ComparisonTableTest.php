@@ -16,7 +16,7 @@ use Piwik\Plugins\FeinwerkDataExploration\Definition\Comparison;
 use Piwik\Plugins\FeinwerkDataExploration\Engine\ComparisonTable;
 
 /**
- * The arithmetic of comparison columns (comparison design 3): kinds, shares, changes, day offsets.
+ * The arithmetic of comparison columns: kinds, shares, changes, day offsets.
  *
  * @group FeinwerkDataExploration
  */

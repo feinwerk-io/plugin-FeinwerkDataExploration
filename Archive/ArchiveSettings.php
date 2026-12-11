@@ -9,7 +9,9 @@
 
 namespace Piwik\Plugins\FeinwerkDataExploration\Archive;
 
+use Piwik\ArchiveProcessor\Rules;
 use Piwik\Config;
+use Piwik\Segment;
 
 /**
  * How saved explorations are archived, from the plugin's own section `[FeinwerkDataExploration]` of config.ini.php, so
@@ -28,7 +30,7 @@ final class ArchiveSettings
         public readonly int $historyMonths = 6,
         /** archive_history_segments: history also for the website's pre-processed segments */
         public readonly bool $historySegments = false,
-        /** archive_segments: records built in core:archive's runs for pre-processed segments too */
+        /** archive_segments: records built for pre-processed segments too (archivesSegment) */
         public readonly bool $segments = false,
         /** archive_history_batch: explorations whose history the hourly task queues per run */
         public readonly int $historyBatch = 5,
@@ -42,6 +44,34 @@ final class ArchiveSettings
         public readonly int $querySeconds = 300,
         public readonly int $memoryMb = 512
     ) {
+    }
+
+    /**
+     * Whether the archive holds the explorations for a segment: always without one; with one only with
+     * archive_segments = 1 and a segment Matomo pre-processes for the website (core:archive builds those, and with
+     * browser archiving on so does a request for an outdated period, as for every plugin). Matomo archives any other
+     * segment when someone views it, and this plugin as a whole: every archived exploration of the website would be
+     * built for it inside that request. Such segments are never archived for the explorations; their reports are
+     * calculated live. False for a segment Matomo cannot read.
+     */
+    public function archivesSegment(int $idSite, Segment|string $segment): bool
+    {
+        if (is_string($segment) && trim($segment) === '') {
+            return true;
+        }
+        if (!$this->segments) {
+            // no segment is held, and reading one costs a lookup of its actions
+            return $segment instanceof Segment && $segment->isEmpty();
+        }
+        try {
+            $segment = is_string($segment) ? new Segment(trim($segment), [$idSite]) : $segment;
+            if ($segment->isEmpty()) {
+                return true;
+            }
+            return Rules::isSegmentPreProcessed([$idSite], $segment);
+        } catch (\Throwable $e) {
+            return false;
+        }
     }
 
     public static function fromConfig(): self
