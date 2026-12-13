@@ -14,7 +14,7 @@
       @update:model-value="$emit('view', $event)"
     />
     <div
-      v-if="state || exportUrlFor"
+      v-if="canExport && !phone"
       ref="exportMenu"
       class="fwde-menu"
     >
@@ -66,7 +66,6 @@
           class="fwde-icon-button fwde-toolbar__more"
           aria-haspopup="true"
           :aria-expanded="moreOpen ? 'true' : 'false'"
-          :title="moreText"
           :aria-label="moreText"
           @click="toggleMore"
         >
@@ -79,6 +78,27 @@
           v-if="moreOpen"
           class="fwde-menu__list"
         >
+          <!-- a phone: Export here instead of a button of its own -->
+          <template v-if="phone && canExport">
+            <li
+              v-for="format in formats"
+              :key="format"
+            >
+              <a
+                class="fwde-menu__item"
+                :href="exportHref(format)"
+                target="_blank"
+                rel="noreferrer noopener"
+                @click="moreOpen = false"
+              >
+                <span
+                  class="icon-export"
+                  aria-hidden="true"
+                />
+                {{ translate('FeinwerkDataExploration_ExportAs', format) }}
+              </a>
+            </li>
+          </template>
           <li>
             <button
               type="button"
@@ -123,6 +143,8 @@ import { translate } from 'CoreHome';
 import { ChartView, ExplorationState } from './types';
 import { exportUrl } from './exportLink';
 import SegmentedSwitch from './SegmentedSwitch.vue';
+import { PHONE_PAGE_QUERY } from './labels';
+import { matchesMedia, watchMedia } from './mediaQuery';
 
 export default defineComponent({
   components: { SegmentedSwitch },
@@ -147,18 +169,26 @@ export default defineComponent({
       exportOpen: false,
       moreOpen: false,
       formats: ['CSV', 'TSV'] as ('CSV'|'TSV')[],
+      /** a phone: Export is in the ⋮ menu */
+      phone: matchesMedia(PHONE_PAGE_QUERY),
+      stopWatching: () => undefined as void,
     };
   },
   mounted() {
+    this.stopWatching = watchMedia(PHONE_PAGE_QUERY, (matches) => { this.phone = matches; });
     document.addEventListener('click', this.onDocumentClick);
     document.addEventListener('keydown', this.onKeydown);
   },
   beforeUnmount() {
+    this.stopWatching();
     window.clearTimeout(this.timer);
     document.removeEventListener('click', this.onDocumentClick);
     document.removeEventListener('keydown', this.onKeydown);
   },
   computed: {
+    canExport(): boolean {
+      return !!(this.state || this.exportUrlFor);
+    },
     viewOptions(): { view: ChartView, label: string }[] {
       return [
         { view: 'table', label: translate('FeinwerkDataExploration_ViewTable') },

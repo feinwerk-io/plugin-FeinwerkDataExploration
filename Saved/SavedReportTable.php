@@ -18,6 +18,7 @@ use Piwik\Segment;
 use Piwik\Site;
 use Piwik\Plugins\FeinwerkDataExploration\Archive\ArchivedExploration;
 use Piwik\Plugins\FeinwerkDataExploration\Archive\ArchivedReportReader;
+use Piwik\Plugins\FeinwerkDataExploration\Archive\CombinationReader;
 use Piwik\Plugins\FeinwerkDataExploration\Archive\ArchiveSettings;
 use Piwik\Plugins\FeinwerkDataExploration\Archive\HistoryQueue;
 use Piwik\Plugins\FeinwerkDataExploration\Catalog\DimensionCatalog;
@@ -84,10 +85,11 @@ final class SavedReportTable
      * @param string $savedSegment the exploration's own segment; the request's narrows it (both apply), and a row's
      *                             visitor log keeps it
      * @param int $idSubtable 0 for the report, else the sub table id of a row with a next level
+     * @param bool $flat an archived report with every level loaded (its sub tables are not asked for one by one)
      * @param KpiCardSettings|null $card a KPI card: one row with its metric for the period, or one table per day for a
      *                                   run of days (period day with a date range or lastN)
      */
-    public function build(int $idSite, string $period, string $date, ExplorationDefinition $definition, string $savedSegment, string $requestSegment, int $idSubtable = 0, ?KpiCardSettings $card = null, ?ArchivedExploration $archived = null, ?ArchivedReportReader $reader = null): DataTable\DataTableInterface
+    public function build(int $idSite, string $period, string $date, ExplorationDefinition $definition, string $savedSegment, string $requestSegment, int $idSubtable = 0, ?KpiCardSettings $card = null, ?ArchivedExploration $archived = null, ?ArchivedReportReader $reader = null, bool $flat = false): DataTable\DataTableInterface
     {
         $segment = self::segment($savedSegment, $requestSegment);
         if ($card !== null) {
@@ -102,7 +104,7 @@ final class SavedReportTable
             $reader ??= new ArchivedReportReader($this->dimensions, ReportVisibility::currentContext()['runningTask']);
             if ($picked === self::FROM_ARCHIVE || ($picked !== self::LIVE && !self::servesLive($idSite, $period, $date, $archived, $reader, $requestSegment, $this->limits, $this->readsOnlyVisits($idSite, $definition, $segment)))) {
                 $this->pick($sourceKey, self::FROM_ARCHIVE, $idSite, $period, $date);
-                return $this->fromArchive($idSite, $period, $date, $definition, $savedSegment, $requestSegment, $idSubtable, $archived, $reader);
+                return $this->fromArchive($idSite, $period, $date, $definition, $savedSegment, $requestSegment, $idSubtable, $archived, $reader, $flat);
             }
         }
         try {
@@ -120,7 +122,7 @@ final class SavedReportTable
             $source = $reader->source($archived, $period, $date, trim($requestSegment));
             if ($source[2] > 0) {
                 $this->pick($sourceKey, self::FROM_ARCHIVE, $idSite, $period, $date);
-                return $this->fromArchive($idSite, $period, $date, $definition, $savedSegment, $requestSegment, $idSubtable, $archived, $reader);
+                return $this->fromArchive($idSite, $period, $date, $definition, $savedSegment, $requestSegment, $idSubtable, $archived, $reader, $flat);
             }
             // a period too large to add up within PHP's memory_limit will not be "ready" later either: the refusal stays
             if ($e->getTranslationKey() === 'FeinwerkDataExploration_ErrorBusy' || (int) ($source[4] ?? 0) > 0
@@ -174,11 +176,15 @@ final class SavedReportTable
      * days with visits than the period has, LEFT_OUT the metrics it cannot add up across days (unique visitors) outside
      * a day.
      */
-    private function fromArchive(int $idSite, string $period, string $date, ExplorationDefinition $definition, string $savedSegment, string $requestSegment, int $idSubtable, ArchivedExploration $archived, ArchivedReportReader $reader): DataTable
+    private function fromArchive(int $idSite, string $period, string $date, ExplorationDefinition $definition, string $savedSegment, string $requestSegment, int $idSubtable, ArchivedExploration $archived, ArchivedReportReader $reader, bool $flat = false): DataTable
     {
         $source = $reader->source($archived, $period, $date, trim($requestSegment));
         [$fromPeriod, $fromDate, $covered, $needed] = $source;
-        $table = $reader->read($archived, $fromPeriod, $fromDate, trim($requestSegment), $idSubtable, $archived->readFilters());
+        // flat, every level comes with the first one: Matomo's flattener would ask this report for each row's next level
+        $levels = count($definition->dimensionIds) + ($definition->pivot !== null ? 1 : 0);
+        $table = $flat && $idSubtable <= 0 && $levels > 1
+            ? (new CombinationReader($this->dimensions))->tree($archived, $fromPeriod, $fromDate, trim($requestSegment))
+            : $reader->read($archived, $fromPeriod, $fromDate, trim($requestSegment), $idSubtable, $archived->readFilters());
         $table->setMetadata('fwde_archived', true);
         // the archive that answered, so the report's notes can name the days it lacks or built from incomplete raw data
         $table->setMetadata(self::ARCHIVE_SOURCE, [$fromPeriod, $fromDate, trim($requestSegment)]);
@@ -199,22 +205,23 @@ final class SavedReportTable
     }
 
     /**
-     * Whether Matomo's archiving will hold the period later, so "not archived yet" is true: no request segment (a
-     * segment's history is built only with archive_history_segments, and a segment the archive does not hold never
-     * reaches here), and the history being built or the period reaching into the days the history covers
-     * (archive_history_months back from the website's today).
+     * Whether Matomo's archiving will hold the period later, so "not archived yet" is true: the history being built or
+     * the period reaching into the days the history covers (archive_history_months back from the website's today). For a
+     * request segment only where the exploration has a history for segments (a segment the archive does not hold never
+     * reaches here).
      */
     private static function archiveWillHold(int $idSite, string $period, string $date, string $requestSegment, ArchivedExploration $archived): bool
     {
-        if (trim($requestSegment) !== '') {
+        $settings = ArchiveSettings::fromConfig();
+        if (trim($requestSegment) !== '' && !$settings->wantsSegmentHistory($archived->archiveSegments)) {
             return false;
         }
         try {
-            if ((new HistoryQueue())->isBuilding($archived)) {
+            if ((new HistoryQueue())->isBuilding($archived, trim($requestSegment))) {
                 return true;
             }
             $end = PeriodFactory::makePeriodFromQueryParams(Site::getTimezoneFor($idSite), $period, $date)->getDateEnd()->toString();
-            return $end >= HistoryQueue::monthsBefore(HistoryQueue::websiteToday($idSite), ArchiveSettings::fromConfig()->historyMonths);
+            return $end >= HistoryQueue::monthsBefore(HistoryQueue::websiteToday($idSite), $settings->historyMonths);
         } catch (\Throwable $e) {
             return false;
         }
@@ -422,6 +429,10 @@ final class SavedReportTable
             $rowSegment = $row->getMetadata('segment');
             if (is_string($rowSegment) && $rowSegment !== '') {
                 $row->setMetadata('segment', trim($savedSegment) . ';' . $rowSegment);
+            }
+            $next = $row->getSubtable();
+            if ($next instanceof DataTable) {
+                $this->prefixRowSegments($next, $savedSegment);
             }
         }
     }

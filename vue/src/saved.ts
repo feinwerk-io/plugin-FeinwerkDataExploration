@@ -236,6 +236,14 @@ export function withDescription(
   return text ? { ...state, fwdeDescription: text } : state;
 }
 
+/** The saved state with the choice to archive it for segments (never part of the page's link). */
+export function withArchiveSegments(
+  state: Record<string, string>,
+  chosen: boolean,
+): Record<string, string> {
+  return chosen ? { ...state, fwdeArchiveSegments: '1' } : state;
+}
+
 /** The saved state with its menu place (never part of the page's link). */
 export function withMenu(state: Record<string, string>, menu: string): Record<string, string> {
   return menu ? { ...state, fwdeMenu: menu } : state;

@@ -48,7 +48,7 @@ final class ExplorationRecordBuilder extends RecordBuilder
 
     /**
      * Its website's archives only; for a segment only where ArchiveSettings::archivesSegment() says the archive holds
-     * it (archive_segments = 1 and a segment Matomo pre-processes: they multiply the work on every run). Never for any
+     * it (the exploration is archived for segments, and Matomo pre-processes this one: they multiply the work on every run). Never for any
      * other segment someone views (a report of any plugin): that would build every exploration for it in the request.
      */
     public function isEnabled(ArchiveProcessor $archiveProcessor): bool
@@ -57,7 +57,7 @@ final class ExplorationRecordBuilder extends RecordBuilder
         if (!$this->settings->reports || (int) $params->getSite()->getId() !== $this->exploration->idSite) {
             return false;
         }
-        return $this->settings->archivesSegment($this->exploration->idSite, $params->getSegment());
+        return $this->settings->archivesSegment($this->exploration->idSite, $params->getSegment(), $this->exploration->archiveSegments);
     }
 
     /**

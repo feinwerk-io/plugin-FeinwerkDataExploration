@@ -3,6 +3,7 @@
  * @license https://www.gnu.org/licenses/gpl-3.0.html GPL v3 or later
  */
 import { SavedExploration } from './api';
+import { RowFilter } from './types';
 
 /**
  * Archived saved explorations. The parts of a saved state that shape the
@@ -14,6 +15,19 @@ const SHAPE_KEYS = ['fwdeDims', 'fwdeMetrics', 'fwdeFilters', 'fwdeMatch', 'fwde
 
 export function archiveShape(state: Record<string, unknown>, segment: string): string {
   return JSON.stringify([...SHAPE_KEYS.map((key) => String(state[key] ?? '')), segment || '']);
+}
+
+/** the count that cannot be added up across days (StoredMetrics::addsUpAcrossDays in PHP) */
+const UNIQUE_VISITORS = 'nb_uniq_visitors';
+
+/**
+ * Whether Matomo archives a table with these metrics and conditions, as the server decides it
+ * (Archive/ArchivedExploration.php): not with unique visitors alone, nor with a condition on them.
+ * The website's limit of archived explorations is another matter.
+ */
+export function archivable(metricIds: string[], filters: Pick<RowFilter, 'target'>[]): boolean {
+  return metricIds.some((id) => id !== UNIQUE_VISITORS)
+    && !filters.some((filter) => filter.target === UNIQUE_VISITORS);
 }
 
 /**

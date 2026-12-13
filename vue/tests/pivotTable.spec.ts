@@ -119,7 +119,7 @@ describe('pivot table (rows and pivot)', () => {
     expect(wrapper.find('thead .fwde-table__host').text()).toBe('outdoor-shop-demo.example');
   });
 
-  it('on a phone shows the Total right after the dimensions, on wider tables after the pivot values', async () => {
+  it('shows the Total right after the dimensions while the table scrolls sideways, else after the pivot values', async () => {
     const two = parseState({
       fwdeDims: 'browser,pageUrl', fwdeMetrics: 'nb_visits', fwdePivot: 'country', fwdePivotLimit: '3',
     }, CATALOG, LIMITS);
@@ -139,7 +139,10 @@ describe('pivot table (rows and pivot)', () => {
       groups: ['General_Total', 'Germany', 'France', 'General_Others'],
       cells: ['5', '4', '0', '1'],
     });
+    // wider, but some columns are out of view: the rows are sorted by the Total, so it stays beside them
     await wrapper.findComponent(TableScroller).vm.$emit('layout', { overflow: true, width: 900 });
+    expect(order().groups).toEqual(['General_Total', 'Germany', 'France', 'General_Others']);
+    await wrapper.findComponent(TableScroller).vm.$emit('layout', { overflow: false, width: 900 });
     expect(order()).toEqual({
       groups: ['Germany', 'France', 'General_Others', 'General_Total'],
       cells: ['4', '0', '1', '5'],

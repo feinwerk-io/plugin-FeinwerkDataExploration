@@ -9,6 +9,7 @@
 
 namespace Piwik\Plugins\FeinwerkDataExploration\Saved;
 
+use Piwik\ArchiveProcessor\Rules;
 use Piwik\Piwik;
 use Piwik\Plugins\FeinwerkDataExploration\Catalog\CustomDimensionsApiSource;
 use Piwik\Plugins\FeinwerkDataExploration\Engine\AccessPolicy;
@@ -117,6 +118,10 @@ final class SavedExplorationCopier
             // a menu place in Ecommerce needs an e-commerce website (saved reports)
             if (($state['fwdeMenu'] ?? '') === SavedExplorationRules::MENU_ECOMMERCE && !($this->ecommerceOf)($idSite)) {
                 $state['fwdeMenu'] = SavedExplorationRules::MENU_EXPLORATIONS;
+            }
+            // archived for segments only where the website has pre-processed ones, and for its admins
+            if (!AccessPolicy::canArchiveSegments($idSite) || Rules::getSegmentsToProcess([$idSite]) === []) {
+                unset($state['fwdeArchiveSegments']);
             }
             $shared = (bool) $source['shared'] && ($this->canShare)($idSite);
             $this->store->add($idSite, $login, (string) $source['name'], $state, $segment, $shared);

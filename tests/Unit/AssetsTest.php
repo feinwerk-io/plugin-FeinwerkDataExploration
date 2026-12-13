@@ -52,6 +52,22 @@ class AssetsTest extends TestCase
         self::assertSame(self::files('javascripts', ['js']), $sorted);
     }
 
+    /** an icon Matomo's font does not have shows as an empty gap in its button */
+    public function test_every_icon_exists_in_matomos_icon_font(): void
+    {
+        $font = (string) file_get_contents(PIWIK_INCLUDE_PATH . '/plugins/Morpheus/stylesheets/base/icons.css');
+        $used = [];
+        foreach ([...(array) glob(__DIR__ . '/../../vue/src/*.vue'), ...(array) glob(__DIR__ . '/../../templates/*.twig')] as $file) {
+            preg_match_all('/class="(?:[^"]*\s)?(icon-[a-z0-9-]+)/', (string) file_get_contents((string) $file), $found);
+            foreach ($found[1] as $icon) {
+                $used[$icon] = basename((string) $file);
+            }
+        }
+        self::assertNotEmpty($used);
+        $missing = array_filter($used, static fn (string $icon): bool => preg_match('/\.' . preg_quote($icon, '/') . '(?![a-z0-9-])/', $font) !== 1, ARRAY_FILTER_USE_KEY);
+        self::assertSame([], $missing);
+    }
+
     /**
      * Matomo compiles every stylesheet (also .css) with its LESS compiler; the one of Matomo 5 (less.php 3) does the
      * arithmetic inside calc(), so `calc(1px + var(--x))` became `calc(1px)` with PHP warnings: escaped as ~"calc(...)"
@@ -152,7 +168,8 @@ class AssetsTest extends TestCase
         }
         // dark: the explicit mode and "auto" with a dark system setting
         self::assertSame(2, substr_count($css, '--fwde-ui-accent: var(--theme-color-brand, #00d7e3);'));
-        self::assertSame(2, substr_count($css, '--fwde-ui-focus: #8fc0f5;'));
+        // the components and the page itself
+        self::assertSame(4, substr_count($css, '--fwde-ui-focus: #8fc0f5;'));
         foreach (['#1976d2', '#6aa9f0'] as $ownBlue) {
             self::assertStringNotContainsString($ownBlue, $css);
         }

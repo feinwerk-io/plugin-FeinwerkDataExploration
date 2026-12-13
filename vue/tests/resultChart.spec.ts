@@ -620,3 +620,95 @@ describe('ResultChart, URLs of one host', () => {
     expect(wrapper.find('.fwde-chart__host').exists()).toBe(false);
   });
 });
+
+// the archived result's trend: its points are weeks or months of Matomo's archive
+describe('ResultChart, the trend of an archived result', () => {
+  const points: [string, string][] = [
+    ['2026-01-01', '2026-01-04'], ['2026-01-05', '2026-01-11'], ['2026-01-12', '2026-01-18'],
+  ];
+  const weeks = [0, 1].flatMap((line) => points.map(([time, until], i) => ({
+    label: `Browser ${line}`, time, until, fwde_line: line, nb_visits: i + line,
+  })));
+
+  it('names a week on the axis by its first day, with the year', () => {
+    const ticks = chart({ trendRows: weeks, trendUnit: 'week' })
+      .findAll('.fwde-chart__category-tick').map((t) => t.text());
+    expect(ticks).toEqual(['Jan 1, 2026', 'Jan 5, 2026', 'Jan 12, 2026']);
+  });
+
+  it('names the whole week in the tooltip', async () => {
+    const wrapper = chart({ trendRows: weeks, trendUnit: 'week' });
+    await wrapper.findAll('.fwde-chart__hover')[1].trigger('mouseenter');
+    expect(wrapper.find('.evolution-tooltip-header').text())
+      .toBe('General_DateRangeFromTo Jan 5, 2026 Jan 11, 2026');
+  });
+
+  it('keeps the tooltip within a narrow chart', async () => {
+    const wrapper = chart({ trendRows: weeks, trendUnit: 'week' });
+    await wrapper.setData({ width: 320 });
+    await wrapper.findAll('.fwde-chart__hover')[1].trigger('mouseenter');
+    const tooltip = wrapper.find('.fwde-chart__tooltip').element as HTMLElement;
+    const side = parseInt(tooltip.style.left, 10) || parseInt(tooltip.style.right, 10);
+    expect(side + parseInt(tooltip.style.maxWidth, 10)).toBeLessThanOrEqual(320);
+  });
+
+  it('names a whole month as such and a cut one by its days', async () => {
+    const months = [['2025-12-30', '2025-12-31'], ['2026-01-01', '2026-01-31']].map(([time, until]) => ({
+      label: 'Chrome', time, until, fwde_line: 0, nb_visits: 1,
+    }));
+    const wrapper = chart({ trendRows: months, trendUnit: 'month' });
+    expect(wrapper.findAll('.fwde-chart__category-tick').map((t) => t.text())).toEqual(['Dec 2025', 'Jan 2026']);
+    await wrapper.findAll('.fwde-chart__hover')[0].trigger('mouseenter');
+    expect(wrapper.find('.evolution-tooltip-header').text())
+      .toBe('General_DateRangeFromTo Dec 30, 2025 Dec 31, 2025');
+    await wrapper.findAll('.fwde-chart__hover')[1].trigger('mouseenter');
+    expect(wrapper.find('.evolution-tooltip-header').text()).toBe('January 2026');
+  });
+
+  it('labels weeks in any step that fits, not in steps of seven', () => {
+    const year = Array.from({ length: 30 }, (_, i) => {
+      const day = new Date(Date.UTC(2026, 0, 5 + 7 * i));
+      const time = day.toISOString().slice(0, 10);
+      return {
+        label: 'Chrome', time, until: time, fwde_line: 0, nb_visits: i,
+      };
+    });
+    const visible = chart({ trendRows: year, trendUnit: 'week' }).findAll('.fwde-chart__category-tick')
+      .filter((t) => (t.attributes('style') || '').indexOf('display: none') < 0);
+    // 720 pixels for 29 steps, a label needs about 88: every 4th week (steps of days would jump to 7)
+    expect(visible).toHaveLength(8);
+  });
+
+  it('says how many points the archive lacks, beside the note on the rows', () => {
+    const text = chart({ trendRows: weeks, trendUnit: 'week', trendMissing: 2 }).text();
+    expect(text).toContain('FeinwerkDataExploration_TrendFirstRows 2 12');
+    expect(text).toContain('FeinwerkDataExploration_TrendMissingWeeks 2 3');
+    expect(chart({ trendRows: weeks, trendUnit: 'week' }).text()).not.toContain('TrendMissing');
+  });
+
+  it('says so instead of an empty chart when no point is archived yet', () => {
+    const none = weeks.map((row) => ({ ...row, nb_visits: null }));
+    const wrapper = chart({ trendRows: none, trendUnit: 'week', trendMissing: 3 });
+    expect(wrapper.find('svg').exists()).toBe(false);
+    expect(wrapper.find('.fwde-chart__legend').exists()).toBe(false);
+    expect(wrapper.find('.fwde-chart__none').text())
+      .toBe('FeinwerkDataExploration_TrendNoneWeeks FeinwerkDataExploration_TrendNoneBars');
+    // one row has no bars to switch to
+    expect(chart({
+      trendRows: none, trendUnit: 'week', trendMissing: 3, showTypeSwitch: false,
+    }).find('.fwde-chart__none').text()).toBe('FeinwerkDataExploration_TrendNoneWeeks');
+    expect(wrapper.text()).not.toContain('TrendMissingWeeks');
+    // a trend without visits is a line at 0, and one value is enough for a chart
+    expect(chart({ trendRows: weeks, trendUnit: 'week', trendMissing: 1 }).find('svg').exists()).toBe(true);
+  });
+
+  it('keeps the chart\'s height while the trend loads', () => {
+    expect(chart({ trendRows: null, trendLoading: true }).find('.fwde-chart__loading').exists()).toBe(true);
+  });
+
+  it('says that a gap can also be a row the archive did not keep', () => {
+    expect(chart({ trendRows: weeks, trendUnit: 'week', trendCut: true }).text())
+      .toContain('FeinwerkDataExploration_TrendCutRows');
+    expect(chart({ trendRows: weeks, trendUnit: 'week' }).text()).not.toContain('TrendCutRows');
+  });
+});

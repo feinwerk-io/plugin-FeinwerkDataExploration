@@ -1,5 +1,45 @@
 # Changelog
 
+## 6.11.0
+
+- The trend chart also shows long periods of a saved exploration read from the archive, for example the first five pages
+  over a whole year: a point per day (up to 92 days), per week (up to two years) or per month. Weeks or months that are
+  not fully archived are gaps in the line, and the chart says how many. New API method `getArchivedTrend`.
+- On small laptops and tablets in landscape (961 to 1,250 pixels wide) the choices on the left start folded, so the
+  result gets the whole width and keeps a column per dimension instead of the phone layout. **Setup** shows them, and
+  the page then remembers your choice as before.
+- A table with columns (pivot) that is wider than the page shows the Total right after the dimensions, so the numbers
+  its rows are sorted by stay in view. A table that fits keeps the Total at its end.
+- A saved exploration's report whose history is still being built says so in one box, with the days it holds so far. An
+  empty report shows what is missing in place of Matomo's "There is no data for this report."
+- Saving an exploration has a new choice for the website's admins: "Also archive for this website's pre-processed
+  segments". Its reports then read Matomo's archive for those segments too, with their history, instead of calculating
+  them live. The panel names the segments, because each of them adds work to every archiving run. Off by default, also
+  for explorations saved before. The settings `archive_segments` and `archive_history_segments` are the upper limit now:
+  `chosen` (the new default), `1` for every exploration as before, or `0` for none. In the API it is the state key
+  `fwdeArchiveSegments` ("1"; HTTP 403 without admin access to the website), and `getSavedExplorations` returns
+  `archiveSegments`.
+- The trend no longer stays on "Loading the trend…" when a change of the setup is taken back while it loads, and Export
+  of an archived result saved as a KPI card gives the table on the page.
+- The exploration page shows the archived result of every saved table now, however many combinations it has: they are
+  read in one go. Before, an exploration with very many combinations (such as three dimensions on a large website) could
+  only open its report. With a longer row limit chosen on the page it also shows rows beyond the limit the exploration
+  was saved with.
+- A flat saved report (Matomo's flat view, flat exports and scheduled e-mails) with several dimensions is read from the
+  archive in one go too, instead of once per row: wide reports on large websites could run out of memory there. It holds
+  at most the first 10,000 combinations in its sort, and the visits of a flat row are now those of all its dimensions,
+  not only of the first one. New parameter `flat` of the API method `getSavedReport`.
+- Phones: long titles are shortened at their end, so pages whose titles all end with the website's name can be told
+  apart; comparing periods with one dimension shows both columns side by side; a tooltip no longer covers the ⋮ menus.
+- The ⋮ menu of the lowest rows opens above its button instead of below the window's edge, sorting a wide table no
+  longer widens its first column, and buttons keep their colours after a click.
+- The **Save** button has no empty gap before its text any more.
+- A saved report with a number condition and several dimensions needs far less memory on large websites: it looks for the
+  matching combinations one stored table at a time.
+- On phones **Export** (CSV, TSV) is in the ⋮ menu at the end of the result's header, which needs one line less.
+- The result of a long period read from the archive says so with a small mark next to the period and the segment, with
+  the way to a shorter period, instead of a box above the result.
+
 ## 6.10.0
 
 - French: a colon, semicolon, exclamation or question mark always stays on the line of the word before it.

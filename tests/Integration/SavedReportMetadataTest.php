@@ -217,6 +217,35 @@ class SavedReportMetadataTest extends IntegrationTestCase
         $this->assertSame(1, $reads);
     }
 
+    /** Matomo creates the report object again for every row of a flat report: its names are resolved once per request */
+    public function testAReportIsResolvedOncePerRequestAndLanguage(): void
+    {
+        $id = (new \Piwik\Plugins\FeinwerkDataExploration\Saved\SavedExplorationStore())->add(1, 'superUserLogin', 'Browsers', ['fwdeDims' => 'browser,deviceType', 'fwdeMetrics' => 'nb_visits'], '', true);
+        $_GET['idSite'] = 1;
+        $_GET['idSaved'] = $id;
+        \Piwik\Cache::getTransientCache()->flushAll();
+        $resolved = 0;
+        \Piwik\Piwik::addAction('FeinwerkDataExploration.getLimits', static function () use (&$resolved) {
+            $resolved++;
+        });
+        $translator = \Piwik\Container\StaticContainer::get(\Piwik\Translation\Translator::class);
+        $language = $translator->getCurrentLanguage();
+        try {
+            foreach (range(1, 5) as $_) {
+                $report = \Piwik\Plugin\ReportsProvider::factory('FeinwerkDataExploration', 'getSavedReport');
+                $this->assertSame('Browser', $report->getDimension()->getName());
+            }
+            $this->assertSame(1, $resolved);
+            $english = $report->getMetrics();
+            $translator->setCurrentLanguage('de');
+            $this->assertNotSame($english, \Piwik\Plugin\ReportsProvider::factory('FeinwerkDataExploration', 'getSavedReport')->getMetrics());
+            $this->assertSame(2, $resolved);
+        } finally {
+            $translator->setCurrentLanguage($language);
+            unset($_GET['idSite'], $_GET['idSaved']);
+        }
+    }
+
     public function testMetadataOfTwoDimensionsAndGoalMetrics(): void
     {
         $id = $this->save('anna', 'Pages by browser', ['fwdeDims' => 'pageTitle,browser',

@@ -26,8 +26,9 @@ use Piwik\Site;
  * after the update) gets a queue entry; the run then marks, for at most `archive_history_batch` entries, the days of
  * the exploration's own website from the latest of today minus `archive_history_months` months, the website's creation
  * and the raw data's start, to yesterday as invalid for the exploration's record only, and core:archive does the work.
- * Failed days are invalidated again (RetryList). Never in a web request, never for another website or record, segments
- * only with `archive_history_segments`.
+ * Failed days are invalidated again (RetryList). Never in a web request, never for another website or record. Segments
+ * only as ArchiveSettings::wantsSegmentHistory allows; chosen for an exploration whose history is there already, they
+ * get an entry of their own, which leaves the history without a segment alone.
  */
 final class HistoryQueue
 {
@@ -35,6 +36,8 @@ final class HistoryQueue
     private const QUEUE = 'fw_dataexploration.archive_history.';
     /** the first day of an exploration's queued history (the manage list names it) */
     private const FROM = 'fw_dataexploration.archive_from.';
+    /** per exploration, whether its segments are archived: '1' or '0' */
+    private const SEGMENTS = 'fw_dataexploration.archive_segments.';
     /** the websites that had archived explorations: the weekly cleanup scans only these */
     private const SITES = 'fw_dataexploration.archive_sites';
 
@@ -64,8 +67,13 @@ final class HistoryQueue
     }
 
     /** @param list<ArchivedExploration> $all every archived exploration (ArchivedExplorations::forAllSites) */
-    public function reconcile(array $all): void
+    public function reconcile(array $all, ?ArchiveSettings $settings = null): void
     {
+        $settings ??= ArchiveSettings::fromConfig();
+        $withSegments = [];
+        foreach (Option::getLike(self::SEGMENTS . '%') as $name => $value) {
+            $withSegments[(int) substr((string) $name, strlen(self::SEGMENTS))] = (string) $value;
+        }
         $known = [];
         foreach (Option::getLike(self::VERSION . '%') as $name => $version) {
             $known[(int) substr((string) $name, strlen(self::VERSION))] = (string) $version;
@@ -76,7 +84,21 @@ final class HistoryQueue
         foreach ($all as $exploration) {
             $current[$exploration->idSaved] = true;
             $sites[] = $exploration->idSite;
+            $segments = $settings->wantsSegmentHistory($exploration->archiveSegments);
+            $before = $withSegments[$exploration->idSaved] ?? null;
+            if ($before !== ($segments ? '1' : '0')) {
+                Option::set(self::SEGMENTS . $exploration->idSaved, $segments ? '1' : '0');
+            }
+            // chosen since, or switched on (again) by its users or for the instance: the days since are to come.
+            // Nothing known about it is the first run after the plugin's update: one that the instance archives for
+            // segments anyway has its history.
+            $fillSegments = $segments && $before !== '1' && ($before === '0' || $exploration->archiveSegments);
             if (($known[$exploration->idSaved] ?? null) === $exploration->version) {
+                if ($fillSegments && Option::get(self::QUEUE . $exploration->idSaved) === false) {
+                    Option::set(self::QUEUE . $exploration->idSaved, (string) json_encode([
+                        'site' => $exploration->idSite, 'version' => $exploration->version, 'queued' => microtime(true), 'segments' => true,
+                    ]));
+                }
                 continue;
             }
             Option::set(self::QUEUE . $exploration->idSaved, (string) json_encode([
@@ -96,6 +118,7 @@ final class HistoryQueue
                 Option::delete(self::VERSION . $idSaved);
                 Option::delete(self::QUEUE . $idSaved);
                 Option::delete(self::FROM . $idSaved);
+                Option::delete(self::SEGMENTS . $idSaved);
                 $this->retries()->forget($idSaved);
             }
         }
@@ -115,9 +138,12 @@ final class HistoryQueue
             $byId[$exploration->idSaved] = $exploration;
         }
         $entries = [];
+        $onlySegments = [];
         foreach (Option::getLike(self::QUEUE . '%') as $name => $value) {
             $entry = json_decode((string) $value, true);
-            $entries[(int) substr((string) $name, strlen(self::QUEUE))] = is_array($entry) ? (float) ($entry['queued'] ?? 0) : 0.0;
+            $id = (int) substr((string) $name, strlen(self::QUEUE));
+            $entries[$id] = is_array($entry) ? (float) ($entry['queued'] ?? 0) : 0.0;
+            $onlySegments[$id] = self::isForSegmentsOnly($value);
         }
         asort($entries);
         $handled = 0;
@@ -132,8 +158,8 @@ final class HistoryQueue
             }
             // the history up to the website's yesterday (patch 6.3.1: UTC's yesterday left out a day east of UTC)
             $days = $this->days($exploration->idSite, $settings->historyMonths, $today ?? ($this->todayOf)($exploration->idSite));
-            $this->invalidate($exploration, $days, $settings);
-            if ($days !== []) {
+            $this->invalidate($exploration, $days, $settings, $onlySegments[$idSaved]);
+            if ($days !== [] && !$onlySegments[$idSaved]) {
                 Option::set(self::FROM . $idSaved, $days[0]);
             }
             $handled++;
@@ -179,23 +205,37 @@ final class HistoryQueue
         Option::deleteLike('fw_dataexploration.archive%');
     }
 
+    /** whether its history without a segment waits for the hourly run */
     public function isPending(int $idSaved): bool
     {
-        return Option::get(self::QUEUE . $idSaved) !== false;
+        $entry = Option::get(self::QUEUE . $idSaved);
+        return $entry !== false && !self::isForSegmentsOnly($entry);
+    }
+
+    private static function isForSegmentsOnly(mixed $entry): bool
+    {
+        $entry = json_decode((string) $entry, true);
+        return is_array($entry) && !empty($entry['segments']);
     }
 
     /**
-     * Whether the exploration's history is still to come: queued for the hourly run, or its days marked for Matomo's
-     * archiving, which has not built them yet (Matomo deletes an invalidation once it has archived its period). One
-     * lookup among the website's open invalidations (index idsite, date1, period).
+     * Whether the exploration's history (for a segment, or without one) is still to come: queued for the hourly run, or
+     * its days marked for Matomo's archiving, which has not built them yet (Matomo deletes an invalidation once it has
+     * archived its period). One lookup among the website's open invalidations (index idsite, date1, period).
      */
-    public function isBuilding(ArchivedExploration $exploration): bool
+    public function isBuilding(ArchivedExploration $exploration, string $segment = ''): bool
     {
-        if ($this->isPending($exploration->idSaved)) {
+        if ($segment === '' ? $this->isPending($exploration->idSaved) : Option::get(self::QUEUE . $exploration->idSaved) !== false) {
             return true;
         }
-        $sql = 'SELECT 1 FROM ' . Common::prefixTable('archive_invalidations') . ' WHERE idsite = ? AND report = ? LIMIT 1';
-        return Db::fetchOne($sql, [$exploration->idSite, $exploration->recordName()]) !== false;
+        $sql = 'SELECT 1 FROM ' . Common::prefixTable('archive_invalidations') . ' WHERE idsite = ? AND report = ? AND name = ? LIMIT 1';
+        return Db::fetchOne($sql, [$exploration->idSite, $exploration->recordName(), self::doneFlag($exploration->idSite, $segment)]) !== false;
+    }
+
+    /** the name of the plugin's archives for a segment (or none) among Matomo's invalidations */
+    private static function doneFlag(int $idSite, string $segment): string
+    {
+        return Rules::getDoneFlagArchiveContainsOnePlugin(new Segment($segment, [$idSite]), 'FeinwerkDataExploration');
     }
 
     /**
@@ -227,16 +267,18 @@ final class HistoryQueue
             $known[(int) substr((string) $name, strlen(self::VERSION))] = (string) $version;
         }
         $queued = [];
-        foreach (array_keys(Option::getLike(self::QUEUE . '%')) as $name) {
-            $queued[(int) substr((string) $name, strlen(self::QUEUE))] = true;
+        foreach (Option::getLike(self::QUEUE . '%') as $name => $entry) {
+            if (!self::isForSegmentsOnly($entry)) {
+                $queued[(int) substr((string) $name, strlen(self::QUEUE))] = true;
+            }
         }
         $from = [];
         foreach (Option::getLike(self::FROM . '%') as $name => $day) {
             $from[(int) substr((string) $name, strlen(self::FROM))] = (string) $day;
         }
         $open = [];
-        $sql = 'SELECT DISTINCT report FROM ' . Common::prefixTable('archive_invalidations') . ' WHERE idsite = ? AND report LIKE ?';
-        foreach (Db::fetchAll($sql, [$idSite, 'FeinwerkDataExploration\\_saved%']) as $row) {
+        $sql = 'SELECT DISTINCT report FROM ' . Common::prefixTable('archive_invalidations') . ' WHERE idsite = ? AND name = ? AND report LIKE ?';
+        foreach (Db::fetchAll($sql, [$idSite, self::doneFlag($idSite, ''), 'FeinwerkDataExploration\\_saved%']) as $row) {
             $open[(string) $row['report']] = true;
         }
         $states = [];
@@ -308,8 +350,11 @@ final class HistoryQueue
         return sprintf('%04d-%02d-%02d', $year, $month, $date);
     }
 
-    /** @param list<string> $days */
-    private function invalidate(ArchivedExploration $exploration, array $days, ArchiveSettings $settings): void
+    /**
+     * @param list<string> $days
+     * @param bool $onlySegments leaves the days without a segment alone
+     */
+    private function invalidate(ArchivedExploration $exploration, array $days, ArchiveSettings $settings, bool $onlySegments = false): void
     {
         if ($days === []) {
             return;
@@ -317,8 +362,10 @@ final class HistoryQueue
         $dates = array_map(static fn (string $day): Date => Date::factory($day), $days);
         $name = 'FeinwerkDataExploration.' . $exploration->recordName();
         $invalidator = StaticContainer::get(ArchiveInvalidator::class);
-        $invalidator->markArchivesAsInvalidated([$exploration->idSite], $dates, 'day', null, false, false, $name);
-        if ($settings->historySegments) {
+        if (!$onlySegments) {
+            $invalidator->markArchivesAsInvalidated([$exploration->idSite], $dates, 'day', null, false, false, $name);
+        }
+        if ($settings->wantsSegmentHistory($exploration->archiveSegments)) {
             foreach (Rules::getSegmentsToProcess([$exploration->idSite]) as $definition) {
                 $invalidator->markArchivesAsInvalidated([$exploration->idSite], $dates, 'day', new Segment($definition, [$exploration->idSite]), false, false, $name);
             }

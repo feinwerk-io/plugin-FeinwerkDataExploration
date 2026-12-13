@@ -22,8 +22,22 @@ describe('setup fold', () => {
     expect(store.get('fwde.setupFolded')).toBe('1');
     expect(setupFolded(storage)).toBe(true);
     rememberSetupFolded(storage, false);
-    expect(store.has('fwde.setupFolded')).toBe(false);
     expect(setupFolded(storage)).toBe(false);
+  });
+
+  it('starts folded where the setup would squeeze the result, until the user chose', () => {
+    const store = new Map<string, string>();
+    const storage = memoryStorage(store);
+    expect(setupFolded(storage, true)).toBe(true);
+    expect(store.size).toBe(0);
+    // unfolded there: remembered, also for the next visit at that width
+    rememberSetupFolded(storage, false);
+    expect(setupFolded(storage, true)).toBe(false);
+    rememberSetupFolded(storage, true);
+    expect(setupFolded(storage, true)).toBe(true);
+    expect(setupFolded(storage, false)).toBe(true);
+    // nothing readable: the width decides
+    expect(setupFolded(null, true)).toBe(true);
   });
 
   it('shows the setup where the browser keeps nothing', () => {

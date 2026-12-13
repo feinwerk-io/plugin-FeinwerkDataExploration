@@ -4,7 +4,7 @@
  */
 import {
   archiveShapeChanged, dialogDefaults, differsFromSaved, findSaved, funnelDiffersFromSaved, groupSaved, linkNamesOnlySaved,
-  savedDescription, savedHashParams, savedKind, stateToSave, STATE_KEYS, withDescription, withMenu,
+  savedDescription, savedHashParams, savedKind, stateToSave, STATE_KEYS, withArchiveSegments, withDescription, withMenu,
 } from '../src/saved';
 import { SavedExploration } from '../src/api';
 import { parseState, toHashParams } from '../src/state';
@@ -164,6 +164,20 @@ describe('dialogDefaults', () => {
   it('keeps the menu place of an own exploration', () => {
     expect(dialogDefaults({ ...saved(3, 'anna'), menu: 'Goals_Goals' }, 'Browser', true).menu)
       .toBe('Goals_Goals');
+  });
+});
+
+// archived for the website's pre-processed segments too: part of the saved state, never of the link
+describe('the segment choice of a saved exploration', () => {
+  it('goes into the saved state only when chosen', () => {
+    expect(withArchiveSegments({ fwdeDims: 'browser' }, true)).toEqual({ fwdeDims: 'browser', fwdeArchiveSegments: '1' });
+    expect(withArchiveSegments({ fwdeDims: 'browser' }, false)).toEqual({ fwdeDims: 'browser' });
+    expect(STATE_KEYS).not.toContain('fwdeArchiveSegments');
+  });
+
+  it('is no difference between the page and the saved exploration', () => {
+    const chosen = { ...saved(3, 'anna'), state: { fwdeDims: 'browser', fwdeMetrics: 'nb_visits', fwdeArchiveSegments: '1' } };
+    expect(differsFromSaved(chosen, { fwdeDims: 'browser', fwdeMetrics: 'nb_visits' }, '', CATALOG, LIMITS)).toBe(false);
   });
 });
 

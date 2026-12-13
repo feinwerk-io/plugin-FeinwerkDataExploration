@@ -131,15 +131,16 @@ have no raw data of their own, so explorations are not offered there.
    with the number of its values; the table updates on every change. On narrow screens the result comes first,
    **Setup** above it opens these choices, and a chip such as "2 filters" next to the period shows that row filters
    apply. On wide screens **Setup** at the start of the result's header folds the choices away, so the table gets the
-   whole width; the page keeps it so for your next visit, and a second click shows them again.
+   whole width; the page keeps it so for your next visit, and a second click shows them again. On small laptops and
+   tablets in landscape they start folded.
 3. Use the period selector and the segment editor of Matomo as usual (up to 31 days, and up to 12 months while the
    period has at most 200,000 visits).
 4. Add row filters (**Add filter** opens a panel at the side, **Add group** combines conditions in groups, **Apply**
    runs them), sort by a column, choose the
    number of rows, and switch between table, chart or both. The menu at the end of each row filters to it, breaks it
    down or shows its visits. The result's title is followed by the period and the segment it covers.
-5. Export the table as CSV or TSV, or copy the link (in the ⋮ menu of the result) to share the exploration with
-   colleagues who can see the site. The number of rows is chosen at the foot of the table, next to the row count.
+5. Export the table as CSV or TSV (on phones in the ⋮ menu of the result), or copy the link (in the same menu) to share
+   the exploration with colleagues who can see the site. The number of rows is chosen at the foot of the table, next to the row count.
 6. Click **Save** at the top of the result to keep the exploration (a panel opens at the side): for yourself only,
    or, with write access to the website, for everyone who may use explorations on it. **Show in menu** chooses where it
    gets its own menu entry as a report (or "Not in the menu"). An optional **Description** (up to 500 characters) says
@@ -179,7 +180,11 @@ anew for all its reports, it counts the same raw data itself and the mark goes.
 filters, become lines over the days of the period, or over the hours when the period is a single day, counted in the
 website's timezone as the dimensions "Date" and "Hour" count them. A table with a single row shows its trend right
 away. A table with "Date", "Hour" or "Weekday" as a dimension already has a time axis and shows lines over it. The
-choice is part of the link and of saved explorations.
+choice is part of the link and of saved explorations. For a long period read from the archive (see "Can I see a saved
+exploration for a long period on the exploration page?") a point is a day (up to 92 days), a week (up to two years) or a
+month; a point whose days are not fully archived is a gap in the line, and the chart says how many there are. A row that
+was too small in a whole day, week or month to be kept in the archive (see `archive_max_rows`) has a gap there too,
+because its visits are unknown.
 
 **Settings** (super users, **Administration → System → General settings → Feinwerk Data Exploration**): the longest
 period (up to 31 days), the row limit, the query time limit, the largest number of visits per exploration, the visits up

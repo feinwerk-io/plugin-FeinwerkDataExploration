@@ -14,6 +14,17 @@ import { emptyLabels } from './rows';
  */
 export const URL_DIMENSIONS = ['pageUrl', 'entryPageUrl', 'exitPageUrl', 'downloadUrl', 'outlinkUrl'];
 
+/**
+ * The columns whose long values a phone's table shortens at their end. A URL keeps its end there;
+ * titles and names start with what tells them apart, and titles often end with the website's name.
+ */
+export function cutAtEnd(narrow: boolean, dimensionIds: string[]): string[] {
+  return narrow
+    ? LABEL_COLUMNS.filter((_, i) => i < dimensionIds.length
+      && !URL_DIMENSIONS.includes(dimensionIds[i]))
+    : [];
+}
+
 const HOST = /^([a-z0-9-]+(?:\.[a-z0-9-]+)+(?::\d+)?)(?=[/?#]|$)/i;
 
 /** the host a value starts with, null for any other value (a protocol, no dot, "… not defined") */

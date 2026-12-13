@@ -12,6 +12,7 @@ namespace Piwik\Plugins\FeinwerkDataExploration\SavedReport;
 use Piwik\Cache;
 use Piwik\Category\Subcategory;
 use Piwik\Common;
+use Piwik\Container\StaticContainer;
 use Piwik\Piwik;
 use Piwik\Plugins\FeinwerkDataExploration\Catalog\DimensionCatalog;
 use Piwik\Plugins\FeinwerkDataExploration\Catalog\MetricCatalog;
@@ -24,6 +25,7 @@ use Piwik\Plugins\FeinwerkDataExploration\Saved\KpiCardSettings;
 use Piwik\Plugins\FeinwerkDataExploration\Saved\SavedExplorationRules;
 use Piwik\Plugins\FeinwerkDataExploration\Saved\SavedStateDefinition;
 use Piwik\Site;
+use Piwik\Translation\Translator;
 
 /**
  * The saved explorations of a website as Matomo reports and menu entries for the current request (saved reports):
@@ -183,6 +185,37 @@ final class SavedReports
 
     private function apply(SavedReport $report, array $entry, int $idSite): void
     {
+        ['levels' => $levels, 'metrics' => $metrics] = $this->resolved($entry['row']['state'], $idSite);
+        $dimensions = $levels === null ? null : array_map(static fn (array $level): SavedReportDimension => new SavedReportDimension($level['id'], $level['name']), $levels);
+        $report->configureFor($entry['row'], $entry['name'], $entry['category'], $entry['placed'], $entry['order'], $dimensions, $metrics);
+    }
+
+    /**
+     * What a saved state is called on the website: its levels and metrics, read once per request, state and language.
+     * Matomo creates a report object again for every row of a flat report, so reading the catalogs each time took most
+     * of a wide one.
+     *
+     * @param array<string, string> $state
+     * @return array{levels: list<array{id: string, name: string}>|null, metrics: array<string, array{name: string, unit: string, description: string, goal: bool}>}
+     *     levels null: the state no longer resolves (the API method says why)
+     */
+    private function resolved(array $state, int $idSite): array
+    {
+        $cache = Cache::getTransientCache();
+        $language = StaticContainer::get(Translator::class)->getCurrentLanguage();
+        $key = 'FeinwerkDataExploration_savedNames_' . $idSite . '_' . $language . '_' . md5((string) json_encode($state));
+        $known = $cache->fetch($key);
+        if (is_array($known)) {
+            return $known;
+        }
+        $resolved = $this->resolve($state, $idSite);
+        $cache->save($key, $resolved);
+        return $resolved;
+    }
+
+    /** @return array{levels: list<array{id: string, name: string}>|null, metrics: array<string, array{name: string, unit: string, description: string, goal: bool}>} */
+    private function resolve(array $state, int $idSite): array
+    {
         // one set of catalogs for every exploration of the request (no catalog reads per exploration)
         $this->dimensionCatalog ??= new DimensionCatalog();
         $this->metricCatalog ??= new MetricCatalog();
@@ -191,30 +224,27 @@ final class SavedReports
         $metricCatalog = $this->metricCatalog;
         $limits = $this->limits;
         $translate = [Piwik::class, 'translate'];
-        $dimensions = null;
-        $metrics = [];
         try {
             $definition = ExplorationDefinition::fromJson(
-                (string) json_encode(SavedStateDefinition::toDefinition($entry['row']['state'], $idSite, $dimensionCatalog, $metricCatalog, $limits)),
+                (string) json_encode(SavedStateDefinition::toDefinition($state, $idSite, $dimensionCatalog, $metricCatalog, $limits)),
                 $idSite,
                 $dimensionCatalog,
                 $metricCatalog,
                 $limits
             );
-            $dimensions = [];
-            $card = KpiCardSettings::isCard($entry['row']['state'])
-                ? KpiCardSettings::fromState($entry['row']['state'], $definition->metricIds)
-                : null;
+            $card = KpiCardSettings::isCard($state) ? KpiCardSettings::fromState($state, $definition->metricIds) : null;
             // a KPI card is a report without a dimension: its one metric for the period
             $levelIds = $card !== null ? [] : $definition->dimensionIds;
             if ($card === null && $definition->pivot !== null) {
                 // the pivot is the last level of the report (as rows, not columns)
                 $levelIds[] = $definition->pivot['dimension'];
             }
+            $levels = [];
             foreach ($levelIds as $id) {
-                $dimensions[] = new SavedReportDimension($id, $dimensionCatalog->get($idSite, $id)->name);
+                $levels[] = ['id' => $id, 'name' => $dimensionCatalog->get($idSite, $id)->name];
             }
             $actionScope = $definition->scope($dimensionCatalog, $metricCatalog, $idSite) === QueryContext::SCOPE_ACTION;
+            $metrics = [];
             foreach ($card !== null ? [$card->metric] : $definition->metricIds as $id) {
                 $metric = $metricCatalog->get($id, $idSite) ?? $metricCatalog->get($id);
                 $metrics[$id] = [
@@ -224,13 +254,12 @@ final class SavedReports
                     'goal' => $metric->goalKey !== null,
                 ];
             }
+            return ['levels' => $levels, 'metrics' => $metrics];
         } catch (ExplorationException $e) {
             // still a report: the API method answers with the reason (Email Reports Pro shows it); any other refusal of
             // the saved state (also SavedReportUnavailable) never breaks Matomo's report and widget lists for the
             // website
-            $dimensions = null;
-            $metrics = [];
+            return ['levels' => null, 'metrics' => []];
         }
-        $report->configureFor($entry['row'], $entry['name'], $entry['category'], $entry['placed'], $entry['order'], $dimensions, $metrics);
     }
 }

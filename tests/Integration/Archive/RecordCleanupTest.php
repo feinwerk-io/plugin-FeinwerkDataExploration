@@ -106,6 +106,35 @@ class RecordCleanupTest extends IntegrationTestCase
         $this->assertGreaterThan(0, $this->rowsLike($current->recordName()));
     }
 
+    /** the records of a segment's archives go once the exploration is no longer archived for segments */
+    public function testSegmentRecordsGoWithTheChoice(): void
+    {
+        Config::getInstance()->Segments = ['Segments' => ['countryCode!=xy']];
+        Cache::flushAll();
+        $store = new SavedExplorationStore();
+        $state = ['fwdeDims' => 'pageTitle,browser', 'fwdeMetrics' => 'nb_visits'];
+        $id = $store->add(1, 'superUserLogin', 'Pages', $state + ['fwdeArchiveSegments' => '1'], '', true);
+        $chosen = $this->archive($id);
+        $without = $this->rowsLike($chosen->recordName() . '%');
+        Archive::build(1, 'day', self::DAY, 'countryCode!=xy')->getDataTable($chosen->recordName());
+        $both = $this->rowsLike($chosen->recordName() . '%');
+        $this->assertSame(2 * $without, $both, 'precondition: the segment has the same records');
+
+        (new RecordCleanup())->run([$chosen]);
+        $this->assertSame($both, $this->rowsLike($chosen->recordName() . '%'), 'chosen: kept');
+        // switched off for the instance: nothing is built any more, and nothing that may be gone for good is deleted
+        (new RecordCleanup())->run([$chosen], 10000, [], null, new ArchiveSettings(segments: ArchiveSettings::SEGMENTS_NONE));
+        $this->assertSame($both, $this->rowsLike($chosen->recordName() . '%'), 'switched off: kept');
+
+        $store->update($id, 'Pages', $state, '', true);
+        Cache::getTransientCache()->flushAll();
+        $now = (new ArchivedExplorations(new ArchiveSettings()))->find(1, $id);
+        $this->assertSame($chosen->recordName(), $now->recordName());
+        (new RecordCleanup())->run([$now]);
+        $this->assertSame($without, $this->rowsLike($now->recordName() . '%'), 'the records without a segment stay');
+        Config::getInstance()->Segments = ['Segments' => []];
+    }
+
     /**
      * history that cannot be rebuilt stays: an exploration over the cap, one that does not
      * resolve for a while, and everything while archiving is off

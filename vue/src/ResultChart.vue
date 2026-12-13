@@ -38,11 +38,25 @@
         class="fwde-chart__note"
       >{{ note }}</p>
     </div>
-    <ActivityIndicator
+    <!-- as high as the chart it stands for: the table below does not jump -->
+    <div
       v-if="chartType === 'trend' && trendLoading"
-      :loading="true"
-      :loading-message="translate('FeinwerkDataExploration_LoadingTrend')"
-    />
+      class="fwde-chart__loading"
+    >
+      <ActivityIndicator
+        :loading="true"
+        :loading-message="translate('FeinwerkDataExploration_LoadingTrend')"
+      />
+    </div>
+    <p
+      v-else-if="noPointArchived"
+      class="fwde-chart__none"
+    >
+      {{ translate(noPointArchived) }}
+      <template v-if="showTypeSwitch">
+        {{ translate('FeinwerkDataExploration_TrendNoneBars') }}
+      </template>
+    </p>
     <div
       v-else-if="chartType === 'donut'"
       class="fwde-chart__donut"
@@ -305,7 +319,7 @@
       class="fwde-chart__axis-title"
     >{{ axisTitle }}</p>
     <ul
-      v-if="showsLegend && !(chartType === 'trend' && trendLoading)"
+      v-if="showsLegend && !noPointArchived && !(chartType === 'trend' && trendLoading)"
       class="fwde-chart__legend"
     >
       <li
@@ -342,7 +356,8 @@ import { columnLabel } from './comparison';
 import { PivotValue } from './pivot';
 import SegmentedSwitch from './SegmentedSwitch.vue';
 import {
-  formatDay, formatDuration, formatHour, formatMetric, Formatters,
+  formatDay, formatDuration, formatHour, formatMetric, Formatters, formatTrendPoint, trendPointSpan,
+  TrendUnit,
 } from './format';
 import {
   axisLabelStep, canTrend, ChartModel, chartModel, ChartPoint, ChartSeries, compareBarModel,
@@ -374,6 +389,8 @@ const CHAR_WIDTH = 7;
 /** the labels beside the bars take at most this share of the chart, at least LABEL_MIN pixels */
 const LABEL_SHARE = 0.45;
 const LABEL_MIN = 60;
+/** the most a tooltip takes of a wide chart, as Matomo's own tooltips */
+const TOOLTIP_WIDTH = 600;
 /** colours of lines and legend (--fwde-series-1 to -10, with dark variants) */
 const SERIES_COLOURS = 10;
 
@@ -399,6 +416,11 @@ export default defineComponent({
     showTypeSwitch: { type: Boolean, default: false },
     trendRows: { type: Array as PropType<TrendRow[]|null>, default: null },
     trendLoading: { type: Boolean, default: false },
+    /** an archived result's trend: what its points are, and how many of them the archive lacks */
+    trendUnit: { type: String as PropType<TrendUnit>, default: 'day' },
+    trendMissing: { type: Number, default: 0 },
+    /** ... and whether a row is not among those the archive keeps at some of them */
+    trendCut: { type: Boolean, default: false },
     /** lines of a line chart (free: 5) */
     maxLines: { type: Number, default: 5 },
     /**
@@ -602,7 +624,8 @@ export default defineComponent({
     /** what the time axis shows: days, the hours of a day, or other values (weekdays) */
     axisKind(): 'day'|'hour'|'other' {
       const { categories } = this.model;
-      if (!categories.length) {
+      // weeks and months: a label every few of them, in any step
+      if (!categories.length || this.longUnit) {
         return 'other';
       }
       if (categories.every((c) => /^\d{4}-\d{2}-\d{2}$/.test(c))) {
@@ -610,6 +633,10 @@ export default defineComponent({
       }
       const isHour = (c: string) => this.hourLabels.includes(c) || /^\d{1,2}$/.test(c);
       return categories.every(isHour) ? 'hour' : 'other';
+    },
+    /** the points are weeks or months */
+    longUnit(): boolean {
+      return this.chartType === 'trend' && this.trendUnit !== 'day';
     },
     /** the one day whose hours the axis shows, '' otherwise */
     hoursOfDay(): string {
@@ -624,6 +651,18 @@ export default defineComponent({
     },
     tooltipTitle(): string {
       const category = this.model.categories[this.hoverIndex === null ? 0 : this.hoverIndex] || '';
+      if (this.longUnit) {
+        const row = (this.trendRows || [])[this.hoverIndex === null ? 0 : this.hoverIndex];
+        const span = trendPointSpan(
+          category,
+          String(row?.until || category),
+          this.trendUnit,
+          Matomo.language,
+        );
+        if (span !== null) {
+          return Array.isArray(span) ? translate('General_DateRangeFromTo', span[0], span[1]) : span;
+        }
+      }
       if (this.axisKind !== 'hour') {
         return this.dayLabel(category, true);
       }
@@ -639,18 +678,50 @@ export default defineComponent({
       const plotWidth = this.width - LINE_LEFT - LINE_RIGHT;
       return axisLabelStep(categories.length, plotWidth, labelWidth, this.axisKind);
     },
+    /** an archived result's trend without any value yet (a lang key), '' otherwise */
+    noPointArchived(): string {
+      const { series } = this.model;
+      if (this.chartType !== 'trend' || this.trendMissing === 0 || !series.length
+        || series.some((line) => line.points.some((point) => point.value !== null))) {
+        return '';
+      }
+      return {
+        day: 'FeinwerkDataExploration_TrendNoneDays',
+        week: 'FeinwerkDataExploration_TrendNoneWeeks',
+        month: 'FeinwerkDataExploration_TrendNoneMonths',
+      }[this.trendUnit];
+    },
     note(): string {
+      if (this.noPointArchived) {
+        return '';
+      }
       if (this.chartType === 'donut') {
         return this.othersNote ? translate(this.othersNote) : '';
       }
       if (this.chartType === 'trend') {
-        return this.model.omittedRows > 0
-          ? translate(
+        const notes = [];
+        if (this.model.omittedRows > 0) {
+          notes.push(translate(
             'FeinwerkDataExploration_TrendFirstRows',
             String(this.model.series.length),
             String(this.rows.length),
-          )
-          : '';
+          ));
+        }
+        if (this.trendMissing > 0 && this.model.categories.length > 0) {
+          notes.push(translate(
+            {
+              day: 'FeinwerkDataExploration_TrendMissingDays',
+              week: 'FeinwerkDataExploration_TrendMissingWeeks',
+              month: 'FeinwerkDataExploration_TrendMissingMonths',
+            }[this.trendUnit],
+            String(this.trendMissing),
+            String(this.model.categories.length),
+          ));
+        }
+        if (this.trendCut && this.model.categories.length > 0) {
+          notes.push(translate('FeinwerkDataExploration_TrendCutRows'));
+        }
+        return notes.join(' ');
       }
       if (this.model.incomplete) {
         return translate('FeinwerkDataExploration_ChartIncomplete');
@@ -709,14 +780,22 @@ export default defineComponent({
         }];
       });
     },
-    /** next to the hovered day, on its left in the right half of the chart */
+    /**
+     * next to the hovered day, on its left in the right half of the chart; no wider than the room
+     * there (a week's two days and long names wrap on a phone)
+     */
     tooltipStyle(): Record<string, string> {
       const index = this.hoverIndex === null ? 0 : this.hoverIndex;
       const x = this.lineX(index);
       const top = `${LINE_TOP}px`;
-      return x > this.width / 2
-        ? { right: `${Math.round(this.width - x + 12)}px`, top, left: 'auto' }
-        : { left: `${Math.round(x + 12)}px`, top };
+      const onLeft = x > this.width / 2;
+      const room = Math.floor((onLeft ? x : this.width - x) - 12);
+      const maxWidth = `${Math.min(TOOLTIP_WIDTH, room)}px`;
+      return onLeft
+        ? {
+          right: `${Math.ceil(this.width - x + 12)}px`, top, left: 'auto', maxWidth,
+        }
+        : { left: `${Math.ceil(x + 12)}px`, top, maxWidth };
     },
     formatters(): Formatters {
       return {
@@ -796,6 +875,9 @@ export default defineComponent({
     },
     /** a label of the time axis: a short day, an hour as a time of day, or the value */
     axisLabel(category: string): string {
+      if (this.longUnit) {
+        return formatTrendPoint(category, this.trendUnit, Matomo.language);
+      }
       return this.axisKind === 'hour'
         ? formatHour(category)
         : truncateLabel(this.dayLabel(category), 16);

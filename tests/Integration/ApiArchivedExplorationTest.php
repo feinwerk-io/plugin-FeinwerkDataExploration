@@ -19,7 +19,6 @@ use Piwik\Plugins\FeinwerkDataExploration\Engine\ExplorationException;
 use Piwik\Plugins\FeinwerkDataExploration\Engine\Limits;
 use Piwik\Plugins\FeinwerkDataExploration\Saved\SavedExplorationStore;
 use Piwik\Plugins\FeinwerkDataExploration\Saved\SavedReportUnavailable;
-use Piwik\Plugins\FeinwerkDataExploration\SavedReport\ArchivedResult;
 use Piwik\Plugins\PrivacyManager\IPAnonymizer;
 use Piwik\Tests\Framework\Fixture;
 use Piwik\Tests\Framework\Mock\FakeAccess;
@@ -70,7 +69,6 @@ class ApiArchivedExplorationTest extends IntegrationTestCase
     public function tearDown(): void
     {
         unset($_GET['idSite'], $_GET['segment'], $_SERVER['QUERY_STRING']);
-        ArchivedResult::$maxNestedReads = ArchivedResult::MAX_NESTED_READS;
         Rules::setBrowserTriggerArchiving(true);
         Config::getInstance()->FeinwerkDataExploration = [];
         Fixture::resetTranslations();
@@ -209,9 +207,6 @@ class ApiArchivedExplorationTest extends IntegrationTestCase
 
     public function testThreeDimensionsKeepEachLevel(): void
     {
-        // few rows per sub table: the worst case of the flat read stays within the bound (5 x (10 + 2) reads)
-        Config::getInstance()->FeinwerkDataExploration = ['archive_max_rows_subtable' => 10];
-        Cache::getTransientCache()->flushAll();
         $id = $this->save(['fwdeDims' => 'pageTitle,browser,deviceType', 'fwdeMetrics' => 'nb_visits', 'fwdeSort' => 'nb_visits',
             'fwdeOrder' => 'desc', 'fwdeLimit' => '100']);
         $this->archiveMarch();
@@ -221,51 +216,26 @@ class ApiArchivedExplorationTest extends IntegrationTestCase
         $this->assertSame('pageTitle==Home;browserCode==FF;deviceType==desktop', $first['segment']);
     }
 
-    /**
-     * The flat read asks the report once per row with a next level (Matomo's flattener): a wide exploration on a large
-     * website would make thousands of such calls and run out of memory, so it is refused before the flat read
-     */
-    public function testATwoLevelExplorationOverTheBoundIsRefusedBeforeItsFlatRead(): void
-    {
-        $id = $this->save(['fwdeDims' => 'pageTitle,browser', 'fwdeMetrics' => 'nb_visits', 'fwdeSort' => 'nb_visits',
-            'fwdeOrder' => 'desc', 'fwdeLimit' => '100']);
-        $this->archiveMarch();
-        $calls = $this->countReportCalls();
-        // five page titles, each with a next level
-        ArchivedResult::$maxNestedReads = 4;
-        try {
-            $this->archived($id);
-            $this->fail('expected the refusal of a too wide exploration');
-        } catch (ExplorationException $e) {
-            $this->assertSame('FeinwerkDataExploration_ErrorArchivedResultTooWide', $e->getTranslationKey());
-            $this->assertSame(400, $e->getCode());
-            $this->assertSame(['idSaved'], $e->getParams());
-        }
-        $this->assertSame(0, $calls->count, 'no flat read started');
-
-        ArchivedResult::$maxNestedReads = 5;
-        $this->assertNotEmpty($this->archived($id)['rows']);
-        // the flat read itself and per row with a next level its sub table; some Matomo versions' flattener also asks
-        // the first level again for each of them
-        $this->assertGreaterThanOrEqual(1 + 5, $calls->count);
-        $this->assertLessThanOrEqual(1 + 2 * 5, $calls->count);
-    }
-
-    /** three levels: the second level's rows are unknown before the flat read, so its worst case counts */
-    public function testAThreeLevelExplorationCountsItsWorstCase(): void
+    /** every combination comes from one read of the stored tables: the report is not asked for a row's next level */
+    public function testTheCombinationsAreReadAtOnce(): void
     {
         $id = $this->save(['fwdeDims' => 'pageTitle,browser,deviceType', 'fwdeMetrics' => 'nb_visits', 'fwdeSort' => 'nb_visits',
             'fwdeOrder' => 'desc', 'fwdeLimit' => '100']);
         $this->archiveMarch();
         $calls = $this->countReportCalls();
-        // 5 rows x (100 rows per sub table + 2) = 510 possible reads, over the default bound of 100
-        try {
-            $this->archived($id);
-            $this->fail('expected the refusal of a too wide exploration');
-        } catch (ExplorationException $e) {
-            $this->assertSame('FeinwerkDataExploration_ErrorArchivedResultTooWide', $e->getTranslationKey());
-        }
-        $this->assertSame(0, $calls->count, 'no flat read started');
+        $this->assertNotEmpty($this->archived($id)['rows']);
+        $this->assertSame(0, $calls->count);
+    }
+
+    /** a number condition applies to the combinations of the period, a text one to the label it names */
+    public function testConditionsOnThePeriodApplyToTheCombinations(): void
+    {
+        $id = $this->save(['fwdeDims' => 'pageTitle,browser', 'fwdeMetrics' => 'nb_visits', 'fwdeSort' => 'nb_visits', 'fwdeOrder' => 'desc',
+            'fwdeLimit' => '100', 'fwdeMatch' => 'any', 'fwdeFilters' => 'nb_visits~gt~1;label~equals~Page%203']);
+        $this->archiveMarch();
+        $rows = array_map(static fn (array $row): string => $row['label'] . '/' . $row['secondary_label'] . '=' . $row['nb_visits'], $this->archived($id)['rows']);
+        sort($rows);
+        $this->assertSame(['Home/Firefox=10', 'Page 3/Chrome=1', 'Page 3/Firefox=1', 'Page 3/Safari=1', 'Page 5/Chrome=2'], $rows);
     }
 
     public function testAnUnknownExplorationIsNotFound(): void
@@ -352,7 +322,7 @@ class ApiArchivedExplorationTest extends IntegrationTestCase
         }
     }
 
-    /** counts the report's API calls (the flat read and each of its nested ones; the first level is a plain call) */
+    /** counts the report's API calls (the first level is a plain call) */
     private function countReportCalls(): \stdClass
     {
         $calls = new \stdClass();

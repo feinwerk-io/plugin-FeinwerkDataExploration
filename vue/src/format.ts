@@ -21,6 +21,16 @@ export function formatHour(label: string): string {
   return /^\d{1,2}$/.test(label) ? `${label.padStart(2, '0')}:00` : label;
 }
 
+/** a date (YYYY-MM-DD) in the user's language; as given where the browser cannot write it */
+function dateText(value: string, language: string, options: Intl.DateTimeFormatOptions): string {
+  try {
+    return new Intl.DateTimeFormat(language || 'en', options)
+      .format(new Date(`${value}T00:00:00Z`));
+  } catch (e) {
+    return value;
+  }
+}
+
 /**
  * A day (YYYY-MM-DD) in words with its month and year, in the user's language ("May 26, 2026",
  * "26. Mai 2026"); anything else stays.
@@ -29,13 +39,9 @@ export function formatLongDate(value: string, language: string): string {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) {
     return value;
   }
-  try {
-    return new Intl.DateTimeFormat(language || 'en', {
-      year: 'numeric', month: 'long', day: 'numeric', timeZone: 'UTC',
-    }).format(new Date(`${value}T00:00:00Z`));
-  } catch (e) {
-    return value;
-  }
+  return dateText(value, language, {
+    year: 'numeric', month: 'long', day: 'numeric', timeZone: 'UTC',
+  });
 }
 
 /**
@@ -53,12 +59,46 @@ export function formatDay(value: string, language: string, full = false): string
     : {
       weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC',
     };
-  try {
-    return new Intl.DateTimeFormat(language || 'en', options)
-      .format(new Date(`${value}T00:00:00Z`));
-  } catch (e) {
-    return value;
+  return dateText(value, language, options);
+}
+
+/** what a point of an archived result's trend stands for */
+export type TrendUnit = 'day'|'week'|'month';
+
+/**
+ * The first day of a week or month of a trend with its year ("Jan 5, 2026", "Jan 2026"), in the
+ * user's language; for a day as formatDay writes it.
+ */
+export function formatTrendPoint(value: string, unit: TrendUnit, language: string): string {
+  if (unit === 'day' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+    return formatDay(value, language);
   }
+  return dateText(value, language, unit === 'month'
+    ? { year: 'numeric', month: 'short', timeZone: 'UTC' }
+    : {
+      year: 'numeric', month: 'short', day: 'numeric', timeZone: 'UTC',
+    });
+}
+
+/**
+ * A trend's week or month in full, for the tooltip: a whole month by its name ("January 2026"),
+ * anything else as its first and last day (null where it is one day: formatDay).
+ */
+export function trendPointSpan(
+  first: string,
+  last: string,
+  unit: TrendUnit,
+  language: string,
+): string|[string, string]|null {
+  if (unit === 'day' || first === last) {
+    return null;
+  }
+  const [year, month] = first.split('-').map(Number);
+  const monthEnd = new Date(Date.UTC(year, month, 0)).toISOString().slice(0, 10);
+  if (unit === 'month' && first.endsWith('-01') && last === monthEnd) {
+    return dateText(first, language, { year: 'numeric', month: 'long', timeZone: 'UTC' });
+  }
+  return [formatTrendPoint(first, 'week', language), formatTrendPoint(last, 'week', language)];
 }
 
 /** By the metric's unit: rates in percent, money in the website's currency, seconds as time. */

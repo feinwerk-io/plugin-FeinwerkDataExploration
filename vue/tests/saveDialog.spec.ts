@@ -337,3 +337,110 @@ describe('the description in the save panel', () => {
     expect(field()?.value).toBe('');
   });
 });
+
+// archiving for the website's pre-processed segments too: an admin's choice, its work named
+describe('the choice to archive an exploration for segments', () => {
+  afterEach(() => {
+    mounted.splice(0).forEach((wrapper) => wrapper.unmount());
+    while (document.body.firstChild) {
+      document.body.removeChild(document.body.firstChild);
+    }
+  });
+
+  const box = () => document.querySelector<HTMLInputElement>('#fwde-savedialog-segments');
+  const part = () => document.querySelector<HTMLElement>('.fwde-savedialog__segments');
+  const choice = (more: Record<string, unknown> = {}) => ({
+    offered: true, canChoose: true, count: 4, names: ['Mobile', 'Returning', 'Buyers'], ...more,
+  });
+  const mine = (more: Record<string, unknown> = {}) => ({
+    id: 3, name: 'Mine', shared: false, owner: 'anna', canEdit: true, canDelete: true, kind: 'table',
+    updated: '', state: { fwdeDims: 'browser' }, segment: '', ...more,
+  });
+  const open = async (props: Record<string, unknown>) => {
+    const wrapper = dialog(props);
+    await wrapper.find('.fwde-savedialog__toggle').trigger('click');
+    await settle();
+    return wrapper;
+  };
+  const click = async (selector: string) => {
+    (document.querySelector(selector) as HTMLElement).click();
+    await settle();
+  };
+
+  it('starts off, names the segments and saves the choice', async () => {
+    const wrapper = await open({ segmentChoice: choice() });
+    expect(box()?.checked).toBe(false);
+    expect(box()?.disabled).toBe(false);
+    expect(part()?.textContent).toContain('FeinwerkDataExploration_ArchiveSegmentsWork');
+    await click('#fwde-savedialog-segments');
+    await click('.fwde-savedialog__new');
+    expect((wrapper.emitted('save') as unknown[][])[0][0]).toMatchObject({ archiveSegments: true });
+  });
+
+  it('shows a saved choice and takes it back', async () => {
+    const wrapper = await open({ segmentChoice: choice(), current: mine({ archiveSegments: true }) });
+    expect(box()?.checked).toBe(true);
+    await click('#fwde-savedialog-segments');
+    await click('.fwde-savedialog__changes');
+    expect((wrapper.emitted('save') as Record<string, unknown>[][])[0][0].archiveSegments).toBeUndefined();
+  });
+
+  it('is off for an exploration Matomo does not archive, with the reason', async () => {
+    await open({ segmentChoice: choice(), archivable: false });
+    expect(box()?.disabled).toBe(true);
+    expect(part()?.textContent).toContain('FeinwerkDataExploration_ArchiveSegmentsNotArchived');
+  });
+
+  it('says why it is off without pre-processed segments', async () => {
+    await open({ segmentChoice: choice({ count: 0, names: [] }) });
+    expect(box()?.disabled).toBe(true);
+    expect(part()?.textContent).toContain('FeinwerkDataExploration_ArchiveSegmentsNone');
+  });
+
+  it('tells others about the choice, keeps it on their changes and off their copies', async () => {
+    const wrapper = await open({ segmentChoice: choice({ canChoose: false }), current: mine({ archiveSegments: true }) });
+    expect(box()).toBeNull();
+    expect(part()?.textContent).toContain('FeinwerkDataExploration_ArchiveSegmentsChosen');
+    await click('.fwde-savedialog__changes');
+    await click('.fwde-savedialog__asnew');
+    const events = wrapper.emitted('save') as Record<string, unknown>[][];
+    expect(events[0][0].archiveSegments).toBe(true);
+    expect(events[1][0].archiveSegments).toBeUndefined();
+  });
+
+  it('tells others nothing about the choice of an exploration that is not archived', async () => {
+    await open({ segmentChoice: choice({ canChoose: false }), archivable: false, current: mine({ archiveSegments: true }) });
+    expect(part()).toBeNull();
+  });
+
+  it('is no choice where the instance decides: a stored one stays, a copy starts without', async () => {
+    const wrapper = await open({ segmentChoice: choice({ offered: false }), current: mine({ archiveSegments: true }) });
+    expect(part()).toBeNull();
+    await click('.fwde-savedialog__changes');
+    await click('.fwde-savedialog__asnew');
+    const events = wrapper.emitted('save') as Record<string, unknown>[][];
+    expect(events[0][0].archiveSegments).toBe(true);
+    expect(events[1][0].archiveSegments).toBeUndefined();
+  });
+
+  it('shows an admin the choice of a colleague\'s exploration, which the copy takes over', async () => {
+    const wrapper = await open({ segmentChoice: choice(), current: mine({ owner: 'bert', canEdit: false, archiveSegments: true }) });
+    expect(box()?.checked).toBe(true);
+    await click('.fwde-savedialog__new');
+    expect((wrapper.emitted('save') as Record<string, unknown>[][])[0][0].archiveSegments).toBe(true);
+  });
+
+  it('can be taken back and chosen again without pre-processed segments', async () => {
+    await open({ segmentChoice: choice({ count: 0, names: [] }), current: mine({ archiveSegments: true }) });
+    await click('#fwde-savedialog-segments');
+    expect(box()?.checked).toBe(false);
+    expect(box()?.disabled).toBe(false);
+    await click('#fwde-savedialog-segments');
+    expect(box()?.checked).toBe(true);
+  });
+
+  it('is gone while a KPI card is saved', async () => {
+    await open({ segmentChoice: choice(), metrics: [{ id: 'nb_visits', name: 'Visits' }], current: mine({ kind: 'kpi', state: { fwdeKind: 'kpi' } }) });
+    expect(part()).toBeNull();
+  });
+});

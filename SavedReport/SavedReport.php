@@ -239,30 +239,7 @@ class SavedReport extends Report
             $table,
             $archived
         );
-        // Matomo renders both messages as HTML: the texts go in escaped; what the figures lack (days, combinations, raw
-        // data) is a warning in Matomo's yellow alert, that the history is being built an information in its info
-        // alert (the plain header message is light grey, too faint to read)
-        $header = [];
-        $warnings = [];
-        $footer = [];
-        foreach ($built['notes'] as $note) {
-            $text = htmlspecialchars(trim((string) $note['text']), ENT_NOQUOTES | ENT_SUBSTITUTE, 'UTF-8');
-            if (in_array($note['type'], [SavedReportNotes::LEFT_OUT, SavedReportNotes::NUMBER_CONDITIONS], true)) {
-                $footer[] = $text;
-            } elseif (in_array($note['type'], SavedReportNotes::WARNINGS, true)) {
-                $warnings[] = $text;
-            } else {
-                $header[] = $text;
-            }
-        }
-        $header = implode(' ', array_filter($header));
-        if ($header !== '') {
-            $header = '<div class="alert alert-info">' . $header . '</div>';
-        }
-        if ($warnings !== []) {
-            $header .= '<div class="alert alert-warning">' . implode(' ', $warnings) . '</div>';
-        }
-        return [$header, implode(' ', array_filter($footer))];
+        return SavedReportNotes::boxes($built['notes']);
     }
 
     /**
@@ -419,7 +396,13 @@ class SavedReport extends Report
             $first = !$table instanceof DataTable || (int) $table->getMetadata(SavedReportTable::LEVEL) <= 1;
             [$header, $footer] = $table instanceof DataTable ? $this->notes($view, $table, $archived, $first) : ['', ''];
             if ($header !== '') {
-                $view->config->show_header_message = $header;
+                // an empty report: the boxes say why, in place of Matomo's "There is no data for this report." (a search
+                // without a match is another matter: Matomo's line stays)
+                if ($table->getRowsCount() === 0 && (string) $view->requestConfig->filter_pattern === '') {
+                    $view->config->no_data_message = $header;
+                } else {
+                    $view->config->show_header_message = $header;
+                }
             }
             if ($footer !== '') {
                 $view->config->show_footer_message = $footer;

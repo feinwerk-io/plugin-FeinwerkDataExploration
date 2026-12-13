@@ -36,7 +36,9 @@ final class ArchivedExploration
         public readonly string $updated,
         public readonly ExplorationDefinition $definition,
         public readonly string $segment,
-        public readonly string $version
+        public readonly string $version,
+        /** its users' choice to archive it for the website's pre-processed segments too (no part of the version) */
+        public readonly bool $archiveSegments = false
     ) {
     }
 
@@ -69,7 +71,8 @@ final class ArchivedExploration
             (string) ($row['ts_updated'] ?? ''),
             $definition,
             $segment,
-            self::versionOf($definition, $segment)
+            self::versionOf($definition, $segment),
+            SavedExplorationRules::archivesSegments($state)
         );
     }
 

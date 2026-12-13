@@ -50,6 +50,42 @@ final class SavedReportNotes
 
     /** the notes that say the figures lack something (days, combinations, raw data): the report page warns with them */
     public const WARNINGS = [self::ARCHIVE_COVERAGE, self::ARCHIVE_MEMORY, self::RAW_DATA];
+    /**
+     * The notes for Matomo's report view, which renders both messages as HTML (the texts go in escaped): above the table
+     * what the figures lack, to read first, below it the left-out metrics and how number conditions count. That the
+     * history is still being built, with the days the report holds so far, is one information in Matomo's info alert;
+     * anything else missing is a warning in its yellow one.
+     *
+     * @param list<array{type: string, text: string}> $notes
+     * @return array{0: string, 1: string} above and below the table, '' without any
+     */
+    public static function boxes(array $notes): array
+    {
+        $pending = in_array(self::HISTORY_PENDING, array_column($notes, 'type'), true);
+        $info = [];
+        $warnings = [];
+        $below = [];
+        foreach ($notes as $note) {
+            $text = htmlspecialchars(trim((string) $note['text']), ENT_NOQUOTES | ENT_SUBSTITUTE, 'UTF-8');
+            // nothing built yet: the pending history says it already
+            if ($text === '' || ($pending && $note['type'] === self::ARCHIVE_COVERAGE && ($note['covered'] ?? null) === 0)) {
+                continue;
+            }
+            if (in_array($note['type'], [self::LEFT_OUT, self::NUMBER_CONDITIONS], true)) {
+                $below[] = $text;
+            } elseif (in_array($note['type'], self::WARNINGS, true) && !($pending && $note['type'] === self::ARCHIVE_COVERAGE)) {
+                $warnings[] = $text;
+            } else {
+                $info[] = $text;
+            }
+        }
+        $above = $info === [] ? '' : '<div class="alert alert-info">' . implode(' ', $info) . '</div>';
+        if ($warnings !== []) {
+            $above .= '<div class="alert alert-warning">' . implode(' ', $warnings) . '</div>';
+        }
+        return [$above, implode(' ', $below)];
+    }
+
     /** the metric that adds up the days of unique visitors */
     public const DAILY_SUM = 'sum_daily_nb_uniq_visitors';
 
@@ -69,8 +105,10 @@ final class SavedReportNotes
         $fromArchive = (bool) $table->getMetadata('fwde_archived');
         $coverage = $table->getMetadata('fwde_archive_coverage');
         $short = $fromArchive && is_array($coverage) && count($coverage) === 2 && (int) $coverage[0] < (int) $coverage[1];
-        // a segment the archive does not hold gets no history: its reports stay live
-        if ($archived !== null && !$table->getMetadata(SavedReportTable::SEGMENT_NOT_ARCHIVED) && $this->isBuilding($archived, $short)) {
+        // a segment has a history of its own; one the archive does not hold gets none: its reports stay live
+        $source = $table->getMetadata(SavedReportTable::ARCHIVE_SOURCE);
+        $segment = is_array($source) ? (string) ($source[2] ?? '') : '';
+        if ($archived !== null && !$table->getMetadata(SavedReportTable::SEGMENT_NOT_ARCHIVED) && $this->isBuilding($archived, $short, $segment)) {
             $notes[] = ['type' => self::HISTORY_PENDING, 'text' => Piwik::translate('FeinwerkDataExploration_ArchiveHistoryPending')];
         }
         if ($fromArchive) {
@@ -121,11 +159,11 @@ final class SavedReportNotes
      * period's days, not seen yet by the hourly run in its version (right after saving or a change). An instance
      * without the hourly run never sees it, so a complete answer from the archive says nothing there.
      */
-    private function isBuilding(ArchivedExploration $archived, bool $short): bool
+    private function isBuilding(ArchivedExploration $archived, bool $short, string $segment): bool
     {
         try {
             $queue = new HistoryQueue();
-            return $queue->isBuilding($archived) || ($short && !$queue->isSeen($archived));
+            return $queue->isBuilding($archived, $segment) || ($short && !$queue->isSeen($archived));
         } catch (\Throwable $e) {
             return false;
         }

@@ -156,6 +156,34 @@ class SegmentArchivingTest extends IntegrationTestCase
         $this->assertSame(0, $this->recordsFor(self::AD_HOC));
     }
 
+    /** the exploration's own choice: archived for the pre-processed segments, next to one that is not */
+    public function testAChosenExplorationReadsTheArchiveForAPreProcessedSegment(): void
+    {
+        $chosen = $this->save('Browsers', 'browser', ['fwdeArchiveSegments' => '1']);
+        $other = $this->save('Devices', 'deviceType');
+
+        $month = $this->report($chosen, 'month', '2026-03-15', self::PRE_PROCESSED);
+        $this->assertTrue((bool) $month->getMetadata('fwde_archived'));
+        $this->assertEquals(2, $month->getRowFromLabel('Firefox')->getColumn('nb_visits'));
+        $records = $this->recordsFor(self::PRE_PROCESSED);
+        $this->assertGreaterThan(0, $records);
+
+        $this->assertEmpty($this->report($other, 'month', '2026-03-15', self::PRE_PROCESSED)->getMetadata('fwde_archived'));
+        $this->assertSame($records, $this->recordsFor(self::PRE_PROCESSED), 'the other exploration is not built');
+        // a segment Matomo does not pre-process stays live
+        $this->assertEmpty($this->report($chosen, 'month', '2026-03-15', self::AD_HOC)->getMetadata('fwde_archived'));
+        $this->assertSame(0, $this->recordsFor(self::AD_HOC));
+    }
+
+    /** archive_segments = 0: the host forbids it, whatever the exploration's choice */
+    public function testTheHostCanForbidSegments(): void
+    {
+        Config::getInstance()->FeinwerkDataExploration = ['archive_segments' => 0];
+        $chosen = $this->save('Browsers', 'browser', ['fwdeArchiveSegments' => '1']);
+        $this->assertEmpty($this->report($chosen, 'month', '2026-03-15', self::PRE_PROCESSED)->getMetadata('fwde_archived'));
+        $this->assertSame(0, $this->recordsFor(self::PRE_PROCESSED));
+    }
+
     /**
      * A day the segment's archive counts no visits for is checked in the raw data with the segment: Chrome's day has
      * raw visits, but none of Firefox, so a Firefox month is complete with its two days (it counted three, the report
@@ -322,9 +350,9 @@ class SegmentArchivingTest extends IntegrationTestCase
             'format_metrics' => 0, 'segment' => $segment]);
     }
 
-    private function save(string $name, string $dimension): int
+    private function save(string $name, string $dimension, array $more = []): int
     {
-        return (new SavedExplorationStore())->add(1, 'superUserLogin', $name, ['fwdeDims' => $dimension, 'fwdeMetrics' => 'nb_visits'], '', true);
+        return (new SavedExplorationStore())->add(1, 'superUserLogin', $name, ['fwdeDims' => $dimension, 'fwdeMetrics' => 'nb_visits'] + $more, '', true);
     }
 
     private function report(int $id, string $period, string $date, string $segment = ''): DataTable

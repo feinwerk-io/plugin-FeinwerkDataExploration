@@ -52,6 +52,9 @@ final class ArchivedReportReader
     /** @var array<string, DimensionDefinition|null> */
     private array $dimensionCache = [];
 
+    /** @var array<string, array{0: list<array>, 1: bool}> */
+    private array $pivotValuesOf = [];
+
     /**
      * @param bool $buildsRanges whether source() may compare a period with a range of its days, which adds the whole
      *                           period up once more: only in a scheduled run (Matomo's e-mails), never while a page waits
@@ -112,9 +115,38 @@ final class ArchivedReportReader
         if ($end < $start) {
             return [];
         }
+        ['visits' => $visits, 'markers' => $markers, 'missing' => $missing] = $this->archivedDays($exploration, $start, $end, $segment, true);
+        $ranges = [];
+        foreach ($missing as $day) {
+            $n = count($ranges);
+            if ($n > 0 && self::onlyQuietBetween($ranges[$n - 1][1], $day, $visits, $markers)) {
+                $ranges[$n - 1][1] = $day;
+            } else {
+                $ranges[] = [$day, $day];
+            }
+        }
+        return $ranges;
+    }
+
+    /**
+     * What the archives hold per day: Matomo's visits, the exploration's marker (above 0: its record is there), and the
+     * days with visits (in Matomo's day archives or, where those count none, in the raw data) without its record.
+     *
+     * @param bool $launch whether Matomo may archive days it has not yet, as for a report (browser archiving)
+     * @return array{visits: array<string, float>, markers: array<string, float>, missing: list<string>} by day (Y-m-d)
+     */
+    public function archivedDays(ArchivedExploration $exploration, string $start, string $end, string $segment, bool $launch): array
+    {
+        if ($end < $start) {
+            return ['visits' => [], 'markers' => [], 'missing' => []];
+        }
         $name = $exploration->markerName();
-        // one read of the day archives for both: Matomo's visits and the exploration's marker
-        $tables = Archive::build($exploration->idSite, 'day', $start . ',' . $end, $segment)->getDataTableFromNumeric(['nb_visits', $name]);
+        $archive = Archive::build($exploration->idSite, 'day', $start . ',' . $end, $segment);
+        if (!$launch) {
+            $archive->forceFetchingWithoutLaunchingArchiving();
+        }
+        // one read of the day archives for both
+        $tables = $archive->getDataTableFromNumeric(['nb_visits', $name]);
         $visits = self::perDay($tables, 'nb_visits', $start);
         $markers = self::perDay($tables, $name, $start);
         $missing = [];
@@ -132,16 +164,7 @@ final class ArchivedReportReader
         // a day the archive counts no visits for: not archived yet, or really without visits; the raw data tells
         $missing = array_merge($missing, self::rawVisitDays($exploration->idSite, $unknown, $segment));
         sort($missing);
-        $ranges = [];
-        foreach ($missing as $day) {
-            $n = count($ranges);
-            if ($n > 0 && self::onlyQuietBetween($ranges[$n - 1][1], $day, $visits, $markers)) {
-                $ranges[$n - 1][1] = $day;
-            } else {
-                $ranges[] = [$day, $day];
-            }
-        }
-        return $ranges;
+        return ['visits' => $visits, 'markers' => $markers, 'missing' => $missing];
     }
 
     /**
@@ -350,42 +373,53 @@ final class ArchivedReportReader
 
     /**
      * The stored labels of an upper level's rows that have a combination (a row of the deepest row level below them)
-     * passing the read conditions, from one expanded read of the level.
+     * passing the read conditions. One stored table at a time: a wide exploration's whole record would need gigabytes.
+     * A cut level's "Others" is no combination.
      *
      * @return array<string, true>
      */
     private function rowsWithAPassingCombination(ArchivedExploration $exploration, string $period, string $date, string $segment, int $idSubtable, array $readFilters, bool $isDay): array
     {
+        $levels = count($exploration->definition->dimensionIds);
+        $name = $exploration->recordName();
+        $start = $idSubtable > 0 ? $name . '_' . $idSubtable : $name;
+        $passing = [];
+        // sub table id => the row of the asked level it lies under (a table is stored before its sub tables)
+        $under = [];
         try {
-            $tree = Archive::build($exploration->idSite, $period, $date, $segment)
-                ->getDataTableExpanded($exploration->recordName(), $idSubtable > 0 ? $idSubtable : null, null, false);
+            foreach (CombinationReader::storedTables($exploration->idSite, $period, $date, $segment, $name) as $blob) {
+                $top = null;
+                if ($blob['name'] !== $start) {
+                    $id = (int) substr((string) $blob['name'], strlen($name) + 1);
+                    $top = $under[$id] ?? null;
+                    unset($under[$id]);
+                    if ($top === null || isset($passing[$top])) {
+                        continue;
+                    }
+                }
+                $stored = DataTable::fromSerializedArray((string) $blob['value']);
+                foreach ($stored->getRows() as $row) {
+                    $label = (string) $row->getColumn('label');
+                    $of = $top ?? $label;
+                    if (isset($passing[$of]) || ($top !== null && $label === (string) DataTable::LABEL_SUMMARY_ROW)) {
+                        continue;
+                    }
+                    $next = abs((int) $row->getIdSubDataTable());
+                    if ($next > 0 && (int) $row->getColumn(DayTree::LEVEL) < $levels) {
+                        $under[$next] = $of;
+                        continue;
+                    }
+                    $this->prepare($row, $exploration, $isDay);
+                    if ($this->keeps($row, $readFilters)) {
+                        $passing[$of] = true;
+                    }
+                }
+                Common::destroy($stored);
+            }
         } catch (\Throwable $e) {
             return [];
         }
-        $passing = [];
-        foreach ($tree instanceof DataTable ? $tree->getRows() : [] as $row) {
-            $stored = (string) $row->getColumn('label');
-            if ($this->hasPassingCombination($row, $exploration, $readFilters, $isDay)) {
-                $passing[$stored] = true;
-            }
-        }
         return $passing;
-    }
-
-    private function hasPassingCombination(DataTable\Row $row, ArchivedExploration $exploration, array $readFilters, bool $isDay): bool
-    {
-        $level = (int) $row->getColumn(DayTree::LEVEL);
-        $subtable = $row->getSubtable();
-        if ($level >= count($exploration->definition->dimensionIds) || !$subtable instanceof DataTable) {
-            $this->prepare($row, $exploration, $isDay);
-            return $this->keeps($row, $readFilters);
-        }
-        foreach ($subtable->getRows() as $child) {
-            if ($this->hasPassingCombination($child, $exploration, $readFilters, $isDay)) {
-                return true;
-            }
-        }
-        return false;
     }
 
     /**
@@ -394,7 +428,7 @@ final class ArchivedReportReader
      * the row lacks with the metric's empty value, then "Others" with the row's rest where every metric adds up across
      * the values, as the live report (Engine/ReportLevels::pivotLevel).
      */
-    private function pivotLevel(DataTable $cells, ArchivedExploration $exploration, string $period, string $date, string $segment, bool $isDay): DataTable
+    public function pivotLevel(DataTable $cells, ArchivedExploration $exploration, string $period, string $date, string $segment, bool $isDay): DataTable
     {
         $definition = $exploration->definition;
         $idSite = $exploration->idSite;
@@ -403,27 +437,7 @@ final class ArchivedReportReader
         $limit = (int) $definition->pivot['limit'];
         $first = $definition->metricIds[0];
 
-        $values = [];
-        if ($pivot !== null && $pivot->id === ExplorationDefinition::PIVOT_WEEKDAY) {
-            foreach (range(1, 7) as $day) {
-                $values[] = ['label' => (string) $day, 'raw' => (string) $day];
-            }
-            $cut = false;
-        } else {
-            $totals = Archive::build($idSite, $period, $date, $segment)->getDataTable($exploration->pivotTotalsName());
-            foreach ($totals instanceof DataTable ? $totals->getRows() : [] as $row) {
-                $label = (string) $row->getColumn('label');
-                if ($label === (string) DataTable::LABEL_SUMMARY_ROW) {
-                    continue;
-                }
-                $stored = $row->getMetadata(DayTree::RAW);
-                $values[] = ['label' => $label, 'raw' => is_string($stored) ? $stored : DayTree::raw($label),
-                    'value' => (float) StoredMetrics::value($first, $row->getColumns(), $isDay)];
-            }
-            usort($values, static fn (array $a, array $b): int => [$b['value'], $a['label']] <=> [$a['value'], $b['label']]);
-            $cut = count($values) > $limit;
-            $values = array_slice($values, 0, $limit);
-        }
+        [$values, $cut] = $this->pivotValues($exploration, $period, $date, $segment, $isDay, $pivot);
 
         $byLabel = [];
         foreach ($cells->getRows() as $row) {
@@ -469,8 +483,45 @@ final class ArchivedReportReader
         return $out;
     }
 
+    /**
+     * The pivot values a period shows, the same under every row: read once for a report that asks for many rows.
+     *
+     * @return array{0: list<array{label: string, raw: string|null}>, 1: bool} the values and whether more were cut
+     */
+    private function pivotValues(ArchivedExploration $exploration, string $period, string $date, string $segment, bool $isDay, ?DimensionDefinition $pivot): array
+    {
+        $key = implode('|', [$exploration->recordName(), $period, $date, $segment]);
+        if (isset($this->pivotValuesOf[$key])) {
+            return $this->pivotValuesOf[$key];
+        }
+        $limit = (int) $exploration->definition->pivot['limit'];
+        $first = $exploration->definition->metricIds[0];
+        $values = [];
+        if ($pivot !== null && $pivot->id === ExplorationDefinition::PIVOT_WEEKDAY) {
+            foreach (range(1, 7) as $day) {
+                $values[] = ['label' => (string) $day, 'raw' => (string) $day];
+            }
+            $cut = false;
+        } else {
+            $totals = Archive::build($exploration->idSite, $period, $date, $segment)->getDataTable($exploration->pivotTotalsName());
+            foreach ($totals instanceof DataTable ? $totals->getRows() : [] as $row) {
+                $label = (string) $row->getColumn('label');
+                if ($label === (string) DataTable::LABEL_SUMMARY_ROW) {
+                    continue;
+                }
+                $stored = $row->getMetadata(DayTree::RAW);
+                $values[] = ['label' => $label, 'raw' => is_string($stored) ? $stored : DayTree::raw($label),
+                    'value' => (float) StoredMetrics::value($first, $row->getColumns(), $isDay)];
+            }
+            usort($values, static fn (array $a, array $b): int => [$b['value'], $a['label']] <=> [$a['value'], $b['label']]);
+            $cut = count($values) > $limit;
+            $values = array_slice($values, 0, $limit);
+        }
+        return $this->pivotValuesOf[$key] = [$values, $cut];
+    }
+
     /** a row's label formatted, its stored value kept, its metrics computed, the stored columns removed */
-    private function prepare(DataTable\Row $row, ArchivedExploration $exploration, bool $isDay): void
+    public function prepare(DataTable\Row $row, ArchivedExploration $exploration, bool $isDay): void
     {
         $columns = $row->getColumns();
         $level = max(1, (int) ($columns[DayTree::LEVEL] ?? 1));
@@ -521,7 +572,7 @@ final class ArchivedReportReader
     }
 
     /** the saved sort; a distinct metric outside a day sorts by the first stored sum, a label column by the label */
-    private function sortColumn(ExplorationDefinition $definition, bool $isDay): string
+    public function sortColumn(ExplorationDefinition $definition, bool $isDay): string
     {
         $sort = $definition->sortColumn;
         if (in_array($sort, ExplorationDefinition::LABEL_COLUMNS, true)) {
@@ -538,7 +589,7 @@ final class ArchivedReportReader
         return $definition->metricIds[0] ?? 'label';
     }
 
-    private function dimension(ArchivedExploration $exploration, int $level): ?DimensionDefinition
+    public function dimension(ArchivedExploration $exploration, int $level): ?DimensionDefinition
     {
         $id = $exploration->definition->dimensionIds[$level - 1] ?? null;
         if ($id === null) {
@@ -695,10 +746,18 @@ final class ArchivedReportReader
      */
     private static function span(int $idSite, string $period, string $date): array
     {
-        $timezone = Site::getTimezoneFor($idSite);
-        $built = PeriodFactory::makePeriodFromQueryParams($timezone, $period, $date);
-        $created = substr((string) Site::getCreationDateFor($idSite), 0, 10);
-        $today = Date::factoryInTimezone('today', $timezone)->toString();
-        return [max($built->getDateStart()->toString(), $created), min($built->getDateEnd()->toString(), $today)];
+        [$first, $last] = self::days($idSite, $period, $date);
+        return [$first, min($last, Date::factoryInTimezone('today', Site::getTimezoneFor($idSite))->toString())];
+    }
+
+    /**
+     * The period's first and last day from the website's creation on, days to come included.
+     *
+     * @return array{0: string, 1: string}
+     */
+    public static function days(int $idSite, string $period, string $date): array
+    {
+        $built = PeriodFactory::makePeriodFromQueryParams(Site::getTimezoneFor($idSite), $period, $date);
+        return [max($built->getDateStart()->toString(), substr((string) Site::getCreationDateFor($idSite), 0, 10)), $built->getDateEnd()->toString()];
     }
 }

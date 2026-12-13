@@ -55,11 +55,12 @@ answered. Matomo's own scheduled email has no place for them.
 
 __Can I see a saved exploration for a long period on the exploration page?__
 Yes, when Matomo archives it (a saved table without a pivot): opened for a period longer than the page calculates
-itself, the page shows its archived result in its own table and chart, with the report's notes and a line that says
-the figures come from the archive. You can sort it and change the row limit; changing what it shows (dimensions,
-metrics, filters, segment) needs a shorter period again, which the page offers. Comparisons, the trend chart, the
-donut and "Others" are not available for such a result, and Export gives the report's figures. When the archive
-cannot answer the period yet, the page offers the exploration's report instead.
+itself, the page shows its archived result in its own table and chart, with the report's notes and a mark next to the
+period that says the figures come from the archive. You can sort it, change the row limit and switch its chart to the
+trend, with a point per day, week or month; changing what it shows (dimensions, metrics, filters, segment) needs a
+shorter period again, which the page offers. Comparisons, the donut and "Others" are not available for such a result,
+and Export gives the report's figures. When the archive cannot answer the period yet, the page offers the exploration's
+report instead.
 
 __How far back do saved reports go?__
 Matomo builds a saved exploration's report day by day in its regular archiving (core:archive), and adds up weeks,
@@ -104,12 +105,13 @@ table. If the archive holds none of the period's days yet
 but Matomo's archiving will build them, the report says so instead of asking for a shorter period. The note "The history
 of this report is being prepared" stays until Matomo's archiving has built the queued days.
 
-**Saved reports with a segment:** the archive holds a saved report for a segment only with `archive_segments = 1` and
-a segment Matomo pre-processes (in the segment editor "pre-processed (faster, requires cron)", or listed in
-`config.ini.php`); core:archive then builds it in its regular runs (with browser archiving on, Matomo also builds it
-when someone opens a period it has not archived yet, as for every report). With any other segment, and with every
-segment under the default `archive_segments = 0`, the report is calculated live from the raw data as on the
-exploration page (up to 31 days, and up to 12 months while the period has at most 200,000 visits); a longer period
+**Saved reports with a segment:** when you save an exploration, an admin of the website can tick "Also archive for this
+website's pre-processed segments". Matomo then builds the exploration once more for each of the website's
+pre-processed segments (in Matomo's segment editor "pre-processed (faster, requires cron)", or listed in
+`config.ini.php`), with its own history, and a report viewed with such a segment reads the
+archive as without one. This multiplies the archiving work of that exploration, so it is off until someone ticks it.
+For an exploration without the tick, and for any other segment, the report is calculated live from the raw data as on
+the exploration page (up to 31 days, and up to 12 months while the period has at most 200,000 visits); a longer period
 asks for a shorter one or for the report without the segment.
 Nothing is archived for such a segment, so opening one report with it never makes Matomo build every saved
 exploration of the website for that segment while the page loads.
@@ -121,8 +123,8 @@ Administrators can change this in Matomo's `config.ini.php`, section `[FeinwerkD
 |---|---|---|
 | `archive_reports` | 1 | 0: saved explorations are not archived; their reports are calculated live as on the exploration page |
 | `archive_history_months` | 6 | months built for a new or changed exploration; 0: none |
-| `archive_history_segments` | 0 | 1: the history for your pre-processed segments too (with `archive_segments = 1`; more work for core:archive) |
-| `archive_segments` | 0 | 1: build the reports for pre-processed segments too (core:archive, and browser archiving where it is on); other segments stay live |
+| `archive_history_segments` | chosen | the history for pre-processed segments too: `chosen` for the explorations whose admins ticked it, `1` for every one that `archive_segments` archives, `0` for none |
+| `archive_segments` | chosen | build the reports for pre-processed segments too (core:archive, and browser archiving where it is on): `chosen` for the explorations whose admins ticked it, `1` for every exploration, `0` for none, whatever is ticked; other segments stay live |
 | `archive_history_batch` | 5 | explorations whose history is queued per hour |
 | `archive_max_explorations_per_site` | 50 | archived explorations per website (shared ones first, then the most recently changed); 0: no limit |
 | `archive_max_rows` | 1000 | rows per day on a report's first level |

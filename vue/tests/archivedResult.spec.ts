@@ -2,7 +2,7 @@
  * Matomo - free/libre analytics platform
  * @license https://www.gnu.org/licenses/gpl-3.0.html GPL v3 or later
  */
-import { loadArchivedExploration } from '../src/api';
+import { loadArchivedExploration, loadArchivedTrend } from '../src/api';
 import { archivedExportUrl } from '../src/exportLink';
 
 const { fetch } = vi.hoisted(() => ({
@@ -33,6 +33,21 @@ describe('the archived result of a saved exploration', () => {
         sort: 'label',
         sortOrder: 'asc',
         limit: '25',
+        filter_limit: -1,
+      },
+      expect.objectContaining({ abortController: abort, createErrorNotification: false }),
+    );
+  });
+
+  it('asks its trend for the rows the page shows first', async () => {
+    const abort = new AbortController();
+    await loadArchivedTrend(7, { sort: 'nb_visits', order: 'desc' }, abort);
+    expect(fetch).toHaveBeenCalledWith(
+      {
+        method: 'FeinwerkDataExploration.getArchivedTrend',
+        idSaved: '7',
+        sort: 'nb_visits',
+        sortOrder: 'desc',
         filter_limit: -1,
       },
       expect.objectContaining({ abortController: abort, createErrorNotification: false }),
