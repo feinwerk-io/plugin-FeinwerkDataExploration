@@ -213,6 +213,41 @@ class ApiSavedExplorationsTest extends IntegrationTestCase
     }
 
     /** site admins may change a shared exploration's place, never its content */
+    /** archiving for every pre-processed segment multiplies the work of each run: an admin's choice */
+    public function testOnlyAdminsChooseTheSegments(): void
+    {
+        $chosen = '{"fwdeDims":"browser","fwdeMetrics":"nb_visits","fwdeArchiveSegments":"1"}';
+        $plain = '{"fwdeDims":"browser","fwdeMetrics":"nb_visits"}';
+        $this->as('anna', [1], [1]);
+        $this->assertRefused('FeinwerkDataExploration_ErrorSavedArchiveSegments', fn () => $this->api()->addSavedExploration(1, 'Mine', $chosen), 403);
+        $own = $this->api()->addSavedExploration(1, 'Mine', $plain)['id'];
+        // a change keeps what is stored, also when the page still knows an older choice
+        $this->api()->updateSavedExploration(1, $own, 'Mine', $chosen);
+        $this->assertArrayNotHasKey('fwdeArchiveSegments', (new SavedExplorationStore())->get($own)['state']);
+
+        FakeAccess::clearAccess(false, [1], [1], 'carla');
+        $id = $this->api()->addSavedExploration(1, 'Carla', $chosen)['id'];
+        $byName = array_column($this->api()->getSavedExplorations(1), null, 'name');
+        $this->assertTrue($byName['Carla']['archiveSegments']);
+
+        // no admin any more: the choice stays as it was, whatever the state says about it
+        $this->as('carla', [1], [1]);
+        $this->api()->updateSavedExploration(1, $id, 'Renamed', $plain);
+        $this->assertSame('1', (new SavedExplorationStore())->get($id)['state']['fwdeArchiveSegments'] ?? null);
+        $this->api()->updateSavedExploration(1, $id, 'Renamed', $chosen);
+
+        FakeAccess::clearAccess(false, [1], [1], 'carla');
+        $this->api()->updateSavedExploration(1, $id, 'Renamed', $plain);
+        $this->assertFalse($this->api()->getSavedExplorations(1)[0]['archiveSegments']);
+    }
+
+    public function testTheSegmentChoiceHasOneValue(): void
+    {
+        FakeAccess::clearAccess(false, [1], [1], 'carla');
+        $this->assertRefused('FeinwerkDataExploration_ErrorKpiSetting',
+            fn () => $this->api()->addSavedExploration(1, 'X', '{"fwdeDims":"browser","fwdeMetrics":"nb_visits","fwdeArchiveSegments":"yes"}'));
+    }
+
     public function testAdminPlacesASharedExploration(): void
     {
         $this->as('bert', [1], [1]);

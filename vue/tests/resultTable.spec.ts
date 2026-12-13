@@ -340,6 +340,29 @@ describe('result table', () => {
       expect(unmeasured.findAll('thead th.fwde-table__dimension')).toHaveLength(3);
     });
 
+    it('shortens a long title at its end and a long URL in its middle', async () => {
+      const title = 'Wanderschuh Alpin GTX | Outdoor Shop Demo';
+      const path = 'outdoor-shop-demo.example/wandern/zelte/ultraleicht/';
+      const titles = {
+        state: parseState({ fwdeDims: 'pageTitle,pageUrl', fwdeMetrics: 'nb_visits' }, CATALOG, LIMITS),
+        rows: [{ label: title, secondary_label: path, nb_visits: 9 }, { label: title, secondary_label: 'other.example/', nb_visits: 1 }],
+      };
+      const parts = (wrapper: { findAll: (s: string) => { text: () => string }[] }, n: number) => [
+        wrapper.findAll('tbody .fwde-ellipsis__head')[n].text(), wrapper.findAll('tbody .fwde-ellipsis__tail')[n].text(),
+      ];
+      const small = await phone(360, titles);
+      expect(parts(small, 0)).toEqual([title, '']);
+      expect(small.findAll('tbody .fwde-ellipsis')[0].classes()).toContain('fwde-ellipsis--long');
+      expect(parts(small, 1)[1]).not.toBe('');
+      // with room both keep their end
+      expect(parts(await phone(900, titles), 0)[1]).toBe('door Shop Demo');
+      // one dimension on a phone too
+      const one = await phone(360, {
+        state: parseState({ fwdeDims: 'pageTitle', fwdeMetrics: 'nb_visits' }, CATALOG, LIMITS), rows: titles.rows,
+      });
+      expect(parts(one, 0)).toEqual([title, '']);
+    });
+
     it('sorts by the first dimension from the joined heading, or turns round a dimension sort it shows', async () => {
       const bySecond = await phone(360, { state: { ...threeState, sort: 'secondary_label', sortOrder: 'asc' } });
       const head = bySecond.find('thead th.fwde-table__dimension');

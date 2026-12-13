@@ -2,9 +2,10 @@
   Matomo - free/libre analytics platform
   @license https://www.gnu.org/licenses/gpl-3.0.html GPL v3 or later
 
-  One dimension value in a table cell: shortened in the middle by the stylesheet, or whole (full
-  values, or opened with a tap) with break chances after "/" and before "?" and "&". A dot that
-  follows it sits inside it, glued to its last character, so no line starts with a dot.
+  One dimension value in a table cell: shortened in the middle by the stylesheet (or at its end),
+  or whole (full values, or opened with a tap) with break chances after "/" and before "?" and
+  "&". A dot that follows it sits inside it, glued to its last character, so no line starts with
+  a dot.
 -->
 <template>
   <span
@@ -44,17 +45,21 @@ export default defineComponent({
     full: { type: Boolean, default: false },
     /** a dot follows the value (in a phone's joined cell) */
     dot: { type: Boolean, default: false },
+    /** shortened at its end: in a narrow column the end of a title says less than its start */
+    cutEnd: { type: Boolean, default: false },
   },
   data() {
     return { JOIN_DOT };
   },
   computed: {
     headTail(): [string, string] {
-      return headAndTail(String(this.value));
+      return this.long && this.cutEnd
+        ? [String(this.value), '']
+        : headAndTail(String(this.value));
     },
     /** a long value (with a tail) may shrink when the table runs out of room; a short one never */
     long(): boolean {
-      return this.headTail[1] !== '';
+      return headAndTail(String(this.value))[1] !== '';
     },
     /**
      * the value's parts with a break chance between them (a short value whole), and the last

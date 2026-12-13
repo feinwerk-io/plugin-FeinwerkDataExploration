@@ -305,6 +305,7 @@
 // one size for every entry; Matomo's checkbox and radio styles would use 16px and a 25px line
 .fwde-page .fwde-list__item [type="checkbox"] + span.fwde-list__label,
 .fwde-page .fwde-list__item [type="radio"] + span.fwde-list__label,
+.fwde-page .fwde-savedialog__option [type="checkbox"] + span.fwde-list__label,
 .fwde-page .fwde-savedialog__option [type="radio"] + span.fwde-list__label {
   display: inline-block;
   height: auto;
@@ -315,7 +316,8 @@
   line-height: 20px;
 }
 
-.fwde-page .fwde-list__item [type="checkbox"]:not(:checked) + span.fwde-list__label::before {
+.fwde-page .fwde-list__item [type="checkbox"]:not(:checked) + span.fwde-list__label::before,
+.fwde-page .fwde-savedialog__option [type="checkbox"]:not(:checked) + span.fwde-list__label::before {
   margin-top: 1px;
   width: 16px;
   height: 16px;
@@ -833,6 +835,33 @@
   resize: vertical;
 }
 
+.fwde-savedialog__segments {
+  margin-top: 16px;
+}
+
+// the trend's plot while it loads, and its place when no point is archived yet
+.fwde-chart__loading {
+  min-height: 210px;
+}
+
+.fwde-page .fwde-chart__none {
+  margin: 16px 0;
+  color: @theme-color-text-light;
+}
+
+// above the setup of an archived result: what a change means there
+.fwde-page .fwde-setup__archived {
+  margin: 0;
+  color: @theme-color-text-light;
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+// under the label, beside its box
+.fwde-savedialog__segments-help {
+  padding-left: 28px;
+}
+
 .fwde-savedialog__help {
   margin: 4px 0 0;
   color: @theme-color-text-light;
@@ -903,6 +932,7 @@
 .fwde-page .fwde-savedialog__option.fwde-savedialog__option--disabled {
   cursor: not-allowed;
 
+  [type="checkbox"] + span.fwde-list__label,
   [type="radio"] + span.fwde-list__label {
     color: @theme-color-text-lighter;
   }
@@ -1419,8 +1449,11 @@
 .fwde-chart .fwde-chart__tooltip {
   display: block;
   position: absolute;
+  // as wide as its text where there is room (the chart sets the most it may take), else the text wraps
+  width: max-content;
+  // a long URL breaks instead of being cut
+  overflow-wrap: anywhere;
   pointer-events: none;
-  white-space: nowrap;
 
   .tooltip-series-color {
     background-color: currentColor;
@@ -1564,6 +1597,8 @@
 }
 
 .fwde-chart__legend .fwde-chart__swatch {
+  // round also beside a name that wraps
+  flex: none;
   width: 10px;
   height: 10px;
   border-radius: 50%;
@@ -2029,10 +2064,12 @@
   line-height: 1.3;
 }
 
-// on a phone (dimensions joined in one column) a compared column's name and dates may wrap, so a whole column fits
+// on a phone (with several dimensions joined in one column) a compared column's name and dates may wrap, so a whole column fits
 // beside the dimensions; so may the metric's name above the compared columns, which would widen them otherwise (a
 // pivot's value headings keep their own rules)
+.fwde-table table.fwde-compare__table.fwde-table__table--phone thead th.fwde-compare__column,
 .fwde-table table.fwde-compare__table.fwde-table__table--joined thead th.fwde-compare__column,
+.fwde-table table.fwde-compare__table.fwde-table__table--phone thead th.fwde-compare__group:not(.fwde-pivot__group),
 .fwde-table table.fwde-compare__table.fwde-table__table--joined thead th.fwde-compare__group:not(.fwde-pivot__group) {
   white-space: normal;
 }
@@ -2129,7 +2166,8 @@
   background-color: @theme-color-background-base;
 }
 
-.fwde-table__sort:focus:not(:hover),
+.fwde-table__sort:focus,
+.fwde-saved__manage:focus,
 .fwde-alert-link:focus:not(:hover),
 .fwde-step__remove:focus:not(:hover),
 .fwde-filters__remove:focus:not(:hover),
@@ -2197,6 +2235,22 @@
 
   [class^="icon-"] {
     font-size: 12px;
+  }
+}
+
+// the archive chip's way to a shorter period
+.fwde-page .fwde-chip__link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: @theme-color-text;
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+
+  &:focus-visible {
+    outline: 2px solid @theme-color-focus-ring;
+    outline-offset: -2px;
   }
 }
 

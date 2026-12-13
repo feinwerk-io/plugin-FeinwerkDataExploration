@@ -11,11 +11,13 @@
     v-if="keys.length === 1"
     :value="shown(keys[0])"
     :full="isFull(keys[0])"
+    :cut-end="cutEnds.includes(keys[0])"
   />
   <template v-else>
     <span class="fwde-table__first"><CellValue
       :value="shown(keys[0])"
       :full="isFull(keys[0])"
+      :cut-end="cutEnds.includes(keys[0])"
     /></span>
     <span class="fwde-table__second"><template
       v-for="(key, k) in keys.slice(1)"
@@ -23,6 +25,7 @@
     ><CellValue
       :value="shown(key)"
       :full="isFull(key)"
+      :cut-end="cutEnds.includes(key)"
       :dot="k < keys.length - 2"
     /><template v-if="k < keys.length - 2">{{ ' ' }}</template></template></span>
   </template>
@@ -48,6 +51,8 @@ export default defineComponent({
     opened: { type: Object as PropType<Record<string, boolean>>, default: () => ({}) },
     /** the host all values of a URL dimension share, by key: the cell shows the paths */
     hosts: { type: Object as PropType<Record<string, string>>, default: () => ({}) },
+    /** the keys whose long values are shortened at their end (on a phone: all but URLs) */
+    cutEnds: { type: Array as PropType<string[]>, default: () => [] },
   },
   methods: {
     shown(key: string): unknown {

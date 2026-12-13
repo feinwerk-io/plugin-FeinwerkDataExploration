@@ -21,6 +21,8 @@ export type ResultRow = Record<string, string|number>;
 /** A row of getTrend: one line (fwde_line) at one day or hour (time); rates may be null. */
 export type TrendRow = Record<string, string|number|null> & {
   time: string;
+  /** the last day of an archived result's week or month */
+  until?: string;
   fwde_line: number;
   fwde_kind?: string;
 };
@@ -119,6 +121,8 @@ export interface SavedExploration {
   canPlace?: boolean;
   /** archived by Matomo, its report covers any period */
   archived?: boolean;
+  /** chosen to be archived for the website's pre-processed segments too */
+  archiveSegments?: boolean;
   /** how far back its report reaches (tables only; null for KPI cards and funnels) */
   history?: SavedHistory|null;
 }
@@ -127,6 +131,17 @@ export interface SavedExploration {
 export interface MenuSection {
   id: string;
   name: string;
+}
+
+/** Archiving explorations for the website's pre-processed segments (Archive/SegmentChoice). */
+export interface SegmentChoice {
+  /** the instance leaves it to each exploration */
+  offered: boolean;
+  /** the user is an admin of the website */
+  canChoose: boolean;
+  /** the website's pre-processed segments, and the first names the user can see */
+  count: number;
+  names: string[];
 }
 
 export function loadSaved(): Promise<SavedExploration[]> {
@@ -263,6 +278,37 @@ export function loadArchivedExploration(
       sort: shown.sort,
       sortOrder: shown.order,
       limit: String(shown.limit),
+      filter_limit: -1,
+    },
+    { ...OPTIONS, abortController },
+  );
+}
+
+/**
+ * The first rows of that archived result over time: one entry per row and point (its first day in
+ * time, its last one in until), each from Matomo's archive of its day, week or month.
+ */
+export interface ArchivedTrend {
+  unit: 'day'|'week'|'month';
+  points: number;
+  /** points without a value because the archive lacks days in them */
+  missing: number;
+  /** points where a row is not among those the archive keeps: no value either */
+  cut: number;
+  rows: TrendRow[];
+}
+
+export function loadArchivedTrend(
+  idSaved: number,
+  shown: { sort: string, order: string },
+  abortController: AbortController,
+): Promise<ArchivedTrend> {
+  return AjaxHelper.fetch<ArchivedTrend>(
+    {
+      method: 'FeinwerkDataExploration.getArchivedTrend',
+      idSaved: String(idSaved),
+      sort: shown.sort,
+      sortOrder: shown.order,
       filter_limit: -1,
     },
     { ...OPTIONS, abortController },

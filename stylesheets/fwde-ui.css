@@ -353,3 +353,31 @@ html.fwde-sidepanel-open body {
         }
     }
 }
+
+/* The page's own focus rings, as light on the dark surface as the components' */
+.fwde-page {
+    --fwde-ui-focus: var(--theme-color-focus-ring, #0969da);
+}
+
+[data-theme-mode="dark"] .fwde-page {
+    --fwde-ui-focus: #8fc0f5;
+}
+
+@media (prefers-color-scheme: dark) {
+    [data-theme-mode="auto"] .fwde-page {
+        --fwde-ui-focus: #8fc0f5;
+    }
+}
+
+.fwde-page .fwde-table__sort:focus-visible {
+    outline: 2px solid var(--fwde-ui-focus, #0969da);
+    outline-offset: 2px;
+}
+
+/* Keyboard focus on the lists' and panels' boxes and circles: Materialize hides the input and leaves only a faint halo */
+.fwde-page .fwde-list__item input:focus-visible + .fwde-list__label,
+.fwde-page .fwde-savedialog__option input:focus-visible + .fwde-list__label {
+    outline: 2px solid var(--fwde-ui-focus, #0969da);
+    outline-offset: 2px;
+    border-radius: 2px;
+}

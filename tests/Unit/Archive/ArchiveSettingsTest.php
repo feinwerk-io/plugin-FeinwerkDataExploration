@@ -22,8 +22,8 @@ class ArchiveSettingsTest extends TestCase
         $s = ArchiveSettings::fromSection([]);
         $this->assertTrue($s->reports);
         $this->assertSame(6, $s->historyMonths);
-        $this->assertFalse($s->historySegments);
-        $this->assertFalse($s->segments);
+        $this->assertSame('chosen', $s->historySegments);
+        $this->assertSame('chosen', $s->segments);
         $this->assertSame(5, $s->historyBatch);
         $this->assertSame(50, $s->maxExplorationsPerSite);
         $this->assertSame(1000, $s->maxRows);
@@ -42,8 +42,8 @@ class ArchiveSettingsTest extends TestCase
         ]);
         $this->assertFalse($s->reports);
         $this->assertSame(12, $s->historyMonths);
-        $this->assertTrue($s->historySegments);
-        $this->assertTrue($s->segments);
+        $this->assertSame('1', $s->historySegments);
+        $this->assertSame('1', $s->segments);
         $this->assertSame(2, $s->historyBatch);
         $this->assertSame(7, $s->maxExplorationsPerSite);
         $this->assertSame(500, $s->maxRows);
@@ -51,8 +51,29 @@ class ArchiveSettingsTest extends TestCase
         $this->assertSame(60, $s->querySeconds);
         $this->assertSame(256, $s->memoryMb);
         // Matomo's INI reader may hand over PHP booleans
-        $this->assertTrue(ArchiveSettings::fromSection(['archive_segments' => true])->segments);
+        $this->assertSame('1', ArchiveSettings::fromSection(['archive_segments' => true])->segments);
+        $this->assertSame('0', ArchiveSettings::fromSection(['archive_segments' => false])->segments);
+        $this->assertSame('0', ArchiveSettings::fromSection(['archive_segments' => 'Off'])->segments);
+        $this->assertSame('chosen', ArchiveSettings::fromSection(['archive_segments' => ' Chosen '])->segments);
+        $this->assertSame('chosen', ArchiveSettings::fromSection(['archive_segments' => 'sometimes'])->segments);
         $this->assertFalse(ArchiveSettings::fromSection(['archive_reports' => 'off'])->reports);
+    }
+
+    /** the config is the upper limit, the exploration's own choice decides below it */
+    public function testWhichExplorationsAreArchivedForSegments(): void
+    {
+        $of = static fn (string $segments, string $history = 'chosen'): ArchiveSettings => ArchiveSettings::fromSection(['archive_segments' => $segments, 'archive_history_segments' => $history]);
+        $this->assertFalse($of('0')->wantsSegments(true));
+        $this->assertTrue($of('chosen')->wantsSegments(true));
+        $this->assertFalse($of('chosen')->wantsSegments(false));
+        $this->assertTrue($of('1')->wantsSegments(false));
+        // the history: never more than what the archiving runs keep up
+        $this->assertTrue($of('chosen')->wantsSegmentHistory(true));
+        $this->assertFalse($of('chosen')->wantsSegmentHistory(false));
+        $this->assertFalse($of('chosen', '0')->wantsSegmentHistory(true));
+        $this->assertFalse($of('1')->wantsSegmentHistory(false), 'every exploration is archived, the history only of the chosen ones');
+        $this->assertTrue($of('1', '1')->wantsSegmentHistory(false));
+        $this->assertFalse($of('0', '1')->wantsSegmentHistory(true), 'no history nobody reads');
     }
 
     public function testInvalidFallsBack(): void

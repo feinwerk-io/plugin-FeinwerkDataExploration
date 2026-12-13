@@ -23,15 +23,20 @@ final class ArchiveSettings
 {
     private const PLUGIN = 'FeinwerkDataExploration';
 
+    /** for the website's pre-processed segments: no exploration, those whose users chose it, or every one */
+    public const SEGMENTS_NONE = '0';
+    public const SEGMENTS_CHOSEN = 'chosen';
+    public const SEGMENTS_ALL = '1';
+
     public function __construct(
         /** archive_reports: saved explorations are archived; off, they stay live reports (31 days) */
         public readonly bool $reports = true,
         /** archive_history_months: how far back a new or changed exploration's history is filled; 0: none */
         public readonly int $historyMonths = 6,
-        /** archive_history_segments: history also for the website's pre-processed segments */
-        public readonly bool $historySegments = false,
-        /** archive_segments: records built for pre-processed segments too (archivesSegment) */
-        public readonly bool $segments = false,
+        /** archive_history_segments (SEGMENTS_*): history also for the website's pre-processed segments */
+        public readonly string $historySegments = self::SEGMENTS_CHOSEN,
+        /** archive_segments (SEGMENTS_*): records built for pre-processed segments too; the upper limit of the choice */
+        public readonly string $segments = self::SEGMENTS_CHOSEN,
         /** archive_history_batch: explorations whose history the hourly task queues per run */
         public readonly int $historyBatch = 5,
         /** archive_max_explorations_per_site: archived explorations per website; 0: no cap */
@@ -46,20 +51,39 @@ final class ArchiveSettings
     ) {
     }
 
+    /** @param bool $chosen the exploration's own choice (ArchivedExploration::$archiveSegments) */
+    public function wantsSegments(bool $chosen): bool
+    {
+        return self::allows($this->segments, $chosen);
+    }
+
+    /** the history for segments: at most for the explorations whose segments the archiving runs keep up */
+    public function wantsSegmentHistory(bool $chosen): bool
+    {
+        return $this->wantsSegments($chosen) && self::allows($this->historySegments, $chosen);
+    }
+
+    private static function allows(string $setting, bool $chosen): bool
+    {
+        return $setting === self::SEGMENTS_ALL || ($setting === self::SEGMENTS_CHOSEN && $chosen);
+    }
+
     /**
-     * Whether the archive holds the explorations for a segment: always without one; with one only with
-     * archive_segments = 1 and a segment Matomo pre-processes for the website (core:archive builds those, and with
-     * browser archiving on so does a request for an outdated period, as for every plugin). Matomo archives any other
-     * segment when someone views it, and this plugin as a whole: every archived exploration of the website would be
-     * built for it inside that request. Such segments are never archived for the explorations; their reports are
-     * calculated live. False for a segment Matomo cannot read.
+     * Whether the archive holds an exploration for a segment: always without one; with one only when the exploration is
+     * archived for segments (wantsSegments) and Matomo pre-processes the segment for the website (core:archive builds
+     * those, and with browser archiving on so does a request for an outdated period, as for every plugin). Matomo
+     * archives any other segment when someone views it, and this plugin as a whole: every archived exploration of the
+     * website would be built for it inside that request. Such segments are never archived for the explorations; their
+     * reports are calculated live. False for a segment Matomo cannot read.
+     *
+     * @param bool $chosen the exploration's own choice (ArchivedExploration::$archiveSegments)
      */
-    public function archivesSegment(int $idSite, Segment|string $segment): bool
+    public function archivesSegment(int $idSite, Segment|string $segment, bool $chosen): bool
     {
         if (is_string($segment) && trim($segment) === '') {
             return true;
         }
-        if (!$this->segments) {
+        if (!$this->wantsSegments($chosen)) {
             // no segment is held, and reading one costs a lookup of its actions
             return $segment instanceof Segment && $segment->isEmpty();
         }
@@ -91,8 +115,8 @@ final class ArchiveSettings
         return new self(
             self::flag($section, 'archive_reports', $d->reports),
             self::number($section, 'archive_history_months', $d->historyMonths, 0),
-            self::flag($section, 'archive_history_segments', $d->historySegments),
-            self::flag($section, 'archive_segments', $d->segments),
+            self::segmentChoice($section, 'archive_history_segments', $d->historySegments),
+            self::segmentChoice($section, 'archive_segments', $d->segments),
             self::number($section, 'archive_history_batch', $d->historyBatch, 1),
             self::number($section, 'archive_max_explorations_per_site', $d->maxExplorationsPerSite, 0),
             self::number($section, 'archive_max_rows', $d->maxRows, 1),
@@ -100,6 +124,20 @@ final class ArchiveSettings
             self::number($section, 'archive_query_seconds', $d->querySeconds, 1),
             self::number($section, 'archive_memory_mb', $d->memoryMb, 1)
         );
+    }
+
+    /** "chosen", or on and off as flag() reads them; anything else: the default */
+    private static function segmentChoice(array $section, string $key, string $default): string
+    {
+        $value = $section[$key] ?? null;
+        if (is_string($value) && strtolower(trim($value)) === self::SEGMENTS_CHOSEN) {
+            return self::SEGMENTS_CHOSEN;
+        }
+        if (!array_key_exists($key, $section) || self::flag($section, $key, true) !== self::flag($section, $key, false)) {
+            // not set, or neither on nor off
+            return $default;
+        }
+        return self::flag($section, $key, false) ? self::SEGMENTS_ALL : self::SEGMENTS_NONE;
     }
 
     /** on: 1, on, yes, true; off: 0, off, no, false, empty (any case; PHP booleans from Matomo's INI reader too) */

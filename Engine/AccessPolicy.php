@@ -47,6 +47,16 @@ final class AccessPolicy
         }
     }
 
+    /** Archiving an exploration for every pre-processed segment multiplies the work of each run: the website's admins. */
+    public static function canArchiveSegments(int $idSite): bool
+    {
+        try {
+            return Piwik::isUserHasAdminAccess($idSite);
+        } catch (\Throwable $e) {
+            return false;
+        }
+    }
+
     public static function canShare(int $idSite): bool
     {
         try {

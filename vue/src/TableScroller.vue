@@ -118,7 +118,9 @@ export default defineComponent({
         width: scroller.clientWidth,
       };
       this.measureSticky(scroller, layout.overflow);
-      const key = `${layout.overflow}|${layout.width}`;
+      // the table's own width too: new rows at their natural width may overflow a box that the
+      // shrunk table overflowed already
+      const key = `${layout.overflow}|${layout.width}|${scroller.scrollWidth}`;
       if (key !== this.reported) {
         this.reported = key;
         this.$emit('layout', layout);

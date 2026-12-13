@@ -229,6 +229,8 @@ class FeinwerkDataExploration extends \Piwik\Plugin
             'General_Close', 'General_Apply',
             // the funnel table names its visits column as Matomo does
             'General_ColumnNbVisits',
+            // the tooltip of a trend's week or month
+            'General_DateRangeFromTo',
             // the comparison table's total row, the rest of a cut table and the donut's last slice
             'General_Total', 'General_Others',
             // the metric list's e-commerce heading

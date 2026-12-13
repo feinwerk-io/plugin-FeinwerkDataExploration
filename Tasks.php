@@ -70,7 +70,7 @@ class Tasks extends \Piwik\Plugin\Tasks
         $settings = ArchiveSettings::fromConfig();
         $all = (new ArchivedExplorations($settings))->forAllSites();
         $queue = new HistoryQueue();
-        $queue->reconcile($all);
+        $queue->reconcile($all, $settings);
         if ($settings->reports) {
             // each website's own yesterday ends its history (patch 6.3.1 / 5.7.1)
             $queue->run($all, $settings);

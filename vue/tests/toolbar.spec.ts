@@ -60,6 +60,53 @@ describe('header', () => {
   });
 });
 
+// phones: one header line less, Export moves into the ⋮ menu
+describe('Export on a phone', () => {
+  const original = window.matchMedia;
+  const screen = (matches: boolean) => {
+    let listener: ((event: { matches: boolean }) => void)|null = null;
+    const removed: unknown[] = [];
+    window.matchMedia = ((query: string) => ({
+      matches: matches && query === '(max-width: 600px)',
+      addEventListener: (name: string, fn: (event: { matches: boolean }) => void) => { listener = fn; },
+      removeEventListener: (name: string, fn: unknown) => { removed.push(fn); },
+    })) as unknown as typeof window.matchMedia;
+    return {
+      change: (next: boolean) => listener && listener({ matches: next }),
+      removed,
+    };
+  };
+  afterEach(() => { window.matchMedia = original; });
+  const exportUrlFor = (format: string) => `export-${format}`;
+
+  it('lists CSV and TSV above "Copy link" in the ⋮ menu instead of a button of its own', async () => {
+    screen(true);
+    const toolbar = mount(ExplorationToolbar, { props: { state: { limit: 100 }, view: 'table', exportUrlFor } });
+    await toolbar.vm.$nextTick();
+    expect(toolbar.find('.fwde-button .icon-export').exists()).toBe(false);
+    await toolbar.find('.fwde-toolbar__more').trigger('click');
+    const items = toolbar.findAll('.fwde-copybox .fwde-menu__item');
+    expect(items.map((i) => i.attributes('href'))).toEqual(['export-CSV', 'export-TSV', undefined]);
+    expect(items[2].text()).toBe('FeinwerkDataExploration_CopyLink');
+    await items[0].trigger('click');
+    expect(toolbar.find('.fwde-copybox .fwde-menu__item').exists()).toBe(false);
+  });
+
+  it('keeps the Export button on wider screens and follows a turned screen', async () => {
+    const turned = screen(false);
+    const toolbar = mount(ExplorationToolbar, { props: { state: { limit: 100 }, view: 'table', exportUrlFor } });
+    await toolbar.vm.$nextTick();
+    expect(toolbar.find('.fwde-button .icon-export').exists()).toBe(true);
+    await toolbar.find('.fwde-toolbar__more').trigger('click');
+    expect(toolbar.findAll('.fwde-copybox .fwde-menu__item')).toHaveLength(1);
+    turned.change(true);
+    await toolbar.vm.$nextTick();
+    expect(toolbar.find('.fwde-button .icon-export').exists()).toBe(false);
+    toolbar.unmount();
+    expect(turned.removed).toHaveLength(1);
+  });
+});
+
 describe('toolbar of a page without table state (funnel)', () => {
   it('offers export only with an export link, i.e. once the funnel can run', () => {
     expect(mount(ExplorationToolbar).find('.fwde-menu').exists()).toBe(false);

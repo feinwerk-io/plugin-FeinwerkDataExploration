@@ -14,6 +14,7 @@ use Piwik\Piwik;
 use Piwik\Common;
 use Piwik\Plugins\FeinwerkDataExploration\Archive\ArchiveSettings;
 use Piwik\Plugins\FeinwerkDataExploration\Archive\HistoryQueue;
+use Piwik\Plugins\FeinwerkDataExploration\Archive\SegmentChoice;
 use Piwik\Plugins\FeinwerkDataExploration\Definition\ComparisonList;
 use Piwik\Plugins\FeinwerkDataExploration\Engine\AccessPolicy;
 use Piwik\Plugins\FeinwerkDataExploration\Engine\LimitsProvider;
@@ -76,6 +77,7 @@ class GetExploration extends Widget
             'hourLabels' => self::hourLabels(),
             'menuSections' => self::menuSections($idSite),
             'archiveHistoryFrom' => self::archiveHistoryFrom($idSite),
+            'segmentChoice' => SegmentChoice::forWebsite($idSite),
         ]);
     }
 

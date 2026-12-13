@@ -146,8 +146,115 @@ class HistoryQueueTest extends IntegrationTestCase
 
         $changed = $this->explorations([$this->save(1, 'deviceType')])[0];
         $queue->reconcile([$e, $changed]);
-        $queue->run([$e, $changed], new ArchiveSettings(historyMonths: 1, historySegments: true), self::TODAY);
+        $queue->run([$e, $changed], new ArchiveSettings(historyMonths: 1, historySegments: '1', segments: '1'), self::TODAY);
         $this->assertCount(2, array_unique(array_map([$this, 'segmentPart'], $this->invalidations(1, $changed))));
+    }
+
+    /** choosing the segments later fills in their history alone; the report without a segment is not being prepared */
+    public function testChoosingTheSegmentsQueuesTheirHistoryOnly(): void
+    {
+        \Piwik\ArchiveProcessor\Rules::setBrowserTriggerArchiving(false);
+        \Piwik\Plugins\SegmentEditor\API::getInstance()->add('Firefox', 'browserCode==FF', 1, true, true);
+        $id = $this->save(1);
+        $settings = new ArchiveSettings(historyMonths: 1);
+        $e = $this->explorations([$id])[0];
+        $queue = $this->queue();
+        $queue->reconcile([$e], $settings);
+        $queue->run([$e], $settings, self::TODAY);
+        $this->assertSame(['done'], array_values(array_unique(array_map([$this, 'segmentPart'], $this->invalidations()))));
+        \Piwik\Db::query('DELETE FROM ' . \Piwik\Common::prefixTable('archive_invalidations'));
+
+        $this->store->update($id, 'Exploration', ['fwdeDims' => 'browser', 'fwdeMetrics' => 'nb_visits', 'fwdeArchiveSegments' => '1'], '', true);
+        $chosen = $this->explorations([$id])[0];
+        $this->assertSame($e->version, $chosen->version, 'the history without segments is kept');
+        $queue->reconcile([$chosen], $settings);
+        $this->assertFalse($queue->isPending($id), 'the report itself waits for nothing');
+        $this->assertSame(1, $queue->run([$chosen], $settings, self::TODAY));
+        $parts = array_values(array_unique(array_map([$this, 'segmentPart'], $this->invalidations(1, $chosen))));
+        $this->assertCount(1, $parts);
+        $this->assertNotSame('done', $parts[0], 'the segment only');
+        $this->assertFalse($queue->isBuilding($chosen));
+        $this->assertTrue($queue->isBuilding($chosen, 'browserCode==FF'));
+        $this->assertFalse($queue->states(1, [$chosen])[$id]['building']);
+
+        // once: the next hourly runs queue nothing; taken back and chosen again, it starts over
+        $queue->reconcile([$chosen], $settings);
+        $this->assertSame(0, $queue->run([$chosen], $settings, self::TODAY));
+        $queue->reconcile([$e], $settings);
+        $queue->reconcile([$chosen], $settings);
+        $this->assertSame(1, $queue->run([$chosen], $settings, self::TODAY));
+    }
+
+    /** switched off for a while and on again: the days in between are filled in */
+    public function testSegmentsSwitchedOffAndOnAgainAreQueuedAgain(): void
+    {
+        \Piwik\ArchiveProcessor\Rules::setBrowserTriggerArchiving(false);
+        \Piwik\Plugins\SegmentEditor\API::getInstance()->add('Firefox', 'browserCode==FF', 1, true, true);
+        $id = $this->store->add(1, 'anna', 'Exploration', ['fwdeDims' => 'browser', 'fwdeMetrics' => 'nb_visits', 'fwdeArchiveSegments' => '1'], '', true);
+        $e = $this->explorations([$id])[0];
+        $queue = $this->queue();
+        $on = new ArchiveSettings(historyMonths: 1);
+        $off = new ArchiveSettings(historyMonths: 1, segments: ArchiveSettings::SEGMENTS_NONE);
+        $queue->reconcile([$e], $on);
+        $queue->run([$e], $on, self::TODAY);
+        $queue->reconcile([$e], $off);
+        $this->assertSame(0, $queue->run([$e], $off, self::TODAY));
+        $queue->reconcile([$e], $on);
+        $this->assertSame(1, $queue->run([$e], $on, self::TODAY));
+    }
+
+    /** the instance archives every exploration for segments: switched off and on, the days in between are filled in too */
+    public function testSegmentsOfEveryExplorationSwitchedOffAndOnAgain(): void
+    {
+        \Piwik\ArchiveProcessor\Rules::setBrowserTriggerArchiving(false);
+        \Piwik\Plugins\SegmentEditor\API::getInstance()->add('Firefox', 'browserCode==FF', 1, true, true);
+        $e = $this->explorations([$this->save(1)])[0];
+        $queue = $this->queue();
+        $all = new ArchiveSettings(historyMonths: 1, historySegments: ArchiveSettings::SEGMENTS_ALL, segments: ArchiveSettings::SEGMENTS_ALL);
+        $off = new ArchiveSettings(historyMonths: 1, segments: ArchiveSettings::SEGMENTS_NONE);
+        $queue->reconcile([$e], $all);
+        $queue->run([$e], $all, self::TODAY);
+        // an update of the plugin on such an instance (no marker yet) builds nothing again
+        \Piwik\Option::deleteLike('fw_dataexploration.archive_segments%');
+        $queue->reconcile([$e], $all);
+        $this->assertSame(0, $queue->run([$e], $all, self::TODAY));
+
+        $queue->reconcile([$e], $off);
+        $this->assertSame(0, $queue->run([$e], $off, self::TODAY));
+        $queue->reconcile([$e], $all);
+        $this->assertSame(1, $queue->run([$e], $all, self::TODAY));
+    }
+
+    /** an instance that starts to archive every exploration for segments fills in their history */
+    public function testSegmentsSwitchedOnForEveryExplorationAreQueued(): void
+    {
+        \Piwik\ArchiveProcessor\Rules::setBrowserTriggerArchiving(false);
+        \Piwik\Plugins\SegmentEditor\API::getInstance()->add('Firefox', 'browserCode==FF', 1, true, true);
+        $e = $this->explorations([$this->save(1)])[0];
+        $queue = $this->queue();
+        $chosen = new ArchiveSettings(historyMonths: 1);
+        $queue->reconcile([$e], $chosen);
+        $queue->run([$e], $chosen, self::TODAY);
+        $all = new ArchiveSettings(historyMonths: 1, historySegments: ArchiveSettings::SEGMENTS_ALL, segments: ArchiveSettings::SEGMENTS_ALL);
+        $queue->reconcile([$e], $all);
+        $this->assertSame(1, $queue->run([$e], $all, self::TODAY));
+    }
+
+    /** a new exploration with its segments chosen: one entry for both */
+    public function testANewExplorationWithSegmentsQueuesBothAtOnce(): void
+    {
+        \Piwik\ArchiveProcessor\Rules::setBrowserTriggerArchiving(false);
+        \Piwik\Plugins\SegmentEditor\API::getInstance()->add('Firefox', 'browserCode==FF', 1, true, true);
+        $settings = new ArchiveSettings(historyMonths: 1);
+        $id = $this->store->add(1, 'anna', 'Exploration', ['fwdeDims' => 'browser', 'fwdeMetrics' => 'nb_visits', 'fwdeArchiveSegments' => '1'], '', true);
+        $e = $this->explorations([$id])[0];
+        $queue = $this->queue();
+        $queue->reconcile([$e], $settings);
+        $this->assertTrue($queue->isPending($id));
+        $this->assertSame(1, $queue->run([$e], $settings, self::TODAY));
+        $this->assertCount(2, array_unique(array_map([$this, 'segmentPart'], $this->invalidations())));
+        $queue->reconcile([$e], $settings);
+        $this->assertSame(0, $queue->run([$e], $settings, self::TODAY));
     }
 
     public function testChangedVersionRequeued(): void
@@ -273,11 +380,19 @@ class HistoryQueueTest extends IntegrationTestCase
     /** a report says while its history is queued or built */
     public function testPendingNoteInTheView(): void
     {
+        $view = $this->viewWhileBuilding();
+        // in the empty table's place
+        $this->assertStringContainsString(\Piwik\Piwik::translate('FeinwerkDataExploration_ArchiveHistoryPending'), (string) $view->config->no_data_message);
+    }
+
+    /** the rendered view of a report without rows whose history is being built */
+    private function viewWhileBuilding(array $request = []): \Piwik\Plugin\ViewDataTable
+    {
         $id = $this->save(1);
         $this->queue()->reconcile($this->explorations([$id]));
         // after the hourly run the days wait for Matomo's archiving: still being prepared
         $this->queue()->run($this->explorations([$id]), new ArchiveSettings(historyMonths: 1), self::TODAY);
-        $_GET = array_merge($_GET, ['idSite' => 1, 'period' => 'month', 'date' => '2026-03-15', 'idSaved' => $id]);
+        $_GET = array_merge($_GET, ['idSite' => 1, 'period' => 'month', 'date' => '2026-03-15', 'idSaved' => $id], $request);
         try {
             Cache::getTransientCache()->flushAll();
             $view = \Piwik\ViewDataTable\Factory::build('table', 'FeinwerkDataExploration.getSavedReport', 'FeinwerkDataExploration.getSavedReport', true);
@@ -285,9 +400,18 @@ class HistoryQueueTest extends IntegrationTestCase
             $view->render();
         } finally {
             unset($_GET['idSite'], $_GET['period'], $_GET['date'], $_GET['idSaved']);
+            $_GET = array_diff_key($_GET, $request);
         }
-        // above the table, with the coverage it explains
-        $this->assertStringContainsString(\Piwik\Piwik::translate('FeinwerkDataExploration_ArchiveHistoryPending'), (string) $view->config->show_header_message);
+        return $view;
+    }
+
+    /** a search without a match in the report: Matomo's own line stays, the note stands above it */
+    public function testASearchWithoutAMatchKeepsMatomosLine(): void
+    {
+        $view = $this->viewWhileBuilding(['filter_pattern' => 'nothing like it', 'filter_column' => 'label']);
+        $pending = \Piwik\Piwik::translate('FeinwerkDataExploration_ArchiveHistoryPending');
+        $this->assertStringNotContainsString($pending, (string) $view->config->no_data_message);
+        $this->assertStringContainsString($pending, (string) $view->config->show_header_message);
     }
 
     private function queue(?callable $rawDataStart = null): HistoryQueue

@@ -31,6 +31,9 @@ final class ExplorationDefinition
     public const MAX_PIVOT_CELLS = 60;
     /** time dimensions with too many values for columns; Weekday may be the pivot (all seven days) */
     public const NO_PIVOT = ['date', 'hour'];
+
+    /** dimensions that are a time axis themselves; their stored values are in order, whatever their labels read */
+    public const TIME_DIMENSIONS = ['date', 'hour', 'weekday'];
     public const PIVOT_WEEKDAY = 'weekday';
     public const MAX_METRICS = 10;
     public const SORT_LABEL = 'label';

@@ -39,6 +39,8 @@ final class SavedExplorationRules
         'fwdeFull',
         // what the exploration is for, plain text of at most MAX_DESCRIPTION characters; never part of the page's link
         'fwdeDescription',
+        // archived for the website's pre-processed segments too: "1", absent means no; never part of the page's link
+        'fwdeArchiveSegments',
     ];
     /**
      * Matomo's reporting sections a saved exploration can have its own menu entry in:
@@ -104,6 +106,9 @@ final class SavedExplorationRules
             if ($key === 'fwdeMenu') {
                 self::checkMenu($value, 'fwdeMenu');
             }
+            if ($key === 'fwdeArchiveSegments' && $value !== '1') {
+                throw new ExplorationException('FeinwerkDataExploration_ErrorKpiSetting', [$key, '1']);
+            }
             if ($key === 'fwdeDescription' && mb_strlen($value, 'UTF-8') > self::MAX_DESCRIPTION) {
                 throw new ExplorationException('FeinwerkDataExploration_ErrorSavedDescription', ['fwdeDescription', self::MAX_DESCRIPTION]);
             }
@@ -117,6 +122,16 @@ final class SavedExplorationRules
         if ($menu !== '' && !in_array($menu, self::MENU_SECTIONS, true)) {
             throw new ExplorationException('FeinwerkDataExploration_ErrorSavedMenu', [$field, implode(', ', self::MENU_SECTIONS)]);
         }
+    }
+
+    /**
+     * Whether a saved state chooses the archive for the website's pre-processed segments.
+     *
+     * @param array<string, string> $state
+     */
+    public static function archivesSegments(array $state): bool
+    {
+        return ($state['fwdeArchiveSegments'] ?? '') === '1';
     }
 
     /**

@@ -19,6 +19,15 @@ export const NARROW_WIDTH = 600;
  */
 export const NARROW_PAGE_QUERY = '(max-width: 960px)';
 
+/**
+ * Small laptops and tablets in landscape: beside the setup column the result would be narrower
+ * than NARROW_WIDTH, so the setup starts folded there.
+ */
+export const MID_PAGE_QUERY = '(min-width: 961px) and (max-width: 1250px)';
+
+/** Phones: the result's header has room for one line of controls less. */
+export const PHONE_PAGE_QUERY = '(max-width: 600px)';
+
 /** how the chart and a narrow table join the values of a row's dimensions */
 export const LABEL_JOIN = ' · ';
 

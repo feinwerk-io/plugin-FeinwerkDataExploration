@@ -11,6 +11,7 @@
           'fwde-table__table--natural': natural,
           'fwde-table__table--full': state.fullValues,
           'fwde-table__table--joined': joined,
+          'fwde-table__table--phone': hostWraps,
         }"
       >
         <thead>
@@ -166,6 +167,7 @@
                 :full-values="state.fullValues"
                 :opened="openValues"
                 :hosts="hosts"
+                :cut-ends="cutEnds"
               />
             </td>
             <template
@@ -264,7 +266,7 @@ import {
   joinedHeading, joinsDimensions, onPhone, toggleOpened,
 } from './joinedLabels';
 import {
-  headingHosts, joinedHosts, sharedHosts, shownRows, withoutHost,
+  cutAtEnd, headingHosts, joinedHosts, sharedHosts, shownRows, withoutHost,
 } from './urlHost';
 import { anyValueCut, opensOnClick, selectingIn } from './valueCut';
 import { MAX_DIMENSIONS } from './state';
@@ -372,6 +374,9 @@ export default defineComponent({
     /** on a phone the dimensions of a row share one column (joinsDimensions) */
     joined(): boolean {
       return joinsDimensions(this.boxWidth, this.state.dimensions.length);
+    },
+    cutEnds(): string[] {
+      return cutAtEnd(onPhone(this.boxWidth), this.state.dimensions);
     },
     /** on a phone a heading's host may break, so it never sets the column's width */
     hostWraps(): boolean {

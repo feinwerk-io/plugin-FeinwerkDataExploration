@@ -5,8 +5,8 @@
 
 /**
  * Wide screens: the setup column can fold away so the result gets the whole width (the narrow
- * screens' Setup button folds it there). The choice is kept per browser; without storage the
- * setup stays shown.
+ * screens' Setup button folds it there). The choice is kept per browser. Until the user chose, it
+ * starts folded only where it would squeeze the result into the phone layout (MID_PAGE_QUERY).
  */
 const KEY = 'fwde.setupFolded';
 
@@ -18,11 +18,13 @@ export function browserStorage(): Storage|null {
   }
 }
 
-export function setupFolded(storage: Storage|null): boolean {
+/** @param squeezed the setup beside the result would leave it too narrow (MID_PAGE_QUERY) */
+export function setupFolded(storage: Storage|null, squeezed = false): boolean {
   try {
-    return !!storage && storage.getItem(KEY) === '1';
+    const choice = storage ? storage.getItem(KEY) : null;
+    return choice === null ? squeezed : choice === '1';
   } catch (e) {
-    return false;
+    return squeezed;
   }
 }
 
@@ -31,11 +33,7 @@ export function rememberSetupFolded(storage: Storage|null, folded: boolean): voi
     if (!storage) {
       return;
     }
-    if (folded) {
-      storage.setItem(KEY, '1');
-    } else {
-      storage.removeItem(KEY);
-    }
+    storage.setItem(KEY, folded ? '1' : '0');
   } catch (e) {
     // private mode or a full storage: the choice lasts for this page only
   }

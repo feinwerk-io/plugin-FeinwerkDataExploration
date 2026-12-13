@@ -15,7 +15,6 @@
       aria-haspopup="true"
       :aria-expanded="open ? 'true' : 'false'"
       :aria-label="translate('FeinwerkDataExploration_RowMenu', label)"
-      :title="translate('FeinwerkDataExploration_RowMenu', label)"
       @click="toggle"
     >
       <span
@@ -25,6 +24,7 @@
     </button>
     <ul
       v-if="open"
+      ref="list"
       class="fwde-menu__list fwde-rowmenu__list"
       :style="menuStyle"
     >
@@ -114,6 +114,16 @@ export default defineComponent({
         right: 'auto',
       };
       this.open = true;
+      this.$nextTick(() => this.keepInWindow(box));
+    },
+    /** above the button where the window ends before the menu does (scrolling would close it) */
+    keepInWindow(button: DOMRect) {
+      const list = this.$refs.list as HTMLElement|undefined;
+      if (!list || button.bottom + 4 + list.offsetHeight <= window.innerHeight - 8) {
+        return;
+      }
+      const top = Math.max(8, Math.round(button.top - 4 - list.offsetHeight));
+      this.menuStyle = { ...this.menuStyle, top: `${top}px` };
     },
     close() {
       this.open = false;

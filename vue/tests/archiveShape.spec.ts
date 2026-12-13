@@ -3,7 +3,7 @@
  * @license https://www.gnu.org/licenses/gpl-3.0.html GPL v3 or later
  */
 import {
-  archiveShape, archivedReportHint, archivedResultFits, historyLostFrom, reportPageHash, stillShowing,
+  archivable, archiveShape, archivedReportHint, archivedResultFits, historyLostFrom, reportPageHash, stillShowing,
 } from '../src/archiveShape';
 import { SavedExploration } from '../src/api';
 
@@ -22,6 +22,22 @@ const saved = (fields: Partial<SavedExploration>): SavedExploration => ({
 });
 
 // archived saved explorations: what shapes the archived data, mirroring the server's version
+describe('whether Matomo archives an exploration', () => {
+  const filter = (target: string) => ({ target, operator: 'gt', value: '1' });
+
+  it('needs a metric that adds up across days', () => {
+    expect(archivable(['nb_visits', 'nb_uniq_visitors'], [])).toBe(true);
+    expect(archivable(['nb_uniq_pageviews'], [])).toBe(true);
+    expect(archivable(['sum_daily_nb_uniq_visitors'], [])).toBe(true);
+    expect(archivable(['nb_uniq_visitors'], [])).toBe(false);
+  });
+
+  it('cannot apply a condition on unique visitors to a period', () => {
+    expect(archivable(['nb_visits'], [filter('nb_visits'), filter('label')])).toBe(true);
+    expect(archivable(['nb_visits'], [filter('nb_uniq_visitors')])).toBe(false);
+  });
+});
+
 describe('the archived shape of an exploration', () => {
   const base = { fwdeDims: 'browser', fwdeMetrics: 'nb_visits' };
 

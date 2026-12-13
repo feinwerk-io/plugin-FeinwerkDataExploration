@@ -79,6 +79,25 @@ describe('table scroller', () => {
     wrapper.unmount();
   });
 
+  it('reports a table that got wider, also when it did not fit before', async () => {
+    const wrapper = mount(TableScroller, {
+      slots: { default: '<table><tbody><tr><td>wide</td></tr></tbody></table>' },
+      attachTo: document.body,
+    });
+    const scroller = wrapper.find('.fwde-table__scroller').element as HTMLElement;
+    const reports = () => (wrapper.emitted('layout') || []).length;
+    sized(scroller, 700, 900);
+    window.dispatchEvent(new Event('resize'));
+    const before = reports();
+    window.dispatchEvent(new Event('resize'));
+    expect(reports()).toBe(before);
+    // new rows at their natural width
+    sized(scroller, 700, 1100);
+    window.dispatchEvent(new Event('resize'));
+    expect(reports()).toBe(before + 1);
+    wrapper.unmount();
+  });
+
   it('keeps the leading dimension columns in view while the table scrolls sideways', async () => {
     const wrapper = mount(TableScroller, {
       slots: {

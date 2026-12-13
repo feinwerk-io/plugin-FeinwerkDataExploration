@@ -13,10 +13,6 @@
       :aria-expanded="open ? 'true' : 'false'"
       @click="toggle"
     >
-      <span
-        class="icon-save"
-        aria-hidden="true"
-      />
       {{ translate('General_Save') }}
     </button>
     <SidePanel
@@ -197,6 +193,37 @@
             class="fwde-savedialog__note"
           >{{ translate('FeinwerkDataExploration_SavedShareNeedsWrite') }}</p>
         </fieldset>
+        <!-- archived for the website's pre-processed segments too: an admin's choice -->
+        <div
+          v-if="segmentChoice && segmentChoice.offered && saveAs !== 'kpi'
+            && (segmentChoice.canChoose || (archiveSegments && archivable))"
+          class="fwde-savedialog__segments"
+        >
+          <template v-if="segmentChoice.canChoose">
+            <label
+              class="fwde-savedialog__option"
+              :class="{ 'fwde-savedialog__option--disabled': segmentsOff }"
+            >
+              <input
+                id="fwde-savedialog-segments"
+                v-model="archiveSegments"
+                type="checkbox"
+                :disabled="segmentsOff"
+                aria-describedby="fwde-savedialog-segments-help"
+              >
+              <span class="fwde-list__label">{{
+                translate('FeinwerkDataExploration_ArchiveSegments') }}</span>
+            </label>
+            <p
+              id="fwde-savedialog-segments-help"
+              class="fwde-savedialog__help fwde-savedialog__segments-help"
+            >{{ segmentsHelp }}</p>
+          </template>
+          <p
+            v-else
+            class="fwde-savedialog__help"
+          >{{ translate('FeinwerkDataExploration_ArchiveSegmentsChosen') }}</p>
+        </div>
         <p
           v-if="error"
           class="fwde-savedialog__error"
@@ -281,7 +308,7 @@
 <script lang="ts">
 import { defineComponent, PropType } from 'vue';
 import { translate } from 'CoreHome';
-import { MenuSection, SavedExploration } from './api';
+import { MenuSection, SavedExploration, SegmentChoice } from './api';
 import { DailySumOffer } from './dailySum';
 import {
   cardDefaults, CardSettings, dialogDefaults, MAX_DESCRIPTION, savedKind,
@@ -313,6 +340,10 @@ export default defineComponent({
      * gets a menu place (its report leaves unique visitors out of long periods); null: no offer
      */
     dailySum: { type: Object as PropType<DailySumOffer|null>, default: null },
+    /** archiving for the website's pre-processed segments: who may choose it, and its work */
+    segmentChoice: { type: Object as PropType<SegmentChoice|null>, default: null },
+    /** Matomo archives a table with these metrics and filters (archiveShape archivable) */
+    archivable: { type: Boolean, default: true },
   },
   emits: ['save', 'delete', 'open', 'add-daily-sum'],
   data() {
@@ -321,6 +352,9 @@ export default defineComponent({
       name: '',
       shared: false,
       menu: '',
+      archiveSegments: false,
+      /** archived for segments as opened: the choice can be taken back and restored */
+      hadSegments: false,
       description: '',
       maxDescription: MAX_DESCRIPTION,
       confirmDelete: false,
@@ -346,6 +380,24 @@ export default defineComponent({
         return false;
       }
       return !this.metrics.length || savedKind(this.current) === this.saveAs;
+    },
+    /** nothing to archive it for (a saved choice can still be taken back) */
+    segmentsOff(): boolean {
+      return !this.hadSegments
+        && (!this.archivable || !this.segmentChoice || this.segmentChoice.count === 0);
+    },
+    segmentsHelp(): string {
+      const { count, names } = this.segmentChoice || { count: 0, names: [] };
+      if (!this.archivable) {
+        return translate('FeinwerkDataExploration_ArchiveSegmentsNotArchived');
+      }
+      if (count === 0) {
+        return translate('FeinwerkDataExploration_ArchiveSegmentsNone');
+      }
+      const named = names.length
+        ? `${count} (${names.join(', ')}${names.length < count ? ', …' : ''})`
+        : String(count);
+      return translate('FeinwerkDataExploration_ArchiveSegmentsWork', named);
     },
     kindOptions(): SegmentedOption[] {
       return [
@@ -404,6 +456,10 @@ export default defineComponent({
         this.suggestedName,
         this.canShare,
       ));
+      // a colleague's choice: an admin sees it and may keep it for the copy
+      this.hadSegments = !!this.current && !!this.current.archiveSegments
+        && (this.current.canEdit || !!this.segmentChoice?.canChoose);
+      this.archiveSegments = this.hadSegments;
       ({ saveAs: this.saveAs, card: this.card } = cardDefaults(
         this.current,
         this.metrics.map((metric) => metric.id),
@@ -485,6 +541,11 @@ export default defineComponent({
       };
       if (this.saveAs === 'kpi') {
         event.card = { ...this.card };
+      } else if (this.archiveSegments
+        && (!asNew || (this.segmentChoice?.offered && this.segmentChoice.canChoose))) {
+        // an admin's choice: others keep it on their own exploration, their copy starts without,
+        // and so does one made where the panel does not show it
+        event.archiveSegments = true;
       }
       this.$emit('save', event);
     },

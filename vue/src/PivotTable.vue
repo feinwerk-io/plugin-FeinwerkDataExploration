@@ -168,6 +168,7 @@
                 :full-values="state.fullValues"
                 :opened="openValues"
                 :hosts="hosts"
+                :cut-ends="cutEnds"
               />
             </td>
             <template
@@ -256,7 +257,7 @@ import {
   joinedHeading, joinedSortKey, joinsDimensions, onPhone, toggleOpened,
 } from './joinedLabels';
 import {
-  headingHosts, joinedHosts, sharedHosts, shownRows, withoutHost,
+  cutAtEnd, headingHosts, joinedHosts, sharedHosts, shownRows, withoutHost,
 } from './urlHost';
 import {
   anyValueCut, breakParts, opensOnClick, selectingIn,
@@ -304,6 +305,8 @@ export default defineComponent({
       openValues: {} as Record<string, boolean>,
       /** the scroller's last width */
       boxWidth: 0,
+      /** the table is wider than its box (the scroller reports it) */
+      scrolls: false,
     };
   },
   watch: {
@@ -380,6 +383,9 @@ export default defineComponent({
     joined(): boolean {
       return joinsDimensions(this.boxWidth, this.state.dimensions.length);
     },
+    cutEnds(): string[] {
+      return cutAtEnd(onPhone(this.boxWidth), this.state.dimensions);
+    },
     /** on a phone a heading's host may break, so it never sets the column's width */
     hostWraps(): boolean {
       return onPhone(this.boxWidth);
@@ -440,9 +446,10 @@ export default defineComponent({
         groups.push({ key: 'p_others', title: translate('General_Others'), metrics: others });
       }
       const totalGroup = { key: 'total', title: translate('General_Total'), metrics: this.metrics };
-      // on a phone the Total comes right after the dimensions, so it is in view beside them
+      // the rows are sorted by the Total: on a phone, and wherever the table scrolls sideways, it
+      // comes right after the dimensions, so it is in view beside them
       const phone = this.boxWidth > 0 && this.boxWidth < NARROW_WIDTH;
-      return phone ? [totalGroup, ...groups] : [...groups, totalGroup];
+      return phone || this.scrolls ? [totalGroup, ...groups] : [...groups, totalGroup];
     },
     /** what each count's bar is measured against: its column's largest value */
     barMaxima(): Record<string, number> {
@@ -514,6 +521,7 @@ export default defineComponent({
         this.holdCut = false;
       }
       this.boxWidth = layout.width;
+      this.scrolls = layout.overflow;
       this.$nextTick(this.measureCut);
     },
     isLong(value: unknown): boolean {

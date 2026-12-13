@@ -9,13 +9,17 @@
 
 namespace Piwik\Plugins\FeinwerkDataExploration\SavedReport;
 
-use Piwik\API\Request;
 use Piwik\DataTable;
 use Piwik\Plugins\FeinwerkDataExploration\API;
+use Piwik\Plugins\FeinwerkDataExploration\Archive\ArchivedExploration;
+use Piwik\Plugins\FeinwerkDataExploration\Archive\ArchivedExplorations;
+use Piwik\Plugins\FeinwerkDataExploration\Archive\ArchivedTrend;
 use Piwik\Plugins\FeinwerkDataExploration\Archive\ArchiveSettings;
+use Piwik\Plugins\FeinwerkDataExploration\Archive\CombinationReader;
+use Piwik\Plugins\FeinwerkDataExploration\Archive\StoredMetrics;
+use Piwik\Plugins\FeinwerkDataExploration\Archive\StoredRow;
 use Piwik\Plugins\FeinwerkDataExploration\Catalog\DimensionCatalog;
 use Piwik\Plugins\FeinwerkDataExploration\Catalog\DimensionDefinition;
-use Piwik\Plugins\FeinwerkDataExploration\Catalog\MetricCatalog;
 use Piwik\Plugins\FeinwerkDataExploration\Definition\ExplorationDefinition;
 use Piwik\Plugins\FeinwerkDataExploration\Engine\ExplorationException;
 use Piwik\Plugins\FeinwerkDataExploration\Saved\ReportVisibility;
@@ -24,97 +28,82 @@ use Piwik\Plugins\FeinwerkDataExploration\Saved\SavedReportTable;
 /**
  * A saved exploration's archived result in the rows of the exploration page's own table (getExploration's shape), for
  * a period longer than the page explores. It reads Matomo's report of the exploration (getSavedReport), so the source,
- * the fallbacks and the notes are the report's own: first its first level as a plain call (its refusals keep their
- * class and HTTP code, its table says what answered), then every level flat. Each row becomes a combination again: one
- * label per dimension from the stored values, the segment of all its dimensions (Matomo's flat rows carry only the
- * first level's), no "Others" rows of a level the archive cut, sorted and cut as asked. A period the report answers
- * from the raw data is no archived result and is refused.
+ * the fallbacks and the notes are the report's own: its first level as a plain call (its refusals keep their class and
+ * HTTP code, its table says what answered). The combinations then come from that archive's stored tables at once
+ * (CombinationReader), as many as the page shows, in its sort: one label per dimension, the segment of all of them, no
+ * "Others" rows of a level the archive cut. Its first rows over time come from the archives of the days, weeks or months
+ * in the period (trend). A period the report answers from the raw data is no archived result and is refused.
  */
 class ArchivedResult
 {
     /** the stored value of each level, as the archived report's rows and the exploration page's rows carry them */
     private const STORED = ['fwde_value', 'fwde_value2', 'fwde_value3'];
 
-    /**
-     * the most nested reads a flat read may make: Matomo's flattener asks the report for each row with a next level,
-     * two API calls of some 20 to 30 ms each whose memory stays until the request ends (on a large website a
-     * three-level exploration needs thousands of them and runs out of memory); 100 keeps the flat read within a few
-     * seconds
-     */
-    public const MAX_NESTED_READS = 100;
-
-    /** the bound in use (tests lower it) */
-    public static int $maxNestedReads = self::MAX_NESTED_READS;
-
-    public function __construct(private readonly DimensionCatalog $dimensions, private readonly MetricCatalog $metrics)
+    public function __construct(private readonly DimensionCatalog $dimensions)
     {
-    }
-
-    /**
-     * The report calls the flat read of a first level makes at most: one per row with a next level, and with three
-     * levels one per row of each of those (at most the archive's rows per sub table, its "Others" row and the table
-     * itself), since the second level's rows are unknown before reading them.
-     */
-    public static function nestedReads(DataTable $first, int $levels, int $rowsPerSubtable): int
-    {
-        if ($levels < 2) {
-            return 0;
-        }
-        $withNext = 0;
-        foreach ($first->getRows() as $row) {
-            if ($row->getIdSubDataTable() !== null) {
-                $withNext++;
-            }
-        }
-        return $levels >= 3 ? $withNext * ($rowsPerSubtable + 2) : $withNext;
     }
 
     /**
      * @return array{source: string, rows: list<array<string, mixed>>, leftOut: list<string>, notes: list<array<string, mixed>>}
      * @throws ExplorationException 400 (ErrorArchivedResultLive, naming period) when the report answers the period from
-     *                              the raw data; 400 (ErrorArchivedResultTooWide, naming idSaved) when its flat read
-     *                              would need more nested reads than $maxNestedReads; the report's own refusals unchanged
+     *                              the raw data; the report's own refusals unchanged
      */
     public function read(int $idSite, string $period, string $date, int $idSaved, ExplorationDefinition $definition): array
+    {
+        [$first, $archived, $leftOut, $answered] = self::answer($idSite, $period, $date, $idSaved, $definition);
+        $dimensions = [];
+        foreach ($definition->dimensionIds as $id) {
+            $dimensions[] = $this->dimensions->get($idSite, $id);
+        }
+
+        // the archive that answered the report
+        [$fromPeriod, $fromDate, $segment] = $first->getMetadata(SavedReportTable::ARCHIVE_SOURCE);
+        $combinations = (new CombinationReader($this->dimensions))->best($archived, $fromPeriod, $fromDate, $segment, $definition, $definition->limit);
+
+        return [
+            'source' => 'archive',
+            'rows' => array_map(fn (StoredRow $row): array => $this->row($row, $dimensions, $answered, $idSite, $fromPeriod === 'day'), $combinations),
+            'leftOut' => $leftOut,
+            'notes' => ProcessedReportNotes::notesOf($idSite, $idSaved, $period, $date, $first)['notes'] ?? [],
+        ];
+    }
+
+    /**
+     * The table's first rows over time, from the archives of the period's days, weeks or months (ArchivedTrend).
+     *
+     * @param int $lines the number of rows
+     * @return array{unit: string, points: int, missing: int, cut: int, rows: list<array<string, int|float|string|null>>}
+     * @throws ExplorationException as read()
+     */
+    public function trend(int $idSite, string $period, string $date, int $idSaved, ExplorationDefinition $definition, int $lines): array
+    {
+        [$first, $archived, , $answered] = self::answer($idSite, $period, $date, $idSaved, $definition);
+        $source = $first->getMetadata(SavedReportTable::ARCHIVE_SOURCE);
+        // a point without an archive must not be judged by the request's segment, which is not the trend's
+        return self::withOwnRequest(fn () => (new ArchivedTrend($this->dimensions))
+            ->read($archived, $period, $date, $source, $definition, $answered, $lines));
+    }
+
+    /**
+     * The report's first level when its archive answers the period, the archived exploration, and the metrics the archive
+     * leaves out and answers.
+     *
+     * @return array{0: DataTable, 1: ArchivedExploration, 2: list<string>, 3: list<string>}
+     */
+    private static function answer(int $idSite, string $period, string $date, int $idSaved, ExplorationDefinition $definition): array
     {
         $owner = ReportVisibility::currentContext()['owner'];
         $first = self::withOwnRequest(static fn () => API::getInstance()->getSavedReport($idSite, $period, $date, $idSaved, '', 0, $owner));
         if (!self::fromArchive($first)) {
             throw new ExplorationException('FeinwerkDataExploration_ErrorArchivedResultLive', ['period']);
         }
+        $archived = ArchivedExplorations::cachedFind($idSite, $idSaved, ArchiveSettings::fromConfig());
+        if ($archived === null) {
+            throw new ExplorationException('FeinwerkDataExploration_ErrorNoArchivedResult', ['idSaved']);
+        }
         /** @var DataTable $first */
-        if (self::nestedReads($first, count($definition->dimensionIds), ArchiveSettings::fromConfig()->maxRowsSubtable) > self::$maxNestedReads) {
-            throw new ExplorationException('FeinwerkDataExploration_ErrorArchivedResultTooWide', ['idSaved']);
-        }
         $leftOut = array_values(array_intersect($definition->metricIds, (array) ($first->getMetadata(SavedReportTable::LEFT_OUT) ?: [])));
-        $answered = array_values(array_diff($definition->metricIds, $leftOut));
-        // the report keeps the archive as the period's source now, so every level of the flat read follows it
-        $flat = self::withOwnRequest(static fn () => Request::processRequest('FeinwerkDataExploration.getSavedReport', [
-            'idSite' => $idSite, 'period' => $period, 'date' => $date, 'idSaved' => $idSaved, 'segment' => '', 'fwReportOwner' => $owner,
-            'format' => 'original', 'format_metrics' => 0, 'flat' => 1, 'filter_limit' => -1,
-        ], []));
-        if (!self::fromArchive($flat)) {
-            throw new ExplorationException('FeinwerkDataExploration_ErrorArchivedResultLive', ['period']);
-        }
-        $dimensions = [];
-        foreach ($definition->dimensionIds as $id) {
-            $dimensions[] = $this->dimensions->get($idSite, $id);
-        }
-
-        $rows = [];
-        foreach ($flat->getRows() as $key => $row) {
-            if ($key === DataTable::ID_SUMMARY_ROW || $row->getMetadata('is_summary')) {
-                continue;
-            }
-            $rows[] = $this->row($row->getColumns(), $row->getMetadata(), $dimensions, $answered, $idSite);
-        }
-
-        return [
-            'source' => 'archive',
-            'rows' => array_slice(self::sorted($rows, $definition, $answered), 0, $definition->limit),
-            'leftOut' => $leftOut,
-            'notes' => ProcessedReportNotes::notesOf($idSite, $idSaved, $period, $date, $first)['notes'] ?? [],
-        ];
+        return [$first, $archived, $leftOut, array_values(array_diff($definition->metricIds, $leftOut))];
     }
 
     /** a single table the archive answered (several periods, or a live answer, are none) */
@@ -130,19 +119,19 @@ class ArchivedResult
      *
      * @param list<DimensionDefinition|null> $dimensions
      */
-    private function row(array $columns, array $meta, array $dimensions, array $answered, int $idSite): array
+    private function row(StoredRow $stored, array $dimensions, array $answered, int $idSite, bool $isDay): array
     {
         $row = [];
         $segments = [];
-        $stored = [];
+        $values = [];
         $empty = [];
+        $path = $stored->path();
         foreach ($dimensions as $i => $dimension) {
-            $raw = $meta[self::STORED[$i]] ?? null;
-            $raw = $raw === null ? null : (string) $raw;
+            $raw = $path[$i] ?? null;
             $row[ExplorationDefinition::LABEL_COLUMNS[$i]] = $dimension !== null ? $dimension->formatLabel($raw, $idSite) : (string) $raw;
             $segments[] = $dimension !== null ? $dimension->segmentFor($raw) : null;
             if ($raw !== null && $dimension !== null && !$dimension->filtersByLabel()) {
-                $stored[self::STORED[$i]] = $raw;
+                $values[self::STORED[$i]] = $raw;
             }
             if ($raw === null || $raw === '') {
                 $empty[] = ExplorationDefinition::LABEL_COLUMNS[$i];
@@ -151,33 +140,15 @@ class ArchivedResult
         if (!in_array(null, $segments, true)) {
             $row['segment'] = implode(';', $segments);
         }
-        $row += $stored;
+        $row += $values;
         if ($empty !== []) {
             $row['fwde_no_value'] = true;
             $row['fwde_empty_labels'] = $empty;
         }
         foreach ($answered as $metric) {
-            $row[$metric] = $columns[$metric] ?? 0;
+            $row[$metric] = StoredMetrics::value($metric, $stored->columns, $isDay) ?? 0;
         }
         return $row;
-    }
-
-    /** sorted by the saved sort, or by the first answered metric when the archive left that one out */
-    private static function sorted(array $rows, ExplorationDefinition $definition, array $answered): array
-    {
-        $column = in_array($definition->sortColumn, $answered, true) || in_array($definition->sortColumn, ExplorationDefinition::LABEL_COLUMNS, true)
-            ? $definition->sortColumn : ($answered[0] ?? '');
-        if ($column === '') {
-            return $rows;
-        }
-        $direction = $definition->sortOrder === 'asc' ? 1 : -1;
-        usort($rows, static function (array $a, array $b) use ($column, $direction): int {
-            $x = $a[$column] ?? null;
-            $y = $b[$column] ?? null;
-            $order = is_numeric($x) && is_numeric($y) ? ((float) $x <=> (float) $y) : strcmp((string) $x, (string) $y);
-            return $order * $direction;
-        });
-        return $rows;
     }
 
     /**

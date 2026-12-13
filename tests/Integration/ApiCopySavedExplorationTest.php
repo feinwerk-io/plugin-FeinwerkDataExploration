@@ -85,6 +85,26 @@ class ApiCopySavedExplorationTest extends IntegrationTestCase
         $this->assertSame("Spring campaign\nlanding pages", $this->onlySaved(2)['state']['fwdeDescription'] ?? null);
     }
 
+    /** the choice to archive for segments travels to a website that has pre-processed ones, for its admins */
+    public function testTheSegmentChoiceTravelsWhereItWorks(): void
+    {
+        FakeAccess::clearAccess(false, [1, 2, 3], [1, 2, 3], 'anna');
+        $state = json_encode(['fwdeDims' => 'browser', 'fwdeMetrics' => 'nb_visits', 'fwdeArchiveSegments' => '1']);
+        $id = $this->api()->addSavedExploration(1, 'Browsers', $state)['id'];
+        $this->api()->copySavedExploration(1, $id, [2]);
+        $this->assertArrayNotHasKey('fwdeArchiveSegments', $this->onlySaved(2)['state'], 'no pre-processed segment there');
+
+        \Piwik\Config::getInstance()->Segments = ['Segments' => ['countryCode!=xy']];
+        \Piwik\Cache::flushAll();
+        try {
+            $this->api()->copySavedExploration(1, $id, [3]);
+        } finally {
+            \Piwik\Config::getInstance()->Segments = ['Segments' => []];
+            \Piwik\Cache::flushAll();
+        }
+        $this->assertSame('1', $this->onlySaved(3)['state']['fwdeArchiveSegments'] ?? null);
+    }
+
     public function testSharedOnlyWithWriteAccess(): void
     {
         $this->as('anna', [1, 2, 3], [1, 2]);

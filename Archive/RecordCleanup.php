@@ -15,7 +15,8 @@ use Piwik\Plugins\SitesManager\Model as SitesModel;
 
 /**
  * Removes the archive records no saved exploration reads any more: an older version's or a deleted
- * exploration's, never a current record, never another plugin's. Per archive table and website it takes the website's
+ * exploration's, and in a segment's archives those of an exploration whose users did not choose segments (any more),
+ * while the instance leaves them the choice; never a current record, never another plugin's. Per archive table and website it takes the website's
  * archive ids (Matomo's index on idsite) in chunks and deletes only the plugin's saved-exploration names among them
  * whose record is not current (a record's sub table rows "<name>_chunk_X_Y" belong to it), at most $maxRows rows per
  * run. Weekly in command line runs (Tasks::archiveCleanup), never in a web request.
@@ -37,14 +38,20 @@ final class RecordCleanup
      * @param list<int>|null $idSites the websites to scan (null: every website)
      * @return int the rows deleted
      */
-    public function run(array $current, int $maxRows = 10000, array $keepAll = [], ?array $idSites = null): int
+    public function run(array $current, int $maxRows = 10000, array $keepAll = [], ?array $idSites = null, ?ArchiveSettings $settings = null): int
     {
+        $settings ??= ArchiveSettings::fromConfig();
         $idSites ??= array_map('intval', (new SitesModel())->getSitesId());
         $keepAll = array_flip(array_map('intval', $keepAll));
+        // per website, the records of its archives without a segment (0) and with one (1)
         $keep = [];
         foreach ($current as $exploration) {
             foreach ([$exploration->recordName(), $exploration->markerName(), $exploration->incompleteRawName(), $exploration->pivotTotalsName(), $exploration->memoryRefusedName()] as $name) {
-                $keep[$exploration->idSite][] = $name;
+                $keep[$exploration->idSite][0][] = $name;
+                // switched off for the instance (archive_segments = 0): their history may be gone for good, it stays
+                if ($exploration->archiveSegments || $settings->segments !== ArchiveSettings::SEGMENTS_CHOSEN) {
+                    $keep[$exploration->idSite][1][] = $name;
+                }
             }
         }
         $blobTables = array_flip(ArchiveTableCreator::getTablesArchivesInstalled(ArchiveTableCreator::BLOB_TABLE));
@@ -53,40 +60,53 @@ final class RecordCleanup
             $blobTable = str_replace('archive_numeric_', 'archive_blob_', $numericTable);
             $tables = isset($blobTables[$blobTable]) ? [$numericTable, $blobTable] : [$numericTable];
             foreach ($idSites as $idSite) {
-                $ids = array_map('intval', array_column(Db::fetchAll(
-                    'SELECT idarchive FROM ' . $numericTable . " WHERE idsite = ? AND name LIKE 'done%'",
-                    [(int) $idSite]
-                ), 'idarchive'));
-                $kept = array_flip($keep[(int) $idSite] ?? []);
-                foreach (array_chunk($ids, self::CHUNK) as $chunk) {
-                    foreach ($tables as $table) {
-                        $remaining = $maxRows - $deleted;
-                        if ($remaining <= 0) {
-                            return $deleted;
-                        }
-                        $in = implode(', ', $chunk);
-                        // Matomo keeps a record's sub tables in "<name>_chunk_X_Y" rows: decided by the record they belong to
-                        $gone = [];
-                        foreach (Db::fetchAll('SELECT DISTINCT name FROM ' . $table . ' WHERE idarchive IN (' . $in . ') AND name LIKE ?', [self::NAME_PATTERN]) as $row) {
-                            $name = (string) $row['name'];
-                            if (isset($kept[self::recordOf($name)])) {
-                                continue;
+                $ids = [[], []];
+                foreach (Db::fetchAll('SELECT idarchive, name FROM ' . $numericTable . " WHERE idsite = ? AND name LIKE 'done%'", [(int) $idSite]) as $row) {
+                    // "done" or "done.<plugin>", with the segment's hash after "done" for a segment
+                    $ids[preg_match('/^done[0-9a-f]{32}/', (string) $row['name'])][] = (int) $row['idarchive'];
+                }
+                foreach ($ids as $segmented => $archives) {
+                    $kept = array_flip($keep[(int) $idSite][$segmented] ?? []);
+                    foreach (array_chunk($archives, self::CHUNK) as $chunk) {
+                        foreach ($tables as $table) {
+                            if ($maxRows - $deleted <= 0) {
+                                return $deleted;
                             }
-                            if (preg_match('/^FeinwerkDataExploration_saved(\d+)_/', $name, $m) === 1 && isset($keepAll[(int) $m[1]])) {
-                                continue;
-                            }
-                            $gone[] = $name;
+                            $deleted += $this->deleteFrom($table, implode(', ', $chunk), $kept, $keepAll, $maxRows - $deleted);
                         }
-                        if ($gone === []) {
-                            continue;
-                        }
-                        $sql = 'DELETE FROM ' . $table . ' WHERE idarchive IN (' . $in . ') AND name IN ('
-                            . implode(', ', array_fill(0, count($gone), '?')) . ') LIMIT ' . (int) $remaining;
-                        $deleted += Db::query($sql, $gone)->rowCount();
                     }
                 }
             }
         }
         return $deleted;
+    }
+
+    /**
+     * Deletes the saved explorations' records among these archives that are not kept, at most $limit rows.
+     *
+     * @param string $in archive ids, comma separated
+     * @param array<string, int> $kept record names that stay
+     * @param array<int, int> $keepAll explorations whose every record stays
+     */
+    private function deleteFrom(string $table, string $in, array $kept, array $keepAll, int $limit): int
+    {
+        // Matomo keeps a record's sub tables in "<name>_chunk_X_Y" rows: decided by the record they belong to
+        $gone = [];
+        foreach (Db::fetchAll('SELECT DISTINCT name FROM ' . $table . ' WHERE idarchive IN (' . $in . ') AND name LIKE ?', [self::NAME_PATTERN]) as $row) {
+            $name = (string) $row['name'];
+            if (isset($kept[self::recordOf($name)])) {
+                continue;
+            }
+            if (preg_match('/^FeinwerkDataExploration_saved(\d+)_/', $name, $m) === 1 && isset($keepAll[(int) $m[1]])) {
+                continue;
+            }
+            $gone[] = $name;
+        }
+        if ($gone === []) {
+            return 0;
+        }
+        $sql = 'DELETE FROM ' . $table . ' WHERE idarchive IN (' . $in . ') AND name IN ('
+            . implode(', ', array_fill(0, count($gone), '?')) . ') LIMIT ' . $limit;
+        return Db::query($sql, $gone)->rowCount();
     }
 }

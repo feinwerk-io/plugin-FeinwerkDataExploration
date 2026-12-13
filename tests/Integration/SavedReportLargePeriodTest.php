@@ -402,15 +402,11 @@ class SavedReportLargePeriodTest extends IntegrationTestCase
             $limits = new Limits(maxDays: 7, longPeriodVisits: 1);
         });
 
-        $header = (string) $this->view($id)->config->show_header_message;
-        $this->assertStringContainsString(Piwik::translate('FeinwerkDataExploration_ArchiveHistoryPending'), $header);
-        $this->assertStringContainsString("holds 0 of the period's", $header, 'with the coverage it explains');
-        // the figures lack days: a warning in Matomo's yellow alert; that the history is being built is information,
-        // in Matomo's info alert (the plain header message is light grey, too faint to read)
-        // (preg_match: PHPUnit 8.5, Matomo 5's runner, has no assertMatchesRegularExpression)
-        $this->assertSame(1, preg_match('#^<div class="alert alert-info">[^<]*'
-            . preg_quote(Piwik::translate('FeinwerkDataExploration_ArchiveHistoryPending'), '#')
-            . '[^<]*</div><div class="alert alert-warning">[^<]*holds 0 of the period\'s[^<]*</div>$#', $header), $header);
+        // the table is empty: the one box stands in its place, instead of Matomo's "There is no data for this report."
+        $config = $this->view($id)->config;
+        $this->assertSame('', (string) $config->show_header_message);
+        // once: "holds 0 of the period's 31 days" would say the same again
+        $this->assertSame('<div class="alert alert-info">' . Piwik::translate('FeinwerkDataExploration_ArchiveHistoryPending') . '</div>', (string) $config->no_data_message);
     }
 
     public function testATooLargePeriodWithNothingArchivedSaysTheReportIsNotArchivedYet(): void

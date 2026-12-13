@@ -139,7 +139,10 @@ class SavedReportRawCoverageTest extends IntegrationTestCase
         $id = $this->save();
         $this->deleteRaw('2026-03-01 00:00:00', '2026-03-11 00:00:00');
 
-        $message = (string) $this->view($id, 'range', '2026-03-01,2026-03-10')->config->show_header_message;
+        // an empty table: the note stands in its place, instead of Matomo's "There is no data for this report."
+        $config = $this->view($id, 'range', '2026-03-01,2026-03-10')->config;
+        $this->assertSame('', (string) $config->show_header_message);
+        $message = (string) $config->no_data_message;
         $this->assertStringContainsString('There is no raw data for this period, so the table is empty.', $message);
         $this->assertStringNotContainsString('too low', $message);
     }
