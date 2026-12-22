@@ -137,6 +137,7 @@
                   'fwde-compare__cell': true,
                   'fwde-compare__group-start': n === 0,
                 }"
+                v-bind="columnErrors[n] ? {} : fewMark(total, metric.key, n)"
               >{{ columnErrors[n] ? '' : value(total, metric.key, n) }}</td>
             </template>
             <td class="fwde-table__menu" />
@@ -186,10 +187,14 @@
                 :style="barStyle(row, metric.key, n) || undefined"
               >
                 <template v-if="!columnErrors[n]">
-                  <span class="fwde-compare__value">{{ value(row, metric.key, n) }}</span>
+                  <span
+                    class="fwde-compare__value"
+                    v-bind="fewMark(row, metric.key, n)"
+                  >{{ value(row, metric.key, n) }}</span>
                   <span
                     v-if="extra(row, metric.key, column, n)"
                     class="fwde-compare__extra"
+                    v-bind="fewChangeMark(row, metric.key, n)"
                   >{{ extra(row, metric.key, column, n) }}</span>
                 </template>
               </td>
@@ -217,6 +222,10 @@
       v-if="totalsNote"
       class="fwde-table__overcount fwde-table__totals-note"
     >{{ translate('FeinwerkDataExploration_TotalsNumberConditions') }}</p>
+    <p
+      v-if="marksFewVisits"
+      class="fwde-table__overcount fwde-table__few-note"
+    >{{ translate('FeinwerkDataExploration_FewVisitsNote', String(FEW_VISITS)) }}</p>
     <p class="fwde-table__footer">
       {{ translate(rowCountKey(dataRows.length), formatNumber(dataRows.length)) }}
       <!-- the row limit, put here by the page -->
@@ -241,6 +250,9 @@ import { defineComponent, PropType } from 'vue';
 import {
   ComparisonsStoreInstance, Matomo, NumberFormatter, translate,
 } from 'CoreHome';
+import {
+  changeFewVisits, FEW_VISITS, fewVisitsMark, hasFewVisits, rateFewVisits,
+} from './fewVisits';
 import { hasShare } from './metricMeta';
 import { Catalog, ComparisonColumn, ExplorationState } from './types';
 import { ResultRow } from './api';
@@ -313,6 +325,7 @@ export default defineComponent({
   data() {
     return {
       MAX_DIMENSIONS,
+      FEW_VISITS,
       /** two dimensions: the first at its natural width while the table fits */
       roomy: true,
       /** the scroller's last width; a shrunk table tries again only when it widens */
@@ -438,6 +451,16 @@ export default defineComponent({
     total(): ResultRow|null {
       return this.rows.find((row) => row.fwde_total) || null;
     },
+    /** a rate or change in grey is in the table: the line below says what grey means */
+    marksFewVisits(): boolean {
+      const suffixes = this.columns.map((column, n) => (n === 0 ? '' : `__c${n}`))
+        .filter((suffix, n) => !this.columnErrors[n]);
+      // the total row shows no changes
+      return hasFewVisits(this.dataRows, this.state.metrics, suffixes)
+        || (this.total !== null && suffixes.some((suffix) => this.state.metrics.some((metric) => (
+          rateFewVisits(this.total as ResultRow, metric, suffix) !== null
+        ))));
+    },
     /** the total row and the shares count the rows a number condition hides: say so */
     totalsNote(): boolean {
       return this.total !== null && hasNumberCondition(this.state.filters);
@@ -505,9 +528,21 @@ export default defineComponent({
       }
       return formatMetric(metric, Number(raw), this.formatters);
     },
+    /** grey with the reason on hover when few visits are behind a rate */
+    fewMark(row: ResultRow, metric: string, n: number) {
+      return fewVisitsMark(rateFewVisits(row, metric, n === 0 ? '' : `__c${n}`), translate);
+    },
+    /** the same for a change: the visits it rests on (changeFewVisits) */
+    fewChangeMark(row: ResultRow, metric: string, n: number) {
+      return fewVisitsMark(changeFewVisits(row, metric, n), translate);
+    },
+    /** a column of another period shows the change against it, every other one its shares */
+    isChange(column: ComparisonColumn): boolean {
+      return column.kind === 'period' || column.kind === 'both';
+    },
     /** the share (own and segment columns, counts and sums) or the change (period columns) */
     extra(row: ResultRow, metric: string, column: ComparisonColumn, n: number): string {
-      if (column.kind === 'period' || column.kind === 'both') {
+      if (this.isChange(column)) {
         const change = row[changeKey(metric, n)];
         if (change === null || change === undefined) {
           return '';

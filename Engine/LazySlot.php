@@ -20,6 +20,7 @@ use Piwik\Container\StaticContainer;
 final class LazySlot
 {
     private ?Lock $lock = null;
+    private float $waited = 0.0;
 
     public function __construct(private readonly Limits $limits, private readonly ?ConcurrencyGate $gate = null)
     {
@@ -29,10 +30,18 @@ final class LazySlot
     public function acquire(): void
     {
         if ($this->lock === null) {
+            $started = microtime(true);
             $this->lock = ($this->gate ?? StaticContainer::get(ConcurrencyGate::class))->acquire($this->limits);
+            $this->waited += microtime(true) - $started;
             return;
         }
         $this->lock->expireLock(ConcurrencyGate::ttl($this->limits));
+    }
+
+    /** Seconds this request has waited for its turn so far. */
+    public function waited(): float
+    {
+        return $this->waited;
     }
 
     public function release(): void

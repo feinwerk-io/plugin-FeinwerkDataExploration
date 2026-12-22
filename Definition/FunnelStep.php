@@ -17,9 +17,6 @@ use Piwik\Piwik;
  */
 final class FunnelStep
 {
-    public const TYPES = [
-        'pageUrl', 'pageTitle', 'eventCategory', 'eventAction', 'eventName', 'siteSearch', 'download', 'outlink', 'goal', 'anyGoal',
-    ];
     /** Matomo stores these URLs without scheme and "www." (log_action.url_prefix) */
     public const URL_TYPES = ['pageUrl', 'download', 'outlink'];
     public const GOAL_TYPES = ['goal', 'anyGoal'];

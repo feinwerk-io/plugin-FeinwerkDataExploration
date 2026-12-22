@@ -110,24 +110,63 @@ final class SavedExplorationStore
         );
     }
 
+    /**
+     * A new state written by the plugin itself (no user's change): the last change stays as it was. Only while the row
+     * is unchanged since $read (a save in between wins).
+     *
+     * @param array<string, mixed> $read the row as it was read (its ts_updated)
+     * @return bool whether it was written
+     */
+    public function replaceState(int $id, array $state, array $read): bool
+    {
+        return Db::query('UPDATE `' . $this->table() . '` SET state = ? WHERE idsaved = ? AND ts_updated = ?',
+            [json_encode($state), $id, (string) ($read['ts_updated'] ?? '')])->rowCount() > 0;
+    }
+
     public function delete(int $id): void
     {
         Db::query('DELETE FROM `' . $this->table() . '` WHERE idsaved = ?', [$id]);
+        ConditionLanguage::forget([$id]);
     }
 
     /**
      * The explorations of a deleted user (UsersManager.deleteUser, after the user row is gone). Matomo hands the login
      * over as the caller spelled it, so the rows the table's collation matches are checked one exact login at a time:
      * a login goes when it is exactly the deleted one or when no Matomo user has it any more; it stays when it is
-     * another existing user's or when the lookup fails.
+     * another existing user's or when the lookup fails. Its shared explorations go to a super user (menu places,
+     * widgets, e-mails and history stay, as Matomo hands a deleted user's segments over) and keep the language their
+     * conditions were written in (ConditionLanguage); its private ones are deleted. Without another super user
+     * everything is deleted; when the lookup of that super user fails, the shared ones stay without an owner anyone
+     * could sign in as (super users manage them; a later user with the same login does not get them).
      *
      * @param callable(string): bool|null $userExists whether a Matomo user has this login (default: Matomo's lookup)
+     * @param callable(string): ?string|null $heir the super user who takes the shared explorations of the deleted login,
+     *                                             null for none (default: the first super user other than the deleted one)
+     * @param callable(string): string|null $languageOf the deleted login's language, '' when unknown (default: Matomo's,
+     *                                                 read before Matomo deletes it: the plugin's handler runs first;
+     *                                                 Matomo's default language for a user who never chose one)
      */
-    public function deleteForUser(string $login, ?callable $userExists = null): void
+    public function deleteForUser(string $login, ?callable $userExists = null, ?callable $heir = null, ?callable $languageOf = null): void
     {
+        $languageOf ??= [ConditionLanguage::class, 'ofUserOrDefault'];
         $userExists = $userExists ?? static function (string $candidate): bool {
             return !empty((new UsersModel())->getUser($candidate));
         };
+        $heir = $heir ?? static function (string $deleted): ?string {
+            foreach ((new UsersModel())->getUsersHavingSuperUserAccess() as $user) {
+                if ((string) $user['login'] !== $deleted) {
+                    return (string) $user['login'];
+                }
+            }
+            return null;
+        };
+        $heirFailed = false;
+        try {
+            $heirLogin = $heir($login);
+        } catch (\Throwable $e) {
+            $heirLogin = null;
+            $heirFailed = true;
+        }
         $candidates = Db::fetchAll('SELECT login FROM `' . $this->table() . '` WHERE login = ?', [$login]);
         // exact, in PHP: DISTINCT would fold the spellings together under the table's collation
         $logins = array_values(array_unique(array_map(static fn (array $row): string => (string) $row['login'], $candidates), SORT_STRING));
@@ -141,13 +180,38 @@ final class SavedExplorationStore
                     continue;
                 }
             }
+            if (($heirLogin !== null && $heirLogin !== '') || $heirFailed) {
+                // the shared ones go on (to the new owner, or without one): their conditions keep their language
+                $moved = [];
+                foreach (Db::fetchAll('SELECT * FROM `' . $this->table() . '` WHERE shared = 1 AND ' . self::SAME_LOGIN, [$candidate, $candidate]) as $row) {
+                    $row = self::row($row);
+                    $moved[(int) $row['idsaved']] = is_array($row['state'] ?? null) ? $row['state'] : [];
+                }
+                try {
+                    ConditionLanguage::keep($moved, (string) $languageOf($candidate));
+                } catch (\Throwable $e) {
+                    // without it the conditions are read in the new owner's language
+                }
+            }
+            if ($heirLogin !== null && $heirLogin !== '') {
+                // the last change stays, so the exploration keeps its place among the archived ones of its website
+                Db::query('UPDATE `' . $this->table() . '` SET login = ? WHERE shared = 1 AND ' . self::SAME_LOGIN, [$heirLogin, $candidate, $candidate]);
+            }
+            if ($heirFailed) {
+                // the shared ones stay (deleting them could not be undone), owned by no login a user could have
+                Db::query('UPDATE `' . $this->table() . '` SET login = \'\' WHERE shared = 1 AND ' . self::SAME_LOGIN, [$candidate, $candidate]);
+            }
+            $gone = array_map(static fn (array $row): int => (int) $row['idsaved'], Db::fetchAll('SELECT idsaved FROM `' . $this->table() . '` WHERE ' . self::SAME_LOGIN, [$candidate, $candidate]));
             Db::query('DELETE FROM `' . $this->table() . '` WHERE ' . self::SAME_LOGIN, [$candidate, $candidate]);
+            ConditionLanguage::forget($gone);
         }
     }
 
     public function deleteForSite(int $idSite): void
     {
+        $gone = array_map(static fn (array $row): int => (int) $row['idsaved'], Db::fetchAll('SELECT idsaved FROM `' . $this->table() . '` WHERE idsite = ?', [$idSite]));
         Db::query('DELETE FROM `' . $this->table() . '` WHERE idsite = ?', [$idSite]);
+        ConditionLanguage::forget($gone);
     }
 
     public function countFor(int $idSite, string $login): int

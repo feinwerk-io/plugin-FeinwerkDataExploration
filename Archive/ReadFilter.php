@@ -19,18 +19,20 @@ use Piwik\Plugins\FeinwerkDataExploration\Definition\ExplorationDefinition;
  */
 final class ReadFilter
 {
-    private const NEGATED = ['notContains', 'notEquals', 'notStartsWith', 'notEndsWith'];
+    private const NEGATED = ['notContains', 'notEquals', 'notStartsWith', 'notEndsWith', 'notIn'];
 
     /**
      * @param array{match: string, groups: list<array{match: string, filters: list<array{target: string, operator: string, value: mixed}>}>} $groups
      * @param callable(string): ?string $text a label column's text (null: no value)
      * @param callable(string): (int|float|null) $value a metric's value for the period (null: none)
+     * @param CodeLabels|null $codes the codes' labels as $text gives labels (conditions stored as codes: a row holds a
+     *        code when its text is the code's label), one per read; none: the codes themselves
      */
-    public static function keep(array $groups, callable $text, callable $value): bool
+    public static function keep(array $groups, callable $text, callable $value, ?CodeLabels $codes = null): bool
     {
         $results = [];
         foreach ($groups['groups'] as $group) {
-            $conditions = array_map(static fn (array $f): bool => self::holds($f, $text, $value), $group['filters']);
+            $conditions = array_map(static fn (array $f): bool => self::holds($f, $text, $value, $codes), $group['filters']);
             $results[] = $group['match'] === ExplorationDefinition::MATCH_ANY ? in_array(true, $conditions, true) : !in_array(false, $conditions, true);
         }
         if ($results === []) {
@@ -39,7 +41,7 @@ final class ReadFilter
         return $groups['match'] === ExplorationDefinition::MATCH_ANY ? in_array(true, $results, true) : !in_array(false, $results, true);
     }
 
-    private static function holds(array $filter, callable $text, callable $value): bool
+    private static function holds(array $filter, callable $text, callable $value, ?CodeLabels $codes = null): bool
     {
         $operator = (string) $filter['operator'];
         if (in_array($operator, ExplorationDefinition::NUMBER_OPERATORS, true)) {
@@ -62,6 +64,11 @@ final class ReadFilter
         }
         if ($actual === null) {
             return in_array($operator, self::NEGATED, true);
+        }
+        if ($operator === 'in' || $operator === 'notIn') {
+            $codes ??= new CodeLabels(static fn (string $target, string $code): string => $code);
+            $held = isset($codes->of((string) $filter['target'], (string) $filter['value'])[mb_strtolower($actual)]);
+            return $operator === 'in' ? $held : !$held;
         }
         $needle = mb_strtolower((string) $filter['value']);
         $haystack = mb_strtolower($actual);

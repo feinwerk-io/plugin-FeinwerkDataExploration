@@ -29,8 +29,10 @@ use Piwik\Plugins\FeinwerkDataExploration\Definition\ExplorationDefinition;
 final class ExplorationQueryBuilder
 {
     private const VISIT = 'log_visit';
+    /** the column with the visits behind a result row, beside the metrics of every live query */
+    public const VISITS = 'fwde_visits';
     /** text operators that keep rows without a value and test the negation of their positive match */
-    private const NEGATED_TEXT_OPERATORS = ['notContains', 'notEquals', 'notStartsWith', 'notEndsWith'];
+    private const NEGATED_TEXT_OPERATORS = ['notContains', 'notEquals', 'notStartsWith', 'notEndsWith', 'notIn'];
     private const NUMBER_SQL = ['gt' => '>', 'gte' => '>=', 'lt' => '<', 'lte' => '<='];
     private const ACTION = 'log_link_visit_action';
 
@@ -94,11 +96,9 @@ final class ExplorationQueryBuilder
      *        number filters, sorting and limit: a comparison column for the rows of the own view. The result then has
      *        fwde_row (the index in $onlyKeys) instead of the keys: the database matches the groups with its own
      *        collation (it groups "Shoes" and "shoes" as one, and either spelling may come back)
-     * @return array{sql: string, bind: array} result columns fwde_k1, fwde_k2 (two dimensions only) and the metric ids
-     */
-    /**
      * @param bool $lastIsPivot the last of $dimensions is a pivot appended to the row dimensions (archived pivot level):
      *                          it needs a value of its own, the row dimensions follow their rule (stageA)
+     * @return array{sql: string, bind: array} result columns fwde_k1, fwde_k2 (two dimensions only) and the metric ids
      */
     public function build(ExplorationDefinition $definition, array $dimensions, int $idSite, QueryContext $context, array $resolvedFilters = [], bool $sortOutsideGrouping = false, ?array $onlyKeys = null, bool $lastIsPivot = false): array
     {
@@ -385,6 +385,9 @@ final class ExplorationQueryBuilder
             }
             $select[] = $this->metricSql($metricId, $isAction) . ' AS ' . $metricId;
         }
+        if (!$this->archiveColumns) {
+            $select[] = 'COUNT(*) AS ' . self::VISITS;
+        }
 
         $sql = 'SELECT ' . implode(', ', $select) . ' FROM (' . $stageA['sql'] . ') AS fwde_a';
         $bind = array_merge($leading['bind'] ?? [], $stageA['bind']);
@@ -632,6 +635,10 @@ final class ExplorationQueryBuilder
         $value = (string) $filter['value'];
         if (array_values($dimensions)[$index]->storesSanitizedText) {
             $value = $filter['operator'] === 'matches' ? StoredTextPattern::of($value) : Common::sanitizeInputValue($value);
+        }
+        if (!isset($resolvedFilters[$i]) && in_array($filter['operator'], ExplorationDefinition::CODE_OPERATORS, true)) {
+            // codes are never matched as text
+            throw new \LogicException('a condition on codes needs its stored values');
         }
         return isset($resolvedFilters[$i])
             ? self::resolvedFilterSql($key, $filter['operator'], $resolvedFilters[$i], $bind)

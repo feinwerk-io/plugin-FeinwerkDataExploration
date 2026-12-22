@@ -138,6 +138,7 @@
                   'fwde-pivot__cell': true,
                   'fwde-compare__group-start': m === 0,
                 }"
+                v-bind="fewMark(pivot.total, group.key, metric.id)"
               >{{ format(metric.id, pivot.total[cellKey(group.key, metric.id)]) }}</td>
             </template>
             <td class="fwde-table__menu" />
@@ -186,6 +187,7 @@
                   'fwde-cellbar': barStyle(cellKey(group.key, metric.id), row) !== null,
                 }"
                 :style="barStyle(cellKey(group.key, metric.id), row) || undefined"
+                v-bind="fewMark(row, group.key, metric.id)"
               >{{ format(metric.id, row[cellKey(group.key, metric.id)]) }}</td>
             </template>
             <td class="fwde-table__menu">
@@ -215,6 +217,10 @@
       v-if="totalsNote"
       class="fwde-table__overcount fwde-table__totals-note"
     >{{ translate('FeinwerkDataExploration_PivotTotalsNumberConditions') }}</p>
+    <p
+      v-if="marksFewVisits"
+      class="fwde-table__overcount fwde-table__few-note"
+    >{{ translate('FeinwerkDataExploration_FewVisitsNote', String(FEW_VISITS)) }}</p>
     <p class="fwde-table__footer">
       {{ translate(rowCountKey(pivot.rows.length), formatNumber(pivot.rows.length)) }}
       <!-- the row limit, put here by the page -->
@@ -237,6 +243,9 @@
 <script lang="ts">
 import { defineComponent, PropType } from 'vue';
 import { Matomo, NumberFormatter, translate } from 'CoreHome';
+import {
+  FEW_VISITS, fewVisitsMark, hasFewVisits, rateFewVisits,
+} from './fewVisits';
 import { hasShare } from './metricMeta';
 import { Catalog, ExplorationState } from './types';
 import { ResultRow } from './api';
@@ -297,6 +306,7 @@ export default defineComponent({
   data() {
     return {
       MAX_DIMENSIONS,
+      FEW_VISITS,
       /** a shortened value or pivot heading is cut on screen (measureCut) */
       valuesCut: false,
       /** the link stays after shortening again (toggleFullValues) */
@@ -361,6 +371,14 @@ export default defineComponent({
     /** a count can add up to more than its Total across the columns */
     pivotOvercount(): boolean {
       return pivotOvercounts(this.state, this.catalog);
+    },
+    /** a rate in grey is in the table: the line below says what grey means */
+    marksFewVisits(): boolean {
+      return hasFewVisits(
+        this.pivot.total ? [this.pivot.total, ...this.pivot.rows] : this.pivot.rows,
+        this.state.metrics,
+        this.groups.map((group) => (group.key === 'total' ? '' : `__${group.key}`)),
+      );
     },
     /** the total row counts the rows a number condition hides: say so */
     totalsNote(): boolean {
@@ -505,6 +523,10 @@ export default defineComponent({
     /** the column of a metric in a group: the plain metric is the row's Total */
     cellKey(group: string, metric: string): string {
       return group === 'total' ? metric : `${metric}__${group}`;
+    },
+    /** grey with the reason on hover when few visits are behind a rate */
+    fewMark(row: Record<string, unknown>, group: string, metric: string) {
+      return fewVisitsMark(rateFewVisits(row, metric, group === 'total' ? '' : `__${group}`), translate);
     },
     /** a cell without a value (a rate without visits) stays empty, not "0 %" */
     format(metricId: string, value: unknown): string {

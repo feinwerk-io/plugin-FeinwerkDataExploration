@@ -7,7 +7,7 @@ import {
 } from './types';
 import { changeKey, columnLabel, valueKey } from './comparison';
 import { hasShare, isInteger, zeroForMissing as metricZeroForMissing } from './metricMeta';
-import { addsUp } from './additivity';
+import { addsUp, metricAddsUp } from './additivity';
 import { ResultRow } from './api';
 import { NUMBER_OPERATORS } from './state';
 import { labelColumns, LABEL_COLUMNS, LABEL_JOIN } from './labels';
@@ -33,6 +33,8 @@ export interface ChartOptions {
   maxSeries?: number;
   /** the pivot's values: one bar or line per value */
   pivotValues?: PivotValue[];
+  /** the metric's name: a line without another dimension is named by it */
+  metricName?: string;
   /** label columns whose URLs all share this host: bars are named by the path (urlHost.ts) */
   hosts?: Record<string, string>;
 }
@@ -118,6 +120,16 @@ export function axisLabelStep(
     return fitting;
   }
   return plotWidth >= labelWidth ? count - 1 : count;
+}
+
+/**
+ * Where a time axis label of 11 pixels stands: centred below its point, or ending with the chart
+ * where half of it would pass the right edge (a cut "Sun, Dec 20" reads as another day).
+ */
+export function axisLabelPlace(x: number, label: string, width: number): {
+  x: number, anchor: 'middle'|'end',
+} {
+  return x + (label.length * 6.5) / 2 > width ? { x: width, anchor: 'end' } : { x, anchor: 'middle' };
 }
 
 /** A trend is possible without a time dimension (with one, the chart has a time axis already). */
@@ -288,6 +300,7 @@ function lineModel(
   complete: boolean,
   maxSeries: number,
   tickCount: number,
+  metricName: string,
 ): ChartModel {
   const present = rows.map((row) => String(row.label));
   const categories = [...new Set([...(allCategories || []), ...present])]
@@ -295,7 +308,7 @@ function lineModel(
   const hasSecond = rows.some((row) => row.secondary_label !== undefined);
   const groups = new Map<string, ResultRow[]>();
   rows.forEach((row) => {
-    const key = hasSecond ? String(row.secondary_label) : metric;
+    const key = hasSecond ? String(row.secondary_label) : metricName;
     groups.set(key, [...(groups.get(key) || []), row]);
   });
   // the largest values of the second dimension by their total, ties by name
@@ -515,6 +528,7 @@ export function chartModel(
     complete,
     maxSeries,
     tickCount,
+    options.metricName || metric,
   );
 }
 
@@ -653,7 +667,9 @@ export interface DonutModel {
   total: number;
 }
 
-export const DONUT_OTHERS_LABEL = 'General_Others';
+// "All other rows": the table's own "Others" row starts after its row limit, the donut's rest
+// after its slices, so the two never share a name with different numbers
+export const DONUT_OTHERS_LABEL = 'FeinwerkDataExploration_DonutRest';
 
 /**
  * The donut of one count or sum: the largest rows (at most maxSlices) and "Others" for the rest
@@ -684,13 +700,15 @@ export function donutModel(
 
 /**
  * Why the donut cannot show the chart metric (a lang key), null when it can: only counts and
- * sums, only rows that add up to the total, not while comparing.
+ * sums, only rows that add up to the total, not while comparing. A cut table's rest is calculated
+ * for all its metrics at once, so there every one of them has to add up.
  */
 export function donutBlocker(
   state: ExplorationState,
   catalog: Catalog,
   metric: string,
   comparing: boolean,
+  cut = false,
 ): string|null {
   if (comparing) {
     return 'FeinwerkDataExploration_DonutNotWhileComparing';
@@ -702,7 +720,7 @@ export function donutBlocker(
   if (!hasShare(metric)) {
     return 'FeinwerkDataExploration_DonutNeedsCount';
   }
-  if (!addsUp(state, catalog)) {
+  if (cut ? !addsUp(state, catalog) : !metricAddsUp(state, catalog, metric)) {
     return 'FeinwerkDataExploration_DonutNeedsSum';
   }
   return null;

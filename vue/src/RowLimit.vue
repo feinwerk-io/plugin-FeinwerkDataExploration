@@ -24,7 +24,7 @@
 <script lang="ts">
 import { defineComponent } from 'vue';
 import { translate } from 'CoreHome';
-import { LIMIT_OPTIONS } from './state';
+import { limitOptions } from './state';
 
 export default defineComponent({
   props: {
@@ -36,7 +36,7 @@ export default defineComponent({
   emits: ['limit'],
   computed: {
     options(): number[] {
-      return LIMIT_OPTIONS.filter((option) => option <= this.maxRows);
+      return limitOptions(this.maxRows, this.limit);
     },
   },
   methods: {

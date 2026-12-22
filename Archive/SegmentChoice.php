@@ -31,11 +31,8 @@ final class SegmentChoice
      */
     public static function forWebsite(int $idSite, ?ArchiveSettings $settings = null): array
     {
-        $settings ??= ArchiveSettings::fromConfig();
-        $offered = $settings->reports && $settings->segments === ArchiveSettings::SEGMENTS_CHOSEN;
-        $canChoose = AccessPolicy::canArchiveSegments($idSite);
-        $choice = ['offered' => $offered, 'canChoose' => $canChoose, 'count' => 0, 'names' => []];
-        if (!$offered || !$canChoose) {
+        $choice = self::offeredTo($idSite, $settings) + ['count' => 0, 'names' => []];
+        if (!$choice['offered'] || !$choice['canChoose']) {
             return $choice;
         }
         try {
@@ -46,6 +43,21 @@ final class SegmentChoice
             // without Matomo's segment editor: what is known so far
         }
         return $choice;
+    }
+
+    /**
+     * Whether the choice is offered and whether the current user may make it, without asking for the segments: the
+     * exploration page's widget is configured for every menu and dashboard (Widgets/GetExploration.php).
+     *
+     * @return array{offered: bool, canChoose: bool}
+     */
+    public static function offeredTo(int $idSite, ?ArchiveSettings $settings = null): array
+    {
+        $settings ??= ArchiveSettings::fromConfig();
+        return [
+            'offered' => $settings->reports && $settings->segments === ArchiveSettings::SEGMENTS_CHOSEN,
+            'canChoose' => AccessPolicy::canArchiveSegments($idSite),
+        ];
     }
 
     /**

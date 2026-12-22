@@ -16,6 +16,7 @@ use Piwik\Period;
 use Piwik\Piwik;
 use Piwik\Plugins\FeinwerkDataExploration\Archive\ArchivedExploration;
 use Piwik\Plugins\FeinwerkDataExploration\Archive\ArchivedReportReader;
+use Piwik\Plugins\FeinwerkDataExploration\Archive\CoreArchiving;
 use Piwik\Plugins\FeinwerkDataExploration\Archive\HistoryQueue;
 use Piwik\Plugins\FeinwerkDataExploration\Engine\RawDataCoverage;
 use Piwik\Plugins\FeinwerkDataExploration\Saved\SavedReportTable;
@@ -113,7 +114,8 @@ final class SavedReportNotes
         }
         if ($fromArchive) {
             if (is_array($coverage) && count($coverage) === 2) {
-                $notes[] = $this->coverage((int) $coverage[0], (int) $coverage[1], $archived, $table->getMetadata(SavedReportTable::ARCHIVE_SOURCE));
+                $notes[] = $this->coverage((int) $coverage[0], (int) $coverage[1], $archived, $table->getMetadata(SavedReportTable::ARCHIVE_SOURCE),
+                    (bool) $table->getMetadata(SavedReportTable::MEMORY_REFUSED));
             }
             if ($table->getMetadata(SavedReportTable::MEMORY_REFUSED)) {
                 $notes[] = ['type' => self::ARCHIVE_MEMORY, 'text' => Piwik::translate('FeinwerkDataExploration_ArchiveMemoryNote')];
@@ -157,10 +159,14 @@ final class SavedReportNotes
     /**
      * While the exploration's history is to come: queued or not built yet, or, when the archive is short of the
      * period's days, not seen yet by the hourly run in its version (right after saving or a change). An instance
-     * without the hourly run never sees it, so a complete answer from the archive says nothing there.
+     * without the hourly run never sees it, so a complete answer from the archive says nothing there; without
+     * core:archive, which alone builds a history, nothing is said to be coming.
      */
     private function isBuilding(ArchivedExploration $archived, bool $short, string $segment): bool
     {
+        if (!CoreArchiving::inUse()) {
+            return false;
+        }
         try {
             $queue = new HistoryQueue();
             return $queue->isBuilding($archived, $segment) || ($short && !$queue->isSeen($archived));
@@ -171,16 +177,19 @@ final class SavedReportNotes
 
     /**
      * How many of the period's days with visits the archive holds, and which it lacks (named when they fit into a few
-     * runs).
+     * runs). Lacks it none, the days are there and only the period's sum is behind.
      *
      * @param mixed $source SavedReportTable::ARCHIVE_SOURCE: [period, date, segment] of the archive that answered
+     * @param bool $refused a part was too large to add up: a note of its own says so
      */
-    private function coverage(int $covered, int $needed, ?ArchivedExploration $archived, $source): array
+    private function coverage(int $covered, int $needed, ?ArchivedExploration $archived, $source, bool $refused): array
     {
         $runs = [];
+        $sumIsBehind = false;
         if ($archived !== null && is_array($source) && count($source) === 3) {
             try {
                 $runs = (new ArchivedReportReader())->missingRanges($archived, (string) $source[0], (string) $source[1], (string) $source[2]);
+                $sumIsBehind = $runs === [] && $covered < $needed && !$refused;
             } catch (\Throwable $e) {
                 $runs = [];
             }
@@ -189,7 +198,7 @@ final class SavedReportNotes
         return [
             'type' => self::ARCHIVE_COVERAGE,
             'text' => $days === ''
-                ? Piwik::translate('FeinwerkDataExploration_ArchiveCoverage', [$covered, $needed])
+                ? Piwik::translate($sumIsBehind ? 'FeinwerkDataExploration_ArchiveCoverageBehind' : 'FeinwerkDataExploration_ArchiveCoverage', [$covered, $needed])
                 : Piwik::translate('FeinwerkDataExploration_ArchiveCoverageDays', [$covered, $needed, $days]),
             'covered' => $covered,
             'needed' => $needed,

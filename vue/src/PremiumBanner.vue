@@ -4,7 +4,7 @@
 
   The borderless premium banner below the result, a rotation of paid plugins: paid Feinwerk
   plugins this Matomo does not have, one
-  at a time, in the markup of the promotion kit's templates/_premiumBanner.twig with this plugin's
+  at a time, in the markup of the promotion kit's premium banner with this plugin's
   classes. The list comes from
   Promo\PremiumPromo::bannerProps() as the widget prop `premium` (null for users without admin
   access, in embeds, with promotions off). The kit's javascripts/promocard.js does the rest: it
@@ -56,10 +56,20 @@
           :title="plugin.description"
         >{{ plugin.description }}</div>
         <div
-          v-if="plugin.external === '1' && premium.note"
+          v-if="plugin.external === '1' && premium.note && !plugin.trialDays"
           class="fwde-premium__note"
         >{{ premium.note }}</div>
-        <div class="fwde-premium__actions">
+        <div
+          class="fwde-premium__actions"
+          :class="{ 'fwde-premium__actions--trial': !!plugin.trialDays }"
+        >
+          <div
+            v-if="plugin.trialDays"
+            class="fwde-premium__trial"
+          >{{ trial(plugin) }} <span
+            v-if="plugin.price"
+            class="fwde-premium__price"
+          >{{ plugin.price }}</span></div>
           <a
             class="fwde-premium__cta"
             :href="plugin.url"
@@ -67,7 +77,7 @@
             :rel="plugin.external === '1' ? 'noopener' : undefined"
           >{{ moreLabel }} &rarr;</a>
           <span
-            v-if="plugin.price"
+            v-if="plugin.price && !plugin.trialDays"
             class="fwde-premium__price"
           >{{ plugin.price }}</span>
           <FeinwerkLogo />
@@ -86,8 +96,10 @@
 
 <script lang="ts">
 import { defineComponent, PropType } from 'vue';
+import { translate } from 'CoreHome';
 import FeinwerkLogo from './FeinwerkLogo.vue';
-import { PremiumProps } from './premium';
+import { PremiumPlugin, PremiumProps } from './premium';
+import { trialText } from './trial';
 
 export default defineComponent({
   components: { FeinwerkLogo },
@@ -102,8 +114,8 @@ export default defineComponent({
   },
   computed: {
     /**
-     * a pausable place, or in demo mode (pauseDays 0) the plain rotation group (kit
-     * _premiumBanner.twig)
+     * a pausable place, or in demo mode (pauseDays 0) the plain rotation group, as in the kit's
+     * premium banner
      */
     placeAttributes(): Record<string, string> {
       const pauseDays = this.premium ? this.premium.pauseDays : 0;
@@ -114,6 +126,11 @@ export default defineComponent({
           'data-fwpromo-pause-days': String(pauseDays),
         }
         : { 'data-fwpromo-rotation': 'banner' };
+    },
+  },
+  methods: {
+    trial(plugin: PremiumPlugin): string {
+      return trialText(plugin.trialDays, plugin.external === '1', translate);
     },
   },
 });

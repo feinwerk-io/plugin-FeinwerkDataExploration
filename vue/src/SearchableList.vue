@@ -40,11 +40,12 @@
                 :checked="selected.includes(item.key)"
                 :disabled="isDisabled(item)"
                 :data-key="item.key"
+                :aria-describedby="item.describedBy || undefined"
                 @change="$emit('toggle', item.key)"
               />
               <span class="fwde-list__label">{{ item.label }}</span>
               <span
-                v-if="item.reason"
+                v-if="item.reason && !item.quietReason"
                 class="fwde-list__reason"
               >{{ translate(item.reason) }}</span>
               <span
@@ -73,6 +74,10 @@ export interface ListItem {
   group: string;
   /** translation key of the reason why the item cannot be chosen, or null */
   reason: string|null;
+  /** the reason only in the tooltip (the picker says it once elsewhere) */
+  quietReason?: boolean;
+  /** the id of the element that says that reason once, read with the item by screen readers */
+  describedBy?: string;
   /** what the item means, shown as its tooltip */
   description?: string;
   /** a remark under a choosable item (translated), also in its tooltip */

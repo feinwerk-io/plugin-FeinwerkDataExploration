@@ -29,8 +29,13 @@ class FeinwerkDataExploration extends \Piwik\Plugin
             'ViewDataTable.configure.end' => 'addOpenInExploration',
             'API.getPagesComparisonsDisabledFor' => 'disableComparison',
             'Db.getTablesInstalled' => 'getTablesInstalled',
-            'UsersManager.deleteUser' => 'deleteUser',
+            // before Matomo's own handlers: the deleted user's language is still there (ConditionLanguage)
+            'UsersManager.deleteUser' => ['function' => 'deleteUser', 'before' => true],
             'SitesManager.deleteSite.end' => 'deleteSite',
+            // whether core:archive runs (CoreArchiving): it alone builds the history of saved explorations; counted at
+            // the start of a run too, since a run cut off before its end has still built part of Matomo's queue
+            'CronArchive.init.finish' => 'coreArchiveStarts',
+            'CronArchive.end' => 'coreArchiveEnds',
             // saved explorations as Matomo reports
             'Report.addReports' => 'addSavedReports',
             'Category.addSubcategories' => 'addSavedSubcategories',
@@ -100,11 +105,34 @@ class FeinwerkDataExploration extends \Piwik\Plugin
         (new SavedExplorationStore())->install();
     }
 
+    /** Matomo also deactivates plugins by itself (an update that does not fit): a failure here must not stop that. */
+    public function deactivate()
+    {
+        try {
+            (new Archive\HistoryQueue())->pause();
+        } catch (\Throwable $e) {
+            // the archived history shows a gap then; saving an exploration again builds it
+        }
+    }
+
     public function uninstall()
     {
         (new SavedExplorationStore())->uninstall();
         Option::deleteLike(PluginFeedback::THROTTLE_OPTION_PREFIX . '%');
         Archive\HistoryQueue::deleteOptions();
+        Saved\ConditionLanguage::deleteOptions();
+        Archive\CoreArchiving::forget();
+        Saved\ConditionCodes::deleteOptions();
+    }
+
+    public function coreArchiveStarts(): void
+    {
+        Archive\CoreArchiving::started();
+    }
+
+    public function coreArchiveEnds(): void
+    {
+        Archive\CoreArchiving::ended();
     }
 
     public function getTablesInstalled(&$allTablesInstalled)
@@ -112,7 +140,7 @@ class FeinwerkDataExploration extends \Piwik\Plugin
         $allTablesInstalled[] = Common::prefixTable(SavedExplorationStore::TABLE);
     }
 
-    /** The saved explorations of a deleted user go with the user. */
+    /** A deleted user's private explorations go with the user, the shared ones to a super user. */
     public function deleteUser($userLogin)
     {
         (new SavedExplorationStore())->deleteForUser((string) $userLogin);
@@ -166,9 +194,6 @@ class FeinwerkDataExploration extends \Piwik\Plugin
         $stylesheets[] = 'plugins/FeinwerkDataExploration/stylesheets/fwde-ui.css';
     }
 
-    /**
-     * The Vue app may use every key of the plugin's lang file.
-     */
     /** @see SavedReport::graphsOnlyForDays() */
     public function graphsOnlyForDays(&$reports, $info): void
     {
@@ -205,10 +230,12 @@ class FeinwerkDataExploration extends \Piwik\Plugin
         }
     }
 
+    /**
+     * The keys the browser code uses (ClientTranslations): Matomo puts them into the HTML of every page it renders.
+     */
     public function getClientSideTranslationKeys(&$translationKeys)
     {
-        $data = json_decode((string) file_get_contents(__DIR__ . '/lang/en.json'), true);
-        foreach (array_keys($data['FeinwerkDataExploration'] ?? []) as $key) {
+        foreach (ClientTranslations::KEYS as $key) {
             $translationKeys[] = 'FeinwerkDataExploration_' . $key;
         }
         array_push($translationKeys, ...self::clientCoreKeys());
@@ -223,8 +250,8 @@ class FeinwerkDataExploration extends \Piwik\Plugin
     public static function clientCoreKeys(): array
     {
         $keys = [
-            'General_Unknown', 'CoreHome_ThereIsNoDataForThisReport', 'General_Export', 'General_More', 'General_Search',
-            'General_Save', 'General_Cancel', 'General_Delete', 'General_Name', 'General_LoadingData',
+            'General_Unknown', 'CoreHome_ThereIsNoDataForThisReport', 'General_Export', 'General_More',
+            'General_Save', 'General_Cancel', 'General_Delete', 'General_LoadingData',
             // the side panel's close button and the filter panel's Apply
             'General_Close', 'General_Apply',
             // the funnel table names its visits column as Matomo does
@@ -233,6 +260,8 @@ class FeinwerkDataExploration extends \Piwik\Plugin
             'General_DateRangeFromTo',
             // the comparison table's total row, the rest of a cut table and the donut's last slice
             'General_Total', 'General_Others',
+            // comparing in the setup
+            'General_Segment', 'General_Period', 'General_Comparisons', 'SegmentEditor_AddNewSegment',
             // the metric list's e-commerce heading
             'Goals_Ecommerce',
         ];

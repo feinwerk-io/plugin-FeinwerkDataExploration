@@ -68,7 +68,7 @@ class GetExploration extends Widget
         }
 
         $limits = (new LimitsProvider())->get();
-        $config->setClientSideProps(WidgetProps::common($idSite, $limits) + [
+        $config->setClientSideProps(WidgetProps::common($idSite) + [
             'maxRows' => $limits->maxRows,
             'maxCompareColumns' => ComparisonList::maxColumns($limits),
             'maxTrendLines' => TrendExplorer::maxLines($limits),
@@ -77,7 +77,8 @@ class GetExploration extends Widget
             'hourLabels' => self::hourLabels(),
             'menuSections' => self::menuSections($idSite),
             'archiveHistoryFrom' => self::archiveHistoryFrom($idSite),
-            'segmentChoice' => SegmentChoice::forWebsite($idSite),
+            // the website's segments come when the page opens (getSegmentChoice): this runs for every menu
+            'segmentChoice' => SegmentChoice::offeredTo($idSite),
         ]);
     }
 

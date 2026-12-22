@@ -13,8 +13,6 @@ use Piwik\Common;
 use Piwik\Container\StaticContainer;
 use Piwik\Plugin\Manager as PluginManager;
 use Piwik\Plugins\FeinwerkDataExploration\Engine\AccessPolicy;
-use Piwik\Plugins\FeinwerkDataExploration\Engine\Limits;
-use Piwik\Plugins\FeinwerkDataExploration\Engine\RawDataRetention;
 use Piwik\Plugins\FeinwerkDataExploration\Feedback\PluginFeedback;
 use Piwik\Plugins\FeinwerkDataExploration\Promo\PremiumPromo;
 use Piwik\Plugins\FeinwerkDataExploration\Promo\PromoLine;
@@ -28,14 +26,12 @@ final class WidgetProps
     /**
      * Both pages show the premium banner below their result.
      *
-     * @return array{idSite: int, maxDays: int, rawDataFrom: ?string, canShare: bool, canCopy: bool, feedback: array, premium: ?array, promo: ?array}
+     * @return array{idSite: int, canShare: bool, canCopy: bool, feedback: array, premium: ?array, promo: ?array}
      */
-    public static function common(int $idSite, Limits $limits): array
+    public static function common(int $idSite): array
     {
         return [
             'idSite' => $idSite,
-            'maxDays' => $limits->maxDays,
-            'rawDataFrom' => RawDataRetention::earliestCompleteDay($idSite),
             'canShare' => AccessPolicy::canShare($idSite),
             'canCopy' => AccessPolicy::canCopy(),
             'feedback' => PluginFeedback::clientProps(

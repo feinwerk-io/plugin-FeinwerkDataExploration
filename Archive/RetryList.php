@@ -29,6 +29,12 @@ final class RetryList
         Option::set(self::PREFIX . $idSaved, (string) json_encode($days));
     }
 
+    /** A day that did not fail: a viewer's request left it for core:archive. It gets all its tries. */
+    public function leave(int $idSaved, string $day): void
+    {
+        Option::set(self::PREFIX . $idSaved, (string) json_encode([$day => 0] + $this->days($idSaved)));
+    }
+
     /** counts one more try of each day */
     public function tried(int $idSaved, array $days): void
     {

@@ -86,19 +86,21 @@ export function archivedResultFits(
 
 /**
  * The first day a changed archived exploration's history reaches again, for the save panel's
- * warning: '' while the shape is unchanged, for explorations that are
- * not archived, and when nothing is lost ($from null: archiving off or a young website).
+ * warning: '' while the shape is unchanged, for explorations that are not archived, and when
+ * nothing is lost (`from` null: archiving off or a young website).
+ *
+ * @param shapeChanged the setup changes what the archive holds, compared on the normalized
+ *   setups (saved.ts archiveShapeChanged), so an older saved form does not count as a change
  */
 export function historyLostFrom(
   saved: SavedExploration|null,
-  state: Record<string, unknown>,
-  segment: string,
+  shapeChanged: boolean,
   from: string|null,
 ): string {
   if (!saved || !saved.archived || !from) {
     return '';
   }
-  return archiveShape(state, segment) === archiveShape(saved.state, saved.segment || '') ? '' : from;
+  return shapeChanged ? from : '';
 }
 
 /**

@@ -14,6 +14,8 @@ use Piwik\DataTable;
 use Piwik\DataTable\Row;
 use Piwik\Period;
 use Piwik\Period\Factory as PeriodFactory;
+use Piwik\Plugins\FeinwerkDataExploration\Archive\BrowserBudget;
+use Piwik\Plugins\FeinwerkDataExploration\Archive\CoreArchiving;
 use Piwik\Segment;
 use Piwik\Site;
 use Piwik\Plugins\FeinwerkDataExploration\Archive\ArchivedExploration;
@@ -27,12 +29,14 @@ use Piwik\Plugins\FeinwerkDataExploration\Definition\ExplorationDefinition;
 use Piwik\Plugins\FeinwerkDataExploration\Engine\Additivity;
 use Piwik\Plugins\FeinwerkDataExploration\Engine\CostGuard;
 use Piwik\Plugins\FeinwerkDataExploration\Engine\ExplorationException;
+use Piwik\Plugins\FeinwerkDataExploration\Engine\PeriodGuard;
 use Piwik\Plugins\FeinwerkDataExploration\Engine\ExplorationWindow;
 use Piwik\Plugins\FeinwerkDataExploration\Engine\Explorer;
 use Piwik\Plugins\FeinwerkDataExploration\Engine\LazySlot;
 use Piwik\Plugins\FeinwerkDataExploration\Engine\Limits;
 use Piwik\Plugins\FeinwerkDataExploration\Engine\LimitsProvider;
 use Piwik\Plugins\FeinwerkDataExploration\Engine\ReportLevels;
+use Piwik\Plugins\FeinwerkDataExploration\Query\ExplorationQueryBuilder;
 use Piwik\Plugins\FeinwerkDataExploration\Query\QueryRunner;
 use Piwik\Plugins\FeinwerkDataExploration\SavedReport\SavedReportMetric;
 
@@ -68,7 +72,37 @@ final class SavedReportTable
     /** metadata: a number condition picks the last level's rows, which the rows above total regardless (true) */
     public const NUMBER_CONDITIONS = 'fwde_number_conditions';
 
+    /**
+     * Table metadata (true): the report leaves rows out, by its row limit or a number condition, so what its first level
+     * adds up to is no total its values are a share of. On every level: Matomo relates an opened row's values to the
+     * first level's total.
+     */
+    public const ROWS_LEFT_OUT = 'fwde_rows_left_out';
+
     private const LIVE = 'live';
+
+    /** while set, a saved exploration answers only from its archive (ArchivedResult: never a second live run) */
+    private static bool $archiveOnly = false;
+
+    /**
+     * Runs $fn with saved explorations answered from their archive alone: a period the archive holds no day of is
+     * refused at once (ErrorArchivedResultLive), one it holds partly is answered with the days it holds; nothing runs
+     * live. The page asks this after its own live run stopped (time limit, busy server, a period it refuses).
+     *
+     * @template T
+     * @param callable(): T $fn
+     * @return T
+     */
+    public static function archiveOnly(callable $fn): mixed
+    {
+        $before = self::$archiveOnly;
+        self::$archiveOnly = true;
+        try {
+            return $fn();
+        } finally {
+            self::$archiveOnly = $before;
+        }
+    }
 
     private const FROM_ARCHIVE = 'archive';
 
@@ -100,8 +134,31 @@ final class SavedReportTable
         $sourceKey = $archived !== null && !Period::isMultiplePeriod($date, $period) ? self::sourceKey($idSite, $period, $date, $archived, $requestSegment) : null;
         $picked = $sourceKey !== null ? Cache::getLazyCache()->fetch($sourceKey) : false;
         if ($archived !== null) {
+            // browser archiving in this request builds this exploration's days whatever the time budget
+            BrowserBudget::markReading($archived->idSaved);
+        }
+        if (self::$archiveOnly) {
+            PeriodGuard::checkRequest($period, $date);
+            if ($archived === null) {
+                throw new ExplorationException('FeinwerkDataExploration_ErrorNoArchivedResult', ['idSaved']);
+            }
+        }
+        if ($archived !== null) {
             // a range of the period's days is compared only in a scheduled run, never while a page waits
             $reader ??= new ArchivedReportReader($this->dimensions, ReportVisibility::currentContext()['runningTask']);
+            if (self::$archiveOnly) {
+                // a period of the days every website gets that the archive holds no day of: the page's own refusal
+                // (time limit, busy) says more than an empty archive; a longer period shows the archive's notes
+                if ($reader->source($archived, $period, $date, trim($requestSegment))[2] <= 0
+                    && self::periodDays($idSite, $period, $date) <= $this->limits->maxDays) {
+                    // not a day of it yet: "not ready" while the history will reach it, else not archived
+                    if (self::archiveWillHold($idSite, $period, $date, $requestSegment, $archived)) {
+                        throw new SavedReportUnavailable('FeinwerkDataExploration_ArchiveNotReady', [], 503);
+                    }
+                    throw new ExplorationException('FeinwerkDataExploration_ErrorArchivedResultLive', ['period']);
+                }
+                return $this->fromArchive($idSite, $period, $date, $definition, $savedSegment, $requestSegment, $idSubtable, $archived, $reader, $flat);
+            }
             if ($picked === self::FROM_ARCHIVE || ($picked !== self::LIVE && !self::servesLive($idSite, $period, $date, $archived, $reader, $requestSegment, $this->limits, $this->readsOnlyVisits($idSite, $definition, $segment)))) {
                 $this->pick($sourceKey, self::FROM_ARCHIVE, $idSite, $period, $date);
                 return $this->fromArchive($idSite, $period, $date, $definition, $savedSegment, $requestSegment, $idSubtable, $archived, $reader, $flat);
@@ -110,8 +167,15 @@ final class SavedReportTable
         try {
             if (count($definition->dimensionIds) < 2 && $definition->pivot === null) {
                 $table = $this->explorer->explore($idSite, $period, $date, $definition, $segment);
+                $combinations = $table->getRowsCount();
+                // what the page reads beside its rows; an API client's CSV of the report would show it as a column
+                foreach ($table->getRows() as $row) {
+                    $row->deleteMetadata(ExplorationQueryBuilder::VISITS);
+                }
             } else {
-                $table = self::level($this->levels->tree($idSite, $period, $date, $definition, $segment), $idSubtable);
+                $tree = $this->levels->tree($idSite, $period, $date, $definition, $segment);
+                $combinations = self::combinations($tree, count($definition->dimensionIds));
+                $table = self::level($tree, $idSubtable);
             }
         } catch (ExplorationException $e) {
             // refused (time limit, too many visits, every slot busy): the archive answers the report with the days it
@@ -135,7 +199,18 @@ final class SavedReportTable
         $this->prefixRowSegments($table, $savedSegment);
         $this->decorate($table, $idSite, PeriodFactory::makePeriodFromQueryParams(Site::getTimezoneFor($idSite), $period, $date), $definition, $definition->metricIds);
         $this->markNumberConditions($table, $definition);
+        // as many combinations as the limit allows: there may be more
+        if ($definition->limit > 0 && $combinations >= $definition->limit) {
+            $table->setMetadata(self::ROWS_LEFT_OUT, true);
+        }
         return $table;
+    }
+
+    /** the rows of the tree's last row dimension, the ones the row limit counts (a pivot's values come below them) */
+    private static function combinations(array $nodes, int $levels): int
+    {
+        return $levels <= 1 ? count($nodes)
+            : array_sum(array_map(static fn (array $node): int => self::combinations($node['children'], $levels - 1), $nodes));
     }
 
     /**
@@ -212,6 +287,10 @@ final class SavedReportTable
      */
     private static function archiveWillHold(int $idSite, string $period, string $date, string $requestSegment, ArchivedExploration $archived): bool
     {
+        // without core:archive the history never comes
+        if (!CoreArchiving::inUse()) {
+            return false;
+        }
         $settings = ArchiveSettings::fromConfig();
         if (trim($requestSegment) !== '' && !$settings->wantsSegmentHistory($archived->archiveSegments)) {
             return false;
@@ -407,13 +486,17 @@ final class SavedReportTable
      * A report of more than one row dimension with a number condition: the condition picks the combinations of the last
      * row dimension, while each row above them totals every combination the text conditions let through (ReportLevels),
      * so it can show more than its opened rows add up to. The report's notes say so. A pivot does not count: its cells
-     * take no number condition, so one dimension and a pivot keep the rows the condition picked.
+     * take no number condition, so one dimension and a pivot keep the rows the condition picked. Whatever the dimensions,
+     * a number condition leaves rows out.
      */
     private function markNumberConditions(DataTable $table, ExplorationDefinition $definition): void
     {
         foreach ($definition->filters as $filter) {
-            if (count($definition->dimensionIds) > 1 && in_array($filter['operator'] ?? '', ExplorationDefinition::NUMBER_OPERATORS, true)) {
-                $table->setMetadata(self::NUMBER_CONDITIONS, true);
+            if (in_array($filter['operator'] ?? '', ExplorationDefinition::NUMBER_OPERATORS, true)) {
+                $table->setMetadata(self::ROWS_LEFT_OUT, true);
+                if (count($definition->dimensionIds) > 1) {
+                    $table->setMetadata(self::NUMBER_CONDITIONS, true);
+                }
                 return;
             }
         }
@@ -483,7 +566,7 @@ final class SavedReportTable
     }
 
     /**
-     * How Matomo may combine each column in a total or an "Others" row of any level: summed only where the rows add up,
+     * How Matomo may combine each column in a total or an "Others" row of any level: summed only where its rows add up,
      * across the pivot's values too when the pivot is a level (a visit seeing several pages under a page pivot is
      * never summed).
      *
@@ -491,13 +574,12 @@ final class SavedReportTable
      */
     private function aggregation(int $idSite, ExplorationDefinition $definition): array
     {
-        $overcounts = Additivity::overcountUnit($definition, $this->dimensions, $this->metrics, $idSite) !== null;
         $pivot = $definition->pivot !== null ? $this->dimensions->get($idSite, (string) $definition->pivot['dimension']) : null;
         $pivotScope = $pivot !== null ? $this->explorer->pivotScope($definition, $pivot, $idSite) : '';
         $operations = [];
         foreach ($definition->metricIds as $metricId) {
             $metric = MetricCatalog::byId($metricId);
-            $sums = !$overcounts && $metric !== null && $metric->addsUp()
+            $sums = $metric !== null && Additivity::metricAddsUp($definition, $metricId, $this->dimensions, $this->metrics, $idSite)
                 && ($pivot === null || Additivity::addsUpAcross($pivot, $this->metrics->get($metricId, $idSite) ?? $metric, $pivotScope));
             $operations[$metricId] = $sums ? 'sum' : 'skip';
         }

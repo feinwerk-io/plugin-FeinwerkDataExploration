@@ -23,10 +23,18 @@ use Piwik\Plugins\SitesManager\Model as SitesModel;
  */
 final class RecordCleanup
 {
+    private bool $stopped = false;
+
     private const NAME_PATTERN = 'FeinwerkDataExploration\\_saved%';
     private const CHUNK = 1000;
 
     /** the record a row belongs to: its name without Matomo's sub table suffix "_chunk_X_Y" */
+    /** whether the last run stopped at its deadline before every website was scanned */
+    public function stoppedEarly(): bool
+    {
+        return $this->stopped;
+    }
+
     public static function recordOf(string $name): string
     {
         return (string) preg_replace('/_chunk_\d+_\d+$/', '', $name);
@@ -36,10 +44,13 @@ final class RecordCleanup
      * @param list<ArchivedExploration> $current every archived exploration (their records are kept)
      * @param list<int> $keepAll explorations whose every record stays (they exist but do not resolve for now)
      * @param list<int>|null $idSites the websites to scan (null: every website)
+     * @param float|null $until a deadline (microtime): the run stops before the next website once it has passed, and
+     *                          stoppedEarly() says so; null for none
      * @return int the rows deleted
      */
-    public function run(array $current, int $maxRows = 10000, array $keepAll = [], ?array $idSites = null, ?ArchiveSettings $settings = null): int
+    public function run(array $current, int $maxRows = 10000, array $keepAll = [], ?array $idSites = null, ?ArchiveSettings $settings = null, ?float $until = null): int
     {
+        $this->stopped = false;
         $settings ??= ArchiveSettings::fromConfig();
         $idSites ??= array_map('intval', (new SitesModel())->getSitesId());
         $keepAll = array_flip(array_map('intval', $keepAll));
@@ -60,6 +71,10 @@ final class RecordCleanup
             $blobTable = str_replace('archive_numeric_', 'archive_blob_', $numericTable);
             $tables = isset($blobTables[$blobTable]) ? [$numericTable, $blobTable] : [$numericTable];
             foreach ($idSites as $idSite) {
+                if ($until !== null && microtime(true) >= $until) {
+                    $this->stopped = true;
+                    return $deleted;
+                }
                 $ids = [[], []];
                 foreach (Db::fetchAll('SELECT idarchive, name FROM ' . $numericTable . " WHERE idsite = ? AND name LIKE 'done%'", [(int) $idSite]) as $row) {
                     // "done" or "done.<plugin>", with the segment's hash after "done" for a segment

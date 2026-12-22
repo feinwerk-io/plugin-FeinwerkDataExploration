@@ -6,7 +6,7 @@ import {
   ExplorationState, FilterMatch, FilterOperator, RowFilter,
 } from './types';
 import { isRate } from './metricMeta';
-import { labelColumns } from './labels';
+import { LABEL_COLUMNS, labelColumns } from './labels';
 
 /** conditions in all groups together */
 export const MAX_FILTERS = 10;
@@ -26,6 +26,11 @@ export const TEXT_OPERATORS: FilterOperator[] = [
  */
 export const VALUELESS_OPERATORS: FilterOperator[] = ['empty', 'notEmpty'];
 export const NUMBER_OPERATORS: FilterOperator[] = ['gt', 'gte', 'lt', 'lte'];
+/**
+ * conditions stored as codes (the server writes them when saving a text condition on a dimension
+ * whose labels are translated): "is one of" / "is none of" the codes joined by ","
+ */
+export const CODE_OPERATORS: FilterOperator[] = ['in', 'notIn'];
 
 /** A condition without its group: what a filter row in the panel holds. */
 export type Condition = Pick<RowFilter, 'target'|'operator'|'value'>;
@@ -53,6 +58,10 @@ export function isValidFilter(
   if (NUMBER_OPERATORS.includes(filter.operator)) {
     return metrics.includes(filter.target)
       && filter.value.trim() !== '' && Number.isFinite(Number(filter.value));
+  }
+  if (CODE_OPERATORS.includes(filter.operator)) {
+    // the server keeps the codes the dimension has
+    return labelColumns(dimensionCount).includes(filter.target) && filter.value.trim() !== '';
   }
   return false;
 }
@@ -135,6 +144,32 @@ export function parseFilterParam(
     groupMatch,
     match: !legacy && groupMatch.length > 1 && match === 'any' ? 'any' : 'all',
   };
+}
+
+/**
+ * The conditions after the dimensions changed from `before` to `after`: a condition on a dimension
+ * column goes with its dimension (to the column where it is now) and goes away when the dimension
+ * left; conditions on metrics stay. Without this, replacing a dimension in its place would apply
+ * its conditions to the new one ("Browser is Safari" becoming "Country is Safari").
+ */
+export function filtersFollowDimensions(
+  filters: RowFilter[],
+  before: string[],
+  after: string[],
+): RowFilter[] {
+  const result: RowFilter[] = [];
+  filters.forEach((filter) => {
+    const column = LABEL_COLUMNS.indexOf(filter.target);
+    if (column < 0) {
+      result.push(filter);
+      return;
+    }
+    const moved = after.indexOf(before[column]);
+    if (moved >= 0) {
+      result.push({ ...filter, target: LABEL_COLUMNS[moved] });
+    }
+  });
+  return result;
 }
 
 /** The groups in order, each with its switch and its conditions. */

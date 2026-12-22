@@ -11,12 +11,6 @@
 (function ($) {
     'use strict';
 
-    // the hash is rebuilt from these parameters (MatomoUrl.updateHash keeps nothing else, e.g. no compare
-    // parameters); the exploration's own parameters start empty
-    var STATE_PARAMS = [
-        'fwdeDims', 'fwdeMetrics', 'fwdeGoal', 'fwdeSort', 'fwdeOrder', 'fwdeLimit', 'fwdeFilters', 'fwdeView', 'fwdeChart'
-    ];
-
     function dimensionOf(element) {
         var match = /(?:^|\s)fwde-explore--([A-Za-z0-9]+)(?:\s|$)/.exec(element.className || '');
         return match ? match[1] : null;
@@ -78,6 +72,11 @@
         }
     }
 
+    /**
+     * The exploration's link: the report's website, period, date and segment and its dimension. The hash is built from
+     * these parameters only (MatomoUrl.updateHash keeps nothing else, e.g. no compare parameters), so every other
+     * setting of the exploration starts as its default.
+     */
     function explorationParams(dimension, idSite, view) {
         var params = {
             idSite: idSite,
@@ -87,9 +86,6 @@
             category: 'FeinwerkDataExploration_Explorations',
             subcategory: 'FeinwerkDataExploration_FreeFormTable'
         };
-        STATE_PARAMS.forEach(function (name) {
-            params[name] = '';
-        });
         params.fwdeDims = dimension;
         return params;
     }

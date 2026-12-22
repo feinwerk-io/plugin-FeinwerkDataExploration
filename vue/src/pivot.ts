@@ -49,11 +49,6 @@ export function pivotColumns(pivot: string|null, limit: number): number {
   return pivot === PIVOT_WEEKDAY ? 7 : limit;
 }
 
-/** The pivot cells of a row: values times metrics (Others and Total not counted). */
-export function pivotCells(state: ExplorationState): number {
-  return pivotColumns(state.pivot, state.pivotLimit) * state.metrics.length;
-}
-
 /** Whether two dimensions can be in one table: action dimensions need an action kind in common. */
 export function commonActions(a: DimensionInfo|undefined, b: DimensionInfo|undefined): boolean {
   return !a || !b || !a.kinds.length || !b.kinds.length

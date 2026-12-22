@@ -14,7 +14,7 @@ namespace Piwik\Plugins\FeinwerkDataExploration\Saved;
  * last days and the change as percent or absolute. A card is a saved exploration with fwdeKind "kpi"; its settings are
  * the state keys fwdeKpiMetric, fwdeKpiCompare, fwdeKpiLine and fwdeKpiChange. Values outside their choices read as the
  * defaults (the save checks them, SavedExplorationRules::state()); a metric the exploration no longer has (a deleted
- * goal) reads as its first metric.
+ * goal) is refused (ErrorSavedKpiMetricGone).
  */
 final class KpiCardSettings
 {
@@ -25,7 +25,7 @@ final class KpiCardSettings
     public const CHANGES = ['percent', 'absolute'];
 
     public const DEFAULT_COMPARE = 'average4';
-    public const DEFAULT_LINE = 30;
+    public const DEFAULT_LINE = 7;
     public const DEFAULT_CHANGE = 'percent';
 
     private function __construct(

@@ -65,13 +65,21 @@ export function retryAllowed(error: string): boolean {
 export function periodRefused(error: string): boolean {
   const marker = '\u0000';
   const keys = [
-    'ErrorPeriodTooLong', 'ErrorTooManyVisits', 'ErrorTooManyVisitsSuperUser',
+    'ErrorPeriodTooLong', 'ErrorPeriodTooLongSuperUser', 'ErrorTooManyVisits', 'ErrorTooManyVisitsSuperUser',
     'ErrorLongPeriodTooManyVisits', 'ErrorLongPeriodTooManyVisitsSuperUser',
   ];
   return isPeriodRefusal(
     error,
     keys.map((key) => translate(`FeinwerkDataExploration_${key}`, marker, marker)),
   );
+}
+
+/**
+ * The archived result of a saved exploration answers in place of a live run that was refused for
+ * its period, stopped at the time limit or found the server busy (as its report does).
+ */
+export function archiveAnswers(error: string): boolean {
+  return periodRefused(error) || retryAllowed(error);
 }
 
 export function noSmallerPeriodKeyForUser(): string {

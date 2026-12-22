@@ -58,13 +58,16 @@ Yes, when Matomo archives it (a saved table without a pivot): opened for a perio
 itself, the page shows its archived result in its own table and chart, with the report's notes and a mark next to the
 period that says the figures come from the archive. You can sort it, change the row limit and switch its chart to the
 trend, with a point per day, week or month; changing what it shows (dimensions, metrics, filters, segment) needs a
-shorter period again, which the page offers. Comparisons, the donut and "Others" are not available for such a result,
+shorter period again, which the page offers. Comparisons, the donut, the total row and "Others" are not available for such a result,
 and Export gives the report's figures. When the archive cannot answer the period yet, the page offers the exploration's
 report instead.
 
 __How far back do saved reports go?__
 Matomo builds a saved exploration's report day by day in its regular archiving (core:archive), and adds up weeks,
-months and years from the days. When you save an exploration, or change what it shows (dimensions, metrics, filters,
+months and years from the days. Where Matomo archives in the browser (when someone opens a report), one request builds the
+other saved explorations for at most the time limit of one exploration (30 seconds by default), so no viewer waits for
+all of them; the one being opened is always built. The others follow with today's next update or, for past days, from
+core:archive; without core:archive past days are built in the request, as nothing would build them later. When you save an exploration, or change what it shows (dimensions, metrics, filters,
 segment, the pivot's dimension), its last 6 months are built in the background within the next hours, a few
 explorations per hour; renaming it or moving it in the menu changes nothing. Days before Matomo deleted its raw data
 cannot be built; when a change would lose them, the save panel says so and you can save it as a new exploration
@@ -106,7 +109,7 @@ but Matomo's archiving will build them, the report says so instead of asking for
 of this report is being prepared" stays until Matomo's archiving has built the queued days.
 
 **Saved reports with a segment:** when you save an exploration, an admin of the website can tick "Also archive for this
-website's pre-processed segments". Matomo then builds the exploration once more for each of the website's
+website's pre-processed segments" under **More options**. Matomo then builds the exploration once more for each of the website's
 pre-processed segments (in Matomo's segment editor "pre-processed (faster, requires cron)", or listed in
 `config.ini.php`), with its own history, and a report viewed with such a segment reads the
 archive as without one. This multiplies the archiving work of that exploration, so it is off until someone ticks it.
@@ -132,8 +135,10 @@ Administrators can change this in Matomo's `config.ini.php`, section `[FeinwerkD
 | `archive_query_seconds` | 300 | time limit of one exploration's query for one day in core:archive |
 | `archive_memory_mb` | 512 | memory one exploration may use for one day while Matomo archives it, never more than 80 % of what PHP's `memory_limit` leaves; a wider exploration keeps fewer rows per day; a day that does not fit is tried again in the next hours (up to three times, with Matomo's archiving cron) and otherwise left out of the report |
 
-The history needs Matomo's core:archive (a cron job). Without it, where reports are archived when someone opens them,
-a saved report covers only the days archived after it was saved; periods are still answered live as on the
+Matomo's scheduled tasks queue the history every hour; where they run outside the command line (web cron, Matomo
+for WordPress), each task stops after ten seconds and continues in the next hour. Only Matomo's core:archive (a cron
+job, or Matomo for WordPress's own archiving) builds the queued days, so without it no history is queued: reports then
+cover the days browser archiving built when they were opened, and periods not archived are answered live as on the
 exploration page.
 
 __What does a KPI card compare?__
@@ -181,6 +186,10 @@ loaded it. The difference is the visits with only an event there, for example wh
 on an open page and a video or scroll event follows. "Show these visits" lists both kinds; in Matomo's visitor log the
 segment `eventUrl==URL;pageUrl!=URL` shows just the ones with an event and no pageview.
 
+__Why does Matomo's events report show more visits than an exploration?__
+For an event category or action, Matomo's report adds up the visits of its rows below, so a visit with two different
+event names counts twice. An exploration counts each visit once per row. The number of events is the same in both.
+
 __Why can an exploration differ from an archived report?__
 If Matomo deletes old raw data (Administration → Privacy → Anonymize data → delete old raw data), explorations only
 see the days still present; the free-form table names the missing days above the result (see "Missing raw data"). Archived reports may also group rare values
@@ -214,7 +223,9 @@ the threshold counts all visits of the period).
 
 __Where do administrators see how explorations run?__
 In Matomo's System Check (**Administration → Diagnostic → System Check**): whether a read replica is used, whether
-the database stops long queries, whether old raw data is deleted, and the limits in force.
+the database stops long queries, whether old raw data is deleted, the limits in force, whether saved explorations are
+archived (with their history and segments), and the website with the most archived explorations. A warning names a
+website that has more explorations than are archived per website.
 
 __What can I do when an exploration stops at the time limit?__
 - Choose a shorter period, for example one week instead of a month.

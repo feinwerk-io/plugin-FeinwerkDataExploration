@@ -16,6 +16,9 @@ use Piwik\DataTable\Row;
 use Piwik\Plugins\FeinwerkDataExploration\Catalog\DimensionCatalog;
 use Piwik\Plugins\FeinwerkDataExploration\Catalog\MetricCatalog;
 use Piwik\Plugins\FeinwerkDataExploration\Definition\ExplorationDefinition;
+use Piwik\Plugins\FeinwerkDataExploration\Engine\FilterLanguage;
+use Piwik\Plugins\FeinwerkDataExploration\Saved\ConditionLanguage;
+use Piwik\Plugins\FeinwerkDataExploration\Saved\SavedReportTable;
 
 /**
  * The combinations of an archived exploration (one per path of its row dimensions) from one query of its stored tables,
@@ -57,12 +60,14 @@ final class CombinationReader
         $keep = $definition->pivot === null ? self::MAX_FLAT : max(1, intdiv(self::MAX_FLAT, (int) $definition->pivot['limit'] + 1));
         $sorted = $this->sortValue($exploration, $definition, $isDay);
         $descending = $definition->sortOrder !== 'asc';
-        $first = function (array $rows) use ($definition, $filters, $sorted, $descending): array {
+        $cut = false;
+        $first = function (array $rows) use ($definition, $filters, $sorted, $descending, &$cut): array {
             if ($filters !== null || $definition->limit <= 0 || count($rows) <= $definition->limit) {
                 return $rows;
             }
             usort($rows, static fn (StoredRow $a, StoredRow $b): int => $descending
                 ? StoredCombinations::compare($sorted($b), $sorted($a)) : StoredCombinations::compare($sorted($a), $sorted($b)));
+            $cut = true;
             return array_slice($rows, 0, $definition->limit);
         };
         $found = $this->read($exploration, $period, $date, $segment, $definition, $keep, $first, true);
@@ -106,8 +111,9 @@ final class CombinationReader
             $root->addSummaryRow($this->reportRow($found['others'], $exploration, $isDay));
         }
         $this->sortLevels($root, $this->reader->sortColumn($definition, $isDay), $descending, count($definition->dimensionIds));
-        if ($definition->limit > 0) {
-            $root->filter('Limit', [0, $definition->limit]);
+        ArchivedReportReader::cut($root, $definition);
+        if ($cut) {
+            $root->setMetadata(SavedReportTable::ROWS_LEFT_OUT, true);
         }
         return $root;
     }
@@ -193,7 +199,13 @@ final class CombinationReader
         if ($filters === null) {
             return null;
         }
-        return function (StoredRow $row) use ($filters, $exploration, $isDay): bool {
+        // a code's label as the rows are labelled, for conditions stored as codes: once per read
+        $codes = new CodeLabels(function (string $target, string $code) use ($exploration): string {
+            $at = array_search($target, ExplorationDefinition::LABEL_COLUMNS, true);
+            $dimension = $at !== false ? $this->reader->dimension($exploration, $at + 1) : null;
+            return $dimension !== null ? $dimension->formatLabel($code, $exploration->idSite) : $code;
+        });
+        $holds = function (StoredRow $row) use ($filters, $exploration, $isDay, $codes): bool {
             $path = $row->path();
             $text = function (string $target) use ($path, $exploration): ?string {
                 $at = array_search($target, ExplorationDefinition::LABEL_COLUMNS, true);
@@ -206,8 +218,13 @@ final class CombinationReader
             };
             $value = static fn (string $metric): int|float|null => in_array($metric, $exploration->definition->metricIds, true)
                 ? StoredMetrics::value($metric, $row->columns, $isDay) : null;
-            return ReadFilter::keep($filters, $text, $value);
+            return ReadFilter::keep($filters, $text, $value, $codes);
         };
+        // text conditions are the words of the user who saved them, whoever looks at the result
+        $language = ConditionLanguage::ofExploration($exploration);
+        return static fn (StoredRow $row): bool => FilterLanguage::in($language, static fn (): bool => FilterLanguage::translating(
+            static fn (): bool => $holds($row)
+        ));
     }
 
     /** a stored row as the report's row of its level, with the segment of its whole path */

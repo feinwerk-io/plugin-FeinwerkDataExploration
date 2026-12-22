@@ -26,7 +26,7 @@
         v-if="open"
         ref="panel"
         class="fwde-sidepanel"
-        :class="scopeClass"
+        :class="[scopeClass, { 'fwde-sidepanel--narrow': size === 'narrow' }]"
         role="dialog"
         aria-modal="true"
         tabindex="-1"
@@ -92,6 +92,8 @@ export default defineComponent({
      * ("panel") when that control acts on change
      */
     initialFocus: { type: String as PropType<'first'|'panel'>, default: 'first' },
+    /** 'default' (about two thirds of the page) or 'narrow' (at most 560 px, short forms) */
+    size: { type: String as PropType<'default'|'narrow'>, default: 'default' },
   },
   emits: ['update:open'],
   data() {

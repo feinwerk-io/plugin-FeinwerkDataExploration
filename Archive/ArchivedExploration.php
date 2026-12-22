@@ -11,6 +11,7 @@ namespace Piwik\Plugins\FeinwerkDataExploration\Archive;
 
 use Piwik\Plugins\FeinwerkDataExploration\Catalog\DimensionCatalog;
 use Piwik\Plugins\FeinwerkDataExploration\Definition\ExplorationDefinition;
+use Piwik\Plugins\FeinwerkDataExploration\Saved\ConditionLanguage;
 use Piwik\Plugins\FeinwerkDataExploration\Saved\KpiCardSettings;
 use Piwik\Plugins\FeinwerkDataExploration\Saved\SavedExplorationRules;
 
@@ -38,7 +39,9 @@ final class ArchivedExploration
         public readonly string $segment,
         public readonly string $version,
         /** its users' choice to archive it for the website's pre-processed segments too (no part of the version) */
-        public readonly bool $archiveSegments = false
+        public readonly bool $archiveSegments = false,
+        /** its conditions as written (ConditionLanguage: the language they are read in; no part of the version) */
+        public readonly string $conditionsKey = ''
     ) {
     }
 
@@ -72,7 +75,8 @@ final class ArchivedExploration
             $definition,
             $segment,
             self::versionOf($definition, $segment),
-            SavedExplorationRules::archivesSegments($state)
+            SavedExplorationRules::archivesSegments($state),
+            ConditionLanguage::conditionsKey($state)
         );
     }
 
@@ -85,7 +89,13 @@ final class ArchivedExploration
 
     public function recordName(): string
     {
-        return self::PREFIX . $this->idSaved . '_' . $this->version;
+        return self::recordNameOf($this->idSaved, $this->version);
+    }
+
+    /** the record of an exploration's version, also for one that is not resolved right now */
+    public static function recordNameOf(int $idSaved, string $version): string
+    {
+        return self::PREFIX . $idSaved . '_' . $version;
     }
 
     /** a numeric record per day (1), added up by Matomo: the number of a period's days that are archived */
@@ -117,18 +127,6 @@ final class ArchivedExploration
     public function pivotTotalsName(): string
     {
         return $this->recordName() . '_pt';
-    }
-
-    /** the record names of one exploration start with this (every version) */
-    public static function namePrefix(int $idSaved): string
-    {
-        return self::PREFIX . $idSaved . '_';
-    }
-
-    /** the filters applied when archiving, in the API's shape; null without filters */
-    public function archiveFilters(): ?array
-    {
-        return self::archiveFiltersOf($this->definition);
     }
 
     /** only the conditions the archive applies (Archive/FilterSplit.php); the rest is applied when reading */

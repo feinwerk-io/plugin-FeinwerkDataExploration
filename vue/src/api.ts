@@ -2,7 +2,9 @@
  * Matomo - free/libre analytics platform
  * @license https://www.gnu.org/licenses/gpl-3.0.html GPL v3 or later
  */
-import { AjaxHelper, Matomo, ReportingMenuStore } from 'CoreHome';
+import {
+  AjaxHelper, Matomo, MatomoUrl, ReportingMenuStore,
+} from 'CoreHome';
 import {
   Catalog, ComparisonColumn, DimensionInfo, ExplorationState, FunnelRow, FunnelStepState,
   MetricInfo, RawCoverage,
@@ -35,15 +37,30 @@ export function errorText(error: unknown): string {
   return Matomo.helper.htmlDecode(message);
 }
 
+/** the catalog per website and language, for the life of the browser page */
+const catalogs: Record<string, Promise<Catalog>> = {};
+
+/**
+ * The dimensions and metrics of the website. Matomo creates the page anew for every period,
+ * segment or comparison change, while the catalog depends only on website and language: asked
+ * once per browser page (a failed answer is asked again next time).
+ */
 export function loadCatalog(): Promise<Catalog> {
-  return Promise.all([
-    AjaxHelper.fetch<DimensionInfo[]>({
-      method: 'FeinwerkDataExploration.getAvailableDimensions', filter_limit: -1,
-    }, OPTIONS),
-    AjaxHelper.fetch<MetricInfo[]>({
-      method: 'FeinwerkDataExploration.getAvailableMetrics', filter_limit: -1,
-    }, OPTIONS),
-  ]).then(([dimensions, metrics]) => ({ dimensions, metrics }));
+  const key = `${String(MatomoUrl.parsed.value.idSite || '')}|${Matomo.language}`;
+  if (!catalogs[key]) {
+    catalogs[key] = Promise.all([
+      AjaxHelper.fetch<DimensionInfo[]>({
+        method: 'FeinwerkDataExploration.getAvailableDimensions', filter_limit: -1,
+      }, OPTIONS),
+      AjaxHelper.fetch<MetricInfo[]>({
+        method: 'FeinwerkDataExploration.getAvailableMetrics', filter_limit: -1,
+      }, OPTIONS),
+    ]).then(([dimensions, metrics]) => ({ dimensions, metrics })).catch((e) => {
+      delete catalogs[key];
+      throw e;
+    });
+  }
+  return catalogs[key];
 }
 
 export interface PeriodVisits {
@@ -148,6 +165,17 @@ export function loadSaved(): Promise<SavedExploration[]> {
   return AjaxHelper.fetch<SavedExploration[]>({
     method: 'FeinwerkDataExploration.getSavedExplorations', filter_limit: -1,
   }, OPTIONS).then((list) => (Array.isArray(list) ? list : []));
+}
+
+/**
+ * The save panel's choice to archive an exploration for the website's pre-processed segments, with
+ * the segments: asked once when the page opens, only where the widget says the choice is offered to
+ * the user (the widget is configured for every menu, so it does not ask Matomo for the segments).
+ */
+export function loadSegmentChoice(): Promise<SegmentChoice> {
+  return AjaxHelper.fetch<SegmentChoice>({
+    method: 'FeinwerkDataExploration.getSegmentChoice',
+  }, OPTIONS);
 }
 
 /** What a save sends: the stored segment goes as segmentDefinition (Matomo fills "segment"). */
@@ -327,12 +355,33 @@ export function loadKpiCard(idSaved: number): Promise<KpiCardData> {
  * was cut. Period, date and segment from the URL as for runExploration.
  */
 export function runOthers(state: ExplorationState): Promise<Record<string, number|null>|null> {
-  return AjaxHelper.post<{ others: Record<string, number|null>|null }>(
+  return AjaxHelper.post<{ others: Record<string, number|null>|null, visits?: number|null }>(
     { method: 'FeinwerkDataExploration.getOthers', format: 'json' },
     // the rest of the rows needs no pivot columns
     { definition: JSON.stringify(toDefinition(state, true)) },
     OPTIONS,
-  ).then((result) => (result && result.others ? result.others : null));
+  ).then((result) => (result && result.others
+    ? { ...result.others, fwde_visits: result.visits ?? null }
+    : null));
+}
+
+/**
+ * The total row of the table: every metric over everything it covers, whatever rows it shows.
+ * Period, date and segment from the URL as for runExploration. With unlessSlow null after a table
+ * that took long, unless the server has the total already.
+ */
+export function runTotals(
+  state: ExplorationState,
+  unlessSlow: boolean,
+  abortController: AbortController,
+): Promise<Record<string, number|null>|null> {
+  return AjaxHelper.post<{ totals: Record<string, number|null>|null, visits?: number }>(
+    { method: 'FeinwerkDataExploration.getTotals', format: 'json', unlessSlow: unlessSlow ? '1' : '0' },
+    { definition: JSON.stringify(toDefinition(state, true)) },
+    { ...OPTIONS, abortController },
+  ).then((result) => (result.totals
+    ? { ...result.totals, fwde_visits: result.visits ?? null }
+    : null));
 }
 
 /**

@@ -2,7 +2,7 @@
   Matomo - free/libre analytics platform
   @license https://www.gnu.org/licenses/gpl-3.0.html GPL v3 or later
 
-  The Feinwerk Plugins logo of the promotion kit (templates/_feinwerkLogo.twig): the
+  The Feinwerk Plugins logo of the promotion kit (the kit's logo markup): the
   store's round mark as inline SVG and the word mark as text, nothing loaded, hidden from screen
   readers; colours in stylesheets/feinwerklogo.css. Used by the tip line and the premium banner.
 -->
@@ -40,7 +40,7 @@
 <script lang="ts">
 import { defineComponent } from 'vue';
 
-/** the dots of the store's feinwerk-plugins-mark.svg, as in the kit's _feinwerkLogo.twig */
+/** the dots of the store's round mark, as in the kit's logo markup */
 const LOGO_RINGS = [
   {
     opacity: '0.9', r: '2.9', dots: [[16, 24], [32, 24], [24, 16], [24, 32]],

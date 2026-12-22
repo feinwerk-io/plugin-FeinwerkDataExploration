@@ -9,13 +9,15 @@
   (data-fwpromo-ready). The message comes from
   Promo\PromoLine::current() as a widget prop: null for users without admin access, in
   embeds and when promotions are switched off. The line starts with the Feinwerk Plugins
-  logo of the kit's templates/_feinwerkLogo.twig (always shown): inline SVG and
+  logo of the kit (always shown, FeinwerkLogo.vue): inline SVG and
   text, nothing loaded, colours in
   stylesheets/feinwerklogo.css, only the round mark on a narrow line (promo.css, promo.js).
   promo.linkShort (the connector message): the link's short form for a line too
   narrow for the full one (promo.js 6 sets
   fwpromo-line--short, promo.css shows it), the full text then in the link's title, as in the
-  kit's templates/_promo.twig.
+  kit's tip line markup.
+  promo.trialDays (a tip on a paid plugin this Matomo can try for free): the sentence starts with
+  the trial, the price small beside it; for an admin with a store link the trial comes after it.
 -->
 <template>
   <div
@@ -29,8 +31,15 @@
     <FeinwerkLogo />
     <span
       class="fwpromo-line__text"
-      :title="promo.text"
-    >{{ promo.text }}</span>
+      :title="sentence"
+    ><template v-if="textFirst">{{ `${promo.text} ` }}</template><template
+      v-if="trial"
+    ><b>{{ trial }}</b><small
+      v-if="promo.price"
+      class="fwpromo-line__trial-price"
+    >{{ trialPrice }}</small>.</template><template
+      v-if="!textFirst"
+    >{{ trial ? ` ${promo.text}` : promo.text }}</template></span>
     <a
       class="fwpromo-line__link"
       :href="promo.url"
@@ -56,7 +65,9 @@
 
 <script lang="ts">
 import { defineComponent, PropType } from 'vue';
+import { translate } from 'CoreHome';
 import FeinwerkLogo from './FeinwerkLogo.vue';
+import { trialText } from './trial';
 
 export interface PromoVariables {
   id: string;
@@ -74,6 +85,10 @@ export interface PromoVariables {
   note?: string;
   /** the connector message: the link's short form for a narrow line ('' or missing: none) */
   linkShort?: string;
+  /** a tip on a paid plugin: the days of its free trial, '' where this Matomo cannot start one */
+  trialDays?: string;
+  /** beside the trial only */
+  price?: string;
 }
 
 export default defineComponent({
@@ -86,7 +101,30 @@ export default defineComponent({
     dismissLabel: { type: String, required: true },
   },
   computed: {
-    /** the admin note; with a short form the full link text first (kit _promo.twig, version 6) */
+    /** a store link: an admin, who cannot start the trial */
+    forAdmin(): boolean {
+      return !!this.promo && this.promo.external !== false;
+    },
+    /** the free trial, without its full stop: the line sets one */
+    trial(): string {
+      return this.promo
+        ? trialText(this.promo.trialDays, this.forAdmin, translate).replace(/\.$/, '')
+        : '';
+    },
+    /** the admin's trial speaks of "it", so the sentence that says what that is comes first */
+    textFirst(): boolean {
+      return !!this.trial && this.forAdmin;
+    },
+    trialPrice(): string {
+      return this.promo && this.promo.price ? ` (${this.promo.price})` : '';
+    },
+    /** the whole sentence for the title, where the line has no room for it */
+    sentence(): string {
+      const text = this.promo ? this.promo.text : '';
+      const trial = this.trial ? `${this.trial}${this.trialPrice}.` : '';
+      return (this.textFirst ? [text, trial] : [trial, text]).filter(Boolean).join(' ');
+    },
+    /** the admin note; with a short form the full link text first, as the kit's tip line does */
     linkTitle(): string {
       if (!this.promo) {
         return '';

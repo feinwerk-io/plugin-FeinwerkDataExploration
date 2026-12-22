@@ -275,7 +275,7 @@ export function createCoverageLoader(
   };
 }
 
-function asList(value: unknown): string[] {
+export function asList(value: unknown): string[] {
   if (Array.isArray(value)) {
     return value.map(String);
   }

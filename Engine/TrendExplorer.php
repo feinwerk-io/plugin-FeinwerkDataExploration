@@ -40,7 +40,7 @@ final class TrendExplorer
     ) {
     }
 
-    /** Lines of a line chart: the free version has 5, another plugin may allow up to 10. */
+    /** Lines of a line chart: Limits::$maxTrendLines (5), at most MAX_LINES. */
     public static function maxLines(Limits $limits): int
     {
         return min(self::MAX_LINES, max(1, $limits->maxTrendLines));

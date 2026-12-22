@@ -45,6 +45,41 @@ export function formatLongDate(value: string, language: string): string {
 }
 
 /**
+ * A text in the quotation marks of the language (Matomo's language code): German „…“, French
+ * « … » with no-break spaces inside, Spanish and Italian «…», every other language "…".
+ */
+export function quoteText(text: string, language: string): string {
+  const lang = (language || '').slice(0, 2).toLowerCase();
+  if (lang === 'de') {
+    return `„${text}“`;
+  }
+  if (lang === 'fr') {
+    return `«\u00a0${text}\u00a0»`;
+  }
+  if (lang === 'es' || lang === 'it') {
+    return `«${text}»`;
+  }
+  return `"${text}"`;
+}
+
+/**
+ * The day (YYYY-MM-DD) in the user's time zone of a time the API gives in UTC
+ * ("YYYY-MM-DD HH:MM:SS", e.g. a saved exploration's last change); anything else stays.
+ *
+ * @param offsetMinutes the time zone as Date.getTimezoneOffset() gives it (default: the browser's)
+ */
+export function localDay(utc: string, offsetMinutes?: number): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2}):(\d{2})$/.exec(utc);
+  if (!match) {
+    return utc;
+  }
+  const [year, month, day, hour, minute, second] = match.slice(1).map(Number);
+  const instant = Date.UTC(year, month - 1, day, hour, minute, second);
+  const offset = offsetMinutes ?? new Date(instant).getTimezoneOffset();
+  return new Date(instant - offset * 60000).toISOString().slice(0, 10);
+}
+
+/**
  * A day (YYYY-MM-DD) as Matomo's graphs write it, in the user's language: on the axis short
  * ("Tue, Sep 15"), in the tooltip in full ("Tuesday, September 15, 2026"); anything else stays.
  */

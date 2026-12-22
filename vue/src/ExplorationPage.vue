@@ -142,6 +142,14 @@
             @apply="update($event)"
           />
         </section>
+        <CompareSetup
+          :segments="segmentComparisons"
+          :periods="periodComparisons"
+          :columns="comparison.columns.length"
+          :max-columns="maxCompareColumns"
+          :setup-open="setupOpen"
+          @remove-period="removeComparedPeriod"
+        />
         <!-- narrow screens: while the setup is open, a bar at the bottom of the screen
              leads back to the result -->
         <div class="fwde-setup-done">
@@ -200,7 +208,7 @@
                 :menu-sections="menuSections"
                 :metrics="saveMetrics"
                 :history-lost-from="historyLostFrom"
-                :segment-choice="segmentChoice"
+                :segment-choice="savePanelSegments"
                 :archivable="archivableSetup"
                 :daily-sum="dailySumOffer"
                 @open="saveError = ''"
@@ -210,6 +218,14 @@
               />
             </ExplorationToolbar>
           </header>
+          <!-- until something is saved: questions Matomo's own reports do not answer -->
+          <ExampleQuestions
+            v-if="savedLoaded && !saved.length"
+            :catalog="catalog"
+            :state="state"
+            :comparing="comparing"
+            @open="openExample"
+          />
           <!-- what the open saved exploration is for, in its owner's words -->
           <p
             v-if="savedText"
@@ -580,6 +596,9 @@
               :cut="tableCut"
               :others="others"
               :others-state="othersState"
+              :show-total="showsTotal"
+              :total="total"
+              :total-state="totalState"
               :filter-blocked="archived
                 ? translate('FeinwerkDataExploration_ArchivedNoRowFilter') : ''"
               :class="{ 'fwde-main__stale': loading }"
@@ -589,6 +608,7 @@
               @row-breakdown="breakDownRow"
               @row-visits="showRowVisits"
               @others-calculate="calculateOthers"
+              @total-calculate="askTotal('user')"
             >
               <template #limit>
                 <RowLimit
@@ -624,7 +644,9 @@
 </template>
 
 <script lang="ts">
-import { defineComponent, markRaw, PropType } from 'vue';
+import {
+  defineComponent, markRaw, PropType, watch,
+} from 'vue';
 import {
   ActivityIndicator, Alert, ComparisonsStoreInstance, Matomo, MatomoUrl, translate,
 } from 'CoreHome';
@@ -637,7 +659,7 @@ import {
 import { MID_PAGE_QUERY } from './labels';
 import { matchesMedia, watchMedia } from './mediaQuery';
 import {
-  largePeriodHint, noSmallerPeriodKeyForUser, periodRefused, retryAllowed, slowHint,
+  archiveAnswers, largePeriodHint, noSmallerPeriodKeyForUser, periodRefused, retryAllowed, slowHint,
   suggestedPeriodLabel,
 } from './pageHints';
 import RawCoverageWarning from './RawCoverageWarning.vue';
@@ -647,6 +669,8 @@ import {
   createCoverageLoader, cutButton, cutDays, cutHash,
 } from './rawCoverage';
 import DimensionPicker from './DimensionPicker.vue';
+import CompareSetup from './CompareSetup.vue';
+import ExampleQuestions from './ExampleQuestions.vue';
 import MetricPicker from './MetricPicker.vue';
 import FilterPanel from './FilterPanel.vue';
 import { filterChip, filterSummaryLines, SummaryLine } from './filterSummary';
@@ -658,8 +682,8 @@ import PivotTable from './PivotTable.vue';
 import PivotPicker from './PivotPicker.vue';
 import { parsePivotResult, PivotValue } from './pivot';
 import {
-  comparisonColumns, isComparing, mergeColumn, remainingColumns, requestColumns,
-  withoutComparisonColumns,
+  comparisonColumns, ComparisonColumns, isComparing, mergeColumn, remainingColumns, requestColumns,
+  StoreComparison, withoutComparisonColumns,
 } from './comparison';
 import { archivedExportUrl, exportUrl } from './exportLink';
 import ExplorationToolbar from './ExplorationToolbar.vue';
@@ -680,10 +704,11 @@ import PremiumBanner from './PremiumBanner.vue';
 import { PremiumProps } from './premium';
 import { FeedbackSettings } from './feedback';
 import {
-  archiveShapeChanged, CardSettings, differsFromSaved, findSaved, linkNamesOnlySaved,
+  archiveShapeChanged, CardSettings, DEFAULT_MENU, differsFromSaved, findSaved, linkNamesOnlySaved,
   savedHashParams, savedKind, savedDescription, STATE_KEYS, stateToSave,
   withArchiveSegments, withCard, withDescription, withMenu,
 } from './saved';
+import { filtersFollowDimensions } from './filterGroups';
 import ResultChart from './ResultChart.vue';
 import {
   Catalog, ChartType, ChartView, ComparisonColumn, ExplorationState, OthersState, RawCoverage,
@@ -700,6 +725,9 @@ import {
   canTrend, mergeTrendLines, needsOwnLine, trendColumns, trendIsCurrent, withOwnLine,
 } from './trend';
 import { combinedSegment, rowFilterState } from './rows';
+import { ExampleSetup } from './examples';
+import { comesBackOpen, withoutPeriod } from './compareSetup';
+import { TOTAL_FRESH_MS, totalFromRows, totalKey } from './totals';
 import { periodDays as daysOfPeriod } from './period';
 import { createRequestGuard } from './requestGuard';
 import { createRunQueue } from './runQueue';
@@ -707,9 +735,9 @@ import {
   addSaved, ArchivedResult, deleteSaved, errorText, loadArchivedExploration,
   loadArchivedTrend, loadCatalog,
   loadPeriodVisits,
-  loadRawCoverage, loadSaved,
+  loadRawCoverage, loadSaved, loadSegmentChoice,
   loadSuggestedPeriod, menuLoaded, MenuSection, PeriodVisits, ResultRow, runComparison,
-  runExploration, runOthers, runTrend,
+  runExploration, runOthers, runTotals, runTrend,
   SavedExploration, SegmentChoice, setSavedMenu, SuggestedPeriod, TrendRow, updateSaved,
 } from './api';
 
@@ -750,6 +778,12 @@ interface Data {
   archived: Omit<ArchivedResult, 'rows'>|null;
   /** the saved exploration whose archive that is (or was last) */
   archivedId: number;
+  /**
+   * the archive answered after the live run stopped at the time limit or found the server busy:
+   * while the exploration and its period stay, a sort or row limit asks only the archive again
+   * (after a busy server for a minute: it is soon free again)
+   */
+  slowArchive: { id: number, window: string, error: string, until: number|null }|null;
   loading: boolean;
   error: string;
   loadError: string;
@@ -782,6 +816,17 @@ interface Data {
   othersState: OthersState;
   /** a new run or a newer "Calculate" drops the answer of an older one */
   othersGuard: ReturnType<typeof createRequestGuard>;
+  /** the total row, the setup it belongs to (totalKey) and its open request */
+  total: Record<string, number|null>|null;
+  totalState: OthersState;
+  totalFor: string;
+  /** the rows it stands above: the same ones never get a newer total */
+  totalRows: ResultRow[]|null;
+  totalAbort: AbortController|null;
+  /** a question for the total that waits for its turn: by the page itself, or by "Calculate" */
+  totalAsk: ''|'page'|'user';
+  /** until when a finished total stays (ms) */
+  totalUntil: number;
   queue: ReturnType<typeof createRunQueue>;
   unmounted: boolean;
   /** by comparison column index: why that column could not be computed */
@@ -813,6 +858,8 @@ interface Data {
   /** the raw data check by coverage request key ('own' first), only periods answered so far */
   coverage: Record<string, RawCoverage>;
   coverageLoader: ReturnType<typeof createCoverageLoader>|null;
+  /** the save panel's segment choice with the website's segments (loadSegmentChoice) */
+  savePanelSegments: SegmentChoice|null;
 }
 
 export default defineComponent({
@@ -823,6 +870,8 @@ export default defineComponent({
     RawCoverageWarning,
     RowLimit,
     DimensionPicker,
+    CompareSetup,
+    ExampleQuestions,
     MetricPicker,
     FilterPanel,
     ResultTable,
@@ -847,8 +896,14 @@ export default defineComponent({
     /** Matomo's sections a saved exploration can show in as a report */
     menuSections: { type: Array as PropType<MenuSection[]>, default: () => [] },
     archiveHistoryFrom: { type: String, default: null },
-    /** archiving for the website's pre-processed segments (Archive/SegmentChoice) */
-    segmentChoice: { type: Object as PropType<SegmentChoice|null>, default: null },
+    /**
+     * whether archiving for the website's pre-processed segments is offered and the user may
+     * choose it (Archive/SegmentChoice::offeredTo); the segments are asked when the page opens
+     */
+    segmentChoice: {
+      type: Object as PropType<{ offered: boolean, canChoose: boolean }|null>,
+      default: null,
+    },
     promo: {
       type: Object as PropType<PromoVariables|null>,
       default: null,
@@ -862,12 +917,9 @@ export default defineComponent({
       type: Object as PropType<FeedbackSettings>,
       default: () => ({ enabled: false, supportUrl: '', version: '' }),
     },
-    maxDays: { type: Number, required: true },
-    /** the funnel page's warning; the raw data check replaces it here (declared: no attribute) */
-    rawDataFrom: { type: String, default: null },
     currencySymbol: { type: String, default: '' },
     hourLabels: { type: Array as PropType<string[]>, default: () => [] },
-    /** columns per metric when comparing, the own one included (free: 4) */
+    /** columns per metric when comparing, the own one included (4 by default) */
     maxCompareColumns: { type: Number, default: 4 },
     /** lines of a line chart (free: 5) */
     maxTrendLines: { type: Number, default: 5 },
@@ -885,12 +937,14 @@ export default defineComponent({
       rows: null,
       archived: null,
       archivedId: 0,
+      slowArchive: null,
       loading: false,
       error: '',
       loadError: '',
       filtersOpen: false,
       /** narrow screens only: whether the setup shows above the result */
-      setupOpen: false,
+      // open again when Matomo drew the page anew for a comparison chosen in the setup
+      setupOpen: comesBackOpen(MatomoUrl.hashParsed.value),
       setupFolded: storedSetupFolded(browserStorage(), matchesMedia(MID_PAGE_QUERY)),
       setupAutoFolded: false,
       stopWatching: () => undefined,
@@ -906,6 +960,13 @@ export default defineComponent({
       others: null,
       othersState: 'idle',
       othersGuard: createRequestGuard(),
+      total: null,
+      totalState: 'idle',
+      totalFor: '',
+      totalRows: null,
+      totalAbort: null,
+      totalAsk: '',
+      totalUntil: 0,
       queue: createRunQueue(),
       unmounted: false,
       columnErrors: {},
@@ -924,6 +985,7 @@ export default defineComponent({
       fullRowsAbort: null,
       coverage: {},
       coverageLoader: null,
+      savePanelSegments: null,
     };
   },
   created() {
@@ -934,7 +996,14 @@ export default defineComponent({
       }
     });
     this.savedListLoad = markRaw(this.loadSavedList(true));
-    loadCatalog().then((catalog) => {
+    this.loadSegmentChoice();
+    // a link that names only a saved exploration ("Open in exploration") opens its setup first, so
+    // the default setup never runs before it
+    const savedFirst = linkNamesOnlySaved(MatomoUrl.hashParsed.value) ? this.savedListLoad : null;
+    Promise.all([loadCatalog(), savedFirst]).then(([catalog]) => {
+      if (this.unmounted) {
+        return;
+      }
       this.catalog = catalog;
       this.readState();
     }).catch((e) => {
@@ -962,6 +1031,10 @@ export default defineComponent({
     if (this.trendAbort) {
       this.trendAbort.abort();
     }
+    if (this.fullRowsAbort) {
+      this.fullRowsAbort.abort();
+    }
+    this.dropTotal();
     if (this.coverageLoader) {
       this.coverageLoader.stop();
     }
@@ -987,13 +1060,19 @@ export default defineComponent({
       return HASH_KEYS.map((key) => String(hash[key] ?? '')).join('|');
     },
     /** Matomo's comparison controls: the table's columns (the own one first) */
-    comparison(): { columns: ComparisonColumn[], cut: boolean } {
+    comparison(): ComparisonColumns {
       return comparisonColumns(
-        ComparisonsStoreInstance.getSegmentComparisons(),
-        ComparisonsStoreInstance.getPeriodComparisons(),
+        this.segmentComparisons,
+        this.periodComparisons,
         this.maxCompareColumns,
         translate('General_Unknown'),
       );
+    },
+    segmentComparisons(): StoreComparison[] {
+      return ComparisonsStoreInstance.getSegmentComparisons();
+    },
+    periodComparisons(): StoreComparison[] {
+      return ComparisonsStoreInstance.getPeriodComparisons();
     },
     comparing(): boolean {
       return isComparing(this.comparison.columns);
@@ -1013,11 +1092,11 @@ export default defineComponent({
         reasons: metricReasons(state, catalog),
       });
     },
-    /** the exploration's metrics with the names the table shows: a KPI card picks one of them */
     /** whether Matomo would archive the setup once it is saved */
     archivableSetup(): boolean {
       return !this.state || archivable(this.state.metrics, this.state.filters);
     },
+    /** the exploration's metrics with the names the table shows: a KPI card picks one of them */
     saveMetrics(): { id: string, name: string }[] {
       const { catalog, state } = this;
       if (!catalog || !state) {
@@ -1035,8 +1114,17 @@ export default defineComponent({
     pivotValues(): PivotValue[] {
       return this.pivoting && this.rows ? parsePivotResult(this.rows).values : [];
     },
+    /** the columns the limit leaves out, the first three by name */
     compareLimitText(): string {
-      return translate('FeinwerkDataExploration_CompareLimit', String(this.maxCompareColumns));
+      const { leftOut } = this.comparison;
+      const names = leftOut.slice(0, 3).join('; ');
+      return translate(
+        'FeinwerkDataExploration_CompareLimit',
+        String(this.maxCompareColumns),
+        leftOut.length > 3
+          ? translate('FeinwerkDataExploration_FilterCodesMore', names, leftOut.length - 3)
+          : names,
+      );
     },
     /** the rows without the total row */
     ownRows(): ResultRow[]|null {
@@ -1057,8 +1145,8 @@ export default defineComponent({
     /** period and segment of the result; none while comparing */
     chips(): { period: string, segment: string } | null {
       return viewChips(
-        ComparisonsStoreInstance.getSegmentComparisons(),
-        ComparisonsStoreInstance.getPeriodComparisons(),
+        this.segmentComparisons,
+        this.periodComparisons,
         translate('General_Unknown'),
       );
     },
@@ -1067,14 +1155,20 @@ export default defineComponent({
       if (!this.state || !this.catalog) {
         return null;
       }
-      return filterChip(this.state, this.catalog, this.actionScope, translate);
+      return filterChip(this.state, this.catalog, this.actionScope, translate, Matomo.language);
     },
     /** the applied filters for the left column (with filter groups) */
     filterLines(): SummaryLine[] {
       if (!this.state || !this.catalog) {
         return [];
       }
-      return filterSummaryLines(this.state, this.catalog, this.actionScope, translate);
+      return filterSummaryLines(
+        this.state,
+        this.catalog,
+        this.actionScope,
+        translate,
+        Matomo.language,
+      );
     },
     view(): ChartView {
       const rowCount = this.ownRows ? this.ownRows.length : 0;
@@ -1108,7 +1202,7 @@ export default defineComponent({
         return 'FeinwerkDataExploration_DonutNotFromArchive';
       }
       return this.state && this.catalog
-        ? donutBlocker(this.state, this.catalog, this.chartMetric, this.comparing)
+        ? donutBlocker(this.state, this.catalog, this.chartMetric, this.comparing, this.tableCut)
         : 'FeinwerkDataExploration_DonutNeedsCount';
     },
     /** the donut of a cut table needs the exact rest: asked automatically while the donut shows */
@@ -1136,7 +1230,34 @@ export default defineComponent({
       }
       return this.othersState === 'failed'
         ? 'FeinwerkDataExploration_OthersFailed'
-        : 'FeinwerkDataExploration_OthersLoading';
+        : 'FeinwerkDataExploration_DonutRestLoading';
+    },
+    /**
+     * the plain table has a total row; a comparison and a pivot bring their own, and an archived
+     * result has none (its lists are cut per day, so its total would not be exact)
+     */
+    showsTotal(): boolean {
+      return !this.comparing && !this.pivoting && !this.archived && !this.error
+        && !!this.rows && this.rows.length > 0 && this.view !== 'chart';
+    },
+    /** the setup whose total the table needs ('' none): once the table is there */
+    totalRequestKey(): string {
+      return this.state && this.showsTotal && !this.loading
+        ? totalKey(this.state, MatomoUrl.parsed.value)
+        : '';
+    },
+    /** the chart's own question is open: its trend, its full rows or the donut's rest */
+    chartAsks(): boolean {
+      return (this.showsTrend && this.trendLoading) || this.othersState === 'loading'
+        || (this.fullRowsRequestKey !== '' && this.fullRowsRequestKey === this.fullRowsKey
+          && !this.fullRows);
+    },
+    /**
+     * the total is asked last, after the table and the chart: the server answers only a few
+     * explorations at once, for all its users
+     */
+    totalTurn(): boolean {
+      return this.totalAsk !== '' && this.totalRequestKey !== '' && !this.chartAsks;
     },
     showsTrend(): boolean {
       return !this.error && !!this.ownRows && this.ownRows.length > 0 && this.view !== 'table'
@@ -1200,7 +1321,6 @@ export default defineComponent({
     isArchived(): boolean {
       return !!this.archived;
     },
-    /** the archive chip's tooltip: what it is and how the setup can change again */
     /** above the setup: the result comes from the archive, a change of the setup leaves it */
     archivedSetupNote(): string {
       const { suggestedPeriod } = this;
@@ -1212,6 +1332,7 @@ export default defineComponent({
       }
       return parts.join(' ');
     },
+    /** the archive chip's tooltip: what it is and how the setup can change again */
     archivedChipTitle(): string {
       const { suggestedPeriod } = this;
       const parts = [translate('FeinwerkDataExploration_ArchivedResultNote')];
@@ -1389,8 +1510,8 @@ export default defineComponent({
      * data's start): a change of what shapes its archive starts its history again (the panel warns)
      */
     historyLostFrom(): string {
-      const hash = MatomoUrl.hashParsed.value as Record<string, unknown>;
-      const from = historyLostFrom(this.currentSaved, hash, String(hash.segment || ''), this.archiveHistoryFrom);
+      const { currentSaved, archiveShapeDiffers, archiveHistoryFrom } = this;
+      const from = historyLostFrom(currentSaved, archiveShapeDiffers, archiveHistoryFrom);
       return from ? formatLongDate(from, Matomo.language) : '';
     },
   },
@@ -1445,6 +1566,20 @@ export default defineComponent({
         this.loadTrend(key);
       }
     },
+    totalRequestKey(key: string) {
+      if (key !== '') {
+        this.loadTotal(key);
+      }
+    },
+    // after the watchers above: by then the chart's question of a new table is open
+    totalTurn: {
+      handler(turn: boolean) {
+        if (turn) {
+          this.runTotal();
+        }
+      },
+      flush: 'post',
+    },
     coverageRequestKey() {
       if (this.coverageLoader) {
         this.coverageLoader.update(this.coverageRequestList);
@@ -1485,6 +1620,10 @@ export default defineComponent({
         if (this.trendLoading) {
           this.trendKey = '';
         }
+        // so is a total of another setup (a sorting or a row limit keeps it)
+        if (this.totalFor !== totalKey(state, MatomoUrl.parsed.value)) {
+          this.dropTotal();
+        }
         // so are the chart's full rows
         if (this.fullRowsAbort) {
           this.fullRowsAbort.abort();
@@ -1496,6 +1635,9 @@ export default defineComponent({
         if (first) {
           this.run();
         } else {
+          // an answer still on its way belongs to the old setup: never shown, nothing follows it
+          this.guard.start();
+          this.othersGuard.start();
           this.loading = true;
           this.runTimer = window.setTimeout(() => this.run(), RUN_DELAY_MS);
         }
@@ -1507,12 +1649,29 @@ export default defineComponent({
         return;
       }
       const next = { ...this.state, ...change };
+      if (change.dimensions) {
+        const { filters, dimensions } = this.state;
+        next.filters = filtersFollowDimensions(filters, dimensions, change.dimensions);
+      }
       const limits = { defaultRows: this.defaultRows, maxRows: this.maxRows };
       // re-validate: e.g. a removed dimension makes filters and the sort column on it invalid
       const valid = parseState(toHashParams(next), this.catalog, limits);
       MatomoUrl.updateHash({
         ...MatomoUrl.hashParsed.value, ...toHashParams(valid), fwdeBreakdown: '',
       });
+    },
+    removeComparedPeriod(index: number) {
+      MatomoUrl.updateHash(withoutPeriod(MatomoUrl.hashParsed.value, index));
+    },
+    /** An example question replaces the setup; the row limit and the full values stay. */
+    openExample(setup: ExampleSetup) {
+      if (this.state) {
+        MatomoUrl.updateHash({
+          ...MatomoUrl.hashParsed.value,
+          ...toHashParams({ ...this.state, ...setup }),
+          fwdeBreakdown: '',
+        });
+      }
     },
     /** Asks for the most recent days that fit when the period is too large or too long. */
     offerSmallerPeriod(countFailed: boolean) {
@@ -1552,7 +1711,7 @@ export default defineComponent({
       if (!saved || this.placingArchived) {
         return;
       }
-      const menu = 'FeinwerkDataExploration_Explorations';
+      const menu = DEFAULT_MENU;
       this.placingArchived = true;
       setSavedMenu(saved.id, menu)
         .then(() => menuLoaded())
@@ -1639,6 +1798,24 @@ export default defineComponent({
       MatomoUrl.updateHash({ ...MatomoUrl.hashParsed.value, period: 'range', date: range });
     },
     /**
+     * The save panel's segment choice: the website's segments only where an admin may choose
+     * (the widget leaves them out, it is configured for every menu); without an answer the
+     * panel shows no choice.
+     */
+    loadSegmentChoice() {
+      const offered = this.segmentChoice;
+      if (!offered) {
+        return;
+      }
+      if (!offered.offered || !offered.canChoose) {
+        this.savePanelSegments = { ...offered, count: 0, names: [] };
+        return;
+      }
+      loadSegmentChoice().then((choice) => {
+        this.savePanelSegments = choice;
+      }).catch(() => undefined);
+    },
+    /**
      * The saved explorations the user may open; without them the page works as before.
      *
      * @param openFromLink a link that names only a saved exploration (a bookmark) opens its setup
@@ -1650,8 +1827,26 @@ export default defineComponent({
         const linked = this.currentSaved;
         if (openFromLink && linked && linkNamesOnlySaved(MatomoUrl.hashParsed.value)) {
           this.openSaved(linked);
+          return this.addressFollows(linked);
         }
+        return undefined;
       }).catch(() => undefined);
+    },
+    /**
+     * Once Matomo's address store names the opened exploration's setup: it follows an address only
+     * with the browser's hashchange event. An exploration that sets nothing leaves the link as is.
+     */
+    addressFollows(saved: SavedExploration): Promise<void> {
+      const still = () => linkNamesOnlySaved(MatomoUrl.hashParsed.value);
+      if (linkNamesOnlySaved(savedHashParams(saved)) || !still()) {
+        return Promise.resolve();
+      }
+      return new Promise((resolve) => {
+        const stop = watch(still, () => {
+          stop();
+          resolve();
+        });
+      });
     },
     /**
      * A delete in the manage panel: the list again, and the open exploration, when it was the one,
@@ -1706,6 +1901,9 @@ export default defineComponent({
         : addSaved(fields).then((result) => Number(result.id));
       this.saveBusy = true;
       this.saveError = '';
+      // the conditions that go out: taken over from the stored state only while the page still
+      // has them
+      const sentFilters = String(MatomoUrl.hashParsed.value.fwdeFilters || '');
       request.then((id) => this.loadSavedList().then(() => {
         const hash = MatomoUrl.hashParsed.value;
         const same = String(hash.fwdeSaved || '') === String(id);
@@ -1719,7 +1917,16 @@ export default defineComponent({
             this.rerunFor = Number(id);
           }
         }
-        MatomoUrl.updateHash({ ...hash, fwdeSaved: String(id) });
+        // the server stores conditions on translated values as codes: the page takes them over, so
+        // it shows what is saved (and no unsaved change)
+        const stored = this.saved.find((item) => item.id === Number(id));
+        const filters = stored ? String(stored.state.fwdeFilters || '') : null;
+        const next: Record<string, string> = { ...hash, fwdeSaved: String(id) };
+        const shown = String(hash.fwdeFilters || '');
+        if (filters !== null && filters !== shown && shown === sentFilters) {
+          next.fwdeFilters = filters;
+        }
+        MatomoUrl.updateHash(next);
       })).catch((e) => {
         this.saveError = errorText(e);
       }).finally(() => {
@@ -1833,9 +2040,18 @@ export default defineComponent({
       state: ExplorationState,
       latest: () => boolean,
       abortController: AbortController,
+      took: (ms: number) => void,
     ): Promise<void> {
       const { columns } = this.comparison;
-      return runComparison(state, columns[0], abortController).then((first) => {
+      // each column is a request with its own time limit: the slow hint measures the longest
+      const timed = (n: number) => {
+        const started = Date.now();
+        return runComparison(state, columns[n], abortController).then((rows) => {
+          took(Date.now() - started);
+          return rows;
+        });
+      };
+      return timed(0).then((first) => {
         if (!latest()) {
           return undefined;
         }
@@ -1843,7 +2059,7 @@ export default defineComponent({
         this.columnErrors = {};
         return requestColumns(
           remainingColumns(this.rows, columns),
-          (n) => runComparison(state, columns[n], abortController),
+          (n) => timed(n),
           () => latest() && !abortController.signal.aborted,
           (n, rows) => {
             if (this.rows) {
@@ -1990,6 +2206,66 @@ export default defineComponent({
     compareExportUrl(format: 'CSV'|'TSV'): string {
       return this.state ? exportUrl(this.state, format, this.comparison.columns) : '';
     },
+    /**
+     * the total row of a new table: from its rows, else from the server. The same table with
+     * another sorting or row limit keeps the one it has, unless that is older than the server's own
+     */
+    loadTotal(key: string) {
+      if (!this.state || !this.catalog || !this.rows) {
+        return;
+      }
+      const total = totalFromRows(this.rows, this.state, this.catalog, this.tableCut);
+      const newRows = this.rows !== this.totalRows;
+      this.totalRows = this.rows;
+      const old = newRows && this.totalState === 'done' && Date.now() >= this.totalUntil;
+      if (!total && key === this.totalFor && !old) {
+        return;
+      }
+      this.dropTotal();
+      this.totalFor = key;
+      if (total) {
+        this.showTotal(total);
+      } else {
+        this.askTotal('page');
+      }
+    },
+    showTotal(total: Record<string, number|null>|null) {
+      this.total = total;
+      this.totalState = total ? 'done' : 'idle';
+      this.totalUntil = Date.now() + TOTAL_FRESH_MS;
+    },
+    /** asks for the total at its turn (totalTurn) */
+    askTotal(by: 'page'|'user') {
+      this.totalAsk = by;
+      this.totalState = 'loading';
+    },
+    runTotal() {
+      if (!this.state) {
+        return;
+      }
+      const abortController = new AbortController();
+      const unlessSlow = this.totalAsk === 'page';
+      this.totalAsk = '';
+      this.totalAbort = abortController;
+      runTotals(this.state, unlessSlow, abortController).then((total) => {
+        if (this.totalAbort === abortController) {
+          this.showTotal(total);
+        }
+      }).catch(() => {
+        if (this.totalAbort === abortController) {
+          this.totalState = 'failed';
+        }
+      });
+    },
+    /** stops an open request for the total and forgets which setup the total belongs to */
+    dropTotal() {
+      if (this.totalAbort) {
+        this.totalAbort.abort();
+      }
+      this.totalAbort = null;
+      this.totalAsk = '';
+      this.totalFor = '';
+    },
     /** the exact rest of the shown table, asked by "Calculate" (on demand) */
     calculateOthers() {
       if (!this.state) {
@@ -2028,21 +2304,42 @@ export default defineComponent({
         this.archived = null;
         this.rows = null;
       }
-      const own = this.comparing
-        ? this.runCompared(current, latest, abortController)
-        : runExploration(current, abortController).then((rows) => {
+      let longest = 0;
+      const { period, date, segment } = MatomoUrl.parsed.value;
+      const window = `${String(period || '')}|${String(date || '')}|${String(segment || '')}`;
+      const slow = this.slowArchive;
+      const archiveAgain = !this.comparing && !!slow && !!this.currentSaved
+        && slow.id === this.currentSaved.id && slow.window === window && this.archivedFits
+        && (slow.until === null || Date.now() < slow.until);
+      let own: Promise<unknown>;
+      if (archiveAgain && slow) {
+        own = Promise.reject(new Error(slow.error));
+      } else if (this.comparing) {
+        own = this.runCompared(current, latest, abortController, (ms) => {
+          longest = Math.max(longest, ms);
+        });
+      } else {
+        own = runExploration(current, abortController).then((rows) => {
           if (latest()) {
             this.rows = rows;
           }
         });
+      }
       const request = own.then(() => {
         if (latest()) {
           this.archived = null;
+          this.slowArchive = null;
+          // a total dropped with its setup stood above that setup's rows until now
+          if (this.totalFor === '') {
+            this.total = null;
+            this.totalState = 'loading';
+          }
         }
       }).catch((e) => {
-        // a period the page refuses: an archived saved exploration answers it from its report
-        // (once the saved list is there); if that fails too, the page's own refusal stays
-        if (!periodRefused(errorText(e))) {
+        // a period the page refuses, the time limit or a busy server: an archived saved
+        // exploration answers from its report (once the saved list is there); if that fails too,
+        // the page's own message stays
+        if (!archiveAnswers(errorText(e))) {
           throw e;
         }
         return (this.savedListLoad || Promise.resolve()).then(() => {
@@ -2063,6 +2360,15 @@ export default defineComponent({
               this.archived = {
                 source: result.source, leftOut: result.leftOut || [], notes: result.notes || [],
               };
+              // after a time limit or a busy server the slow live run is not repeated for
+              // this period
+              const message = errorText(e);
+              const busy = message.includes(translate('FeinwerkDataExploration_ErrorBusy'));
+              this.slowArchive = retryAllowed(message)
+                ? {
+                  id: saved.id, window, error: message, until: busy ? Date.now() + 60000 : null,
+                }
+                : null;
             }
           }, () => {
             throw e;
@@ -2071,12 +2377,13 @@ export default defineComponent({
       });
       request.then(() => {
         if (latest()) {
-          this.elapsedMs = Date.now() - started;
+          this.elapsedMs = this.comparing ? longest : Date.now() - started;
         }
       }).catch((e) => {
         if (this.guard.isLatest(id) && !this.queue.isPending() && !abortController.signal.aborted) {
           this.error = errorText(e);
           this.archived = null;
+          this.slowArchive = null;
         }
       }).finally(() => {
         if (this.queue.finish()) {

@@ -214,7 +214,62 @@ final class DimensionCatalog
         if ($id === 'customDimension') {
             $id .= (int) ($params['idDimension'] ?? 0);
         }
-        return $id !== null && $this->get($idSite, $id) !== null ? $id : null;
+        return $id !== null && $this->isAvailable($idSite, $id) ? $id : null;
+    }
+
+    /**
+     * Whether dimension $id is available for website $idSite, with the rules of the whole catalog but checking only
+     * that dimension: the link under a standard report asks this on every view of the report.
+     */
+    private function isAvailable(int $idSite, string $id): bool
+    {
+        if (isset($this->bySite[$idSite])) {
+            return isset($this->bySite[$idSite][$id]);
+        }
+        if (str_starts_with($id, 'customDimension')) {
+            foreach ($this->customDimensions->activeFor($idSite) as $custom) {
+                if ('customDimension' . $custom['id'] === $id) {
+                    return true;
+                }
+            }
+            return false;
+        }
+        foreach (self::positiveList() as $entry) {
+            if ($entry[0] === $id) {
+                $mcrCampaignName = $id === 'campaignName' && $this->hasPluginColumn('MarketingCampaignsReporting.CampaignName', 'campaign_name');
+                $coreName = $entry[3] === null ? null : ($this->coreDimensionName)($entry[3]);
+                return $this->campaignColumnOf($entry, $coreName, $idSite, $mcrCampaignName) !== false;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Whether an entry of positiveList() is available for the website: false when not, else the
+     * MarketingCampaignsReporting column its key reads (null for none).
+     *
+     * @param string|null $coreName the name of the entry's core dimension (null: Matomo does not know it)
+     * @param bool $mcrCampaignName whether MarketingCampaignsReporting's campaign_name column exists
+     * @return string|null|false
+     */
+    private function campaignColumnOf(array $entry, ?string $coreName, int $idSite, bool $mcrCampaignName)
+    {
+        [$id, , , $coreId] = $entry;
+        if ($coreId !== null && $coreName === null) {
+            return false;
+        }
+        if (isset(self::PLUGIN_COLUMNS[$id]) && !$this->columns->hasColumn('log_visit', self::PLUGIN_COLUMNS[$id])) {
+            return false;
+        }
+        // like Matomo's device model report, which its compliance policy turns off per site
+        if ($id === 'deviceModel' && ($this->deviceModelOff)($idSite)) {
+            return false;
+        }
+        $campaignColumn = $id === 'campaignName' && $mcrCampaignName ? 'campaign_name' : (self::MCR_COLUMNS[$id] ?? null);
+        if ($campaignColumn !== null && !$this->columns->hasColumn('log_visit', $campaignColumn)) {
+            return false;
+        }
+        return $campaignColumn;
     }
 
     private function build(int $idSite): array
@@ -227,21 +282,11 @@ final class DimensionCatalog
         foreach (self::positiveList() as $entry) {
             [$id, $group, $scope, $coreId, $nameKey, $labelKind, $keySql, $joins] = $entry;
             $coreName = $coreId === null ? null : ($this->coreDimensionName)($coreId);
-            if ($coreId !== null && $coreName === null) {
+            $campaignColumn = $this->campaignColumnOf($entry, $coreName, $idSite, $mcrCampaignName);
+            if ($campaignColumn === false) {
                 continue;
             }
-            if (isset(self::PLUGIN_COLUMNS[$id]) && !$this->columns->hasColumn('log_visit', self::PLUGIN_COLUMNS[$id])) {
-                continue;
-            }
-            // like Matomo's device model report, which its compliance policy turns off per site
-            if ($id === 'deviceModel' && ($this->deviceModelOff)($idSite)) {
-                continue;
-            }
-            $campaignColumn = $id === 'campaignName' && $mcrCampaignName ? 'campaign_name' : (self::MCR_COLUMNS[$id] ?? null);
             if ($campaignColumn !== null) {
-                if (!$this->columns->hasColumn('log_visit', $campaignColumn)) {
-                    continue;
-                }
                 $lowerCampaigns ??= ($this->lowerCampaignCase)();
                 $keySql = self::campaignKey($campaignColumn, $lowerCampaigns);
             }

@@ -9,6 +9,7 @@
 
 namespace Piwik\Plugins\FeinwerkDataExploration\Saved;
 
+use Piwik\Plugins\FeinwerkDataExploration\Catalog\CodedDomain;
 use Piwik\Plugins\FeinwerkDataExploration\Catalog\DimensionCatalog;
 use Piwik\Plugins\FeinwerkDataExploration\Catalog\MetricCatalog;
 use Piwik\Plugins\FeinwerkDataExploration\Definition\ExplorationDefinition;
@@ -75,7 +76,8 @@ final class SavedStateDefinition
             'sortOrder' => ($state['fwdeOrder'] ?? '') === 'asc' ? 'asc' : 'desc',
             'limit' => in_array($limit, self::LIMIT_OPTIONS, true) && $limit <= $limits->maxRows ? $limit : $limits->defaultRows,
         ];
-        $groups = self::filterGroups((string) ($state['fwdeFilters'] ?? ''), (string) ($state['fwdeMatch'] ?? ''), $labels, $metricIds);
+        $coded = ExplorationDefinition::codedTargets($dimensionIds, $idSite, $dimensions);
+        $groups = self::filterGroups((string) ($state['fwdeFilters'] ?? ''), (string) ($state['fwdeMatch'] ?? ''), $labels, $metricIds, $coded);
         if ($groups !== null) {
             $definition['filterGroups'] = $groups;
         }
@@ -162,7 +164,7 @@ final class SavedStateDefinition
      * @param string[] $labels label targets of the dimensions
      * @param string[] $metricIds
      */
-    private static function filterGroups(string $raw, string $match, array $labels, array $metricIds): ?array
+    private static function filterGroups(string $raw, string $match, array $labels, array $metricIds, array $coded = []): ?array
     {
         $parts = $raw === '' ? [] : explode('|', $raw);
         $legacy = count($parts) === 1 && preg_match('/^(all|any):/', $parts[0]) !== 1;
@@ -176,7 +178,7 @@ final class SavedStateDefinition
             $switch = $legacy ? ($match === 'any' ? 'any' : 'all') : ($prefixed && $m[1] === 'any' ? 'any' : 'all');
             $filters = [];
             foreach (explode(';', $prefixed ? substr($part, strlen($m[0])) : $part) as $entry) {
-                $condition = self::condition($entry, $labels, $metricIds);
+                $condition = self::condition($entry, $labels, $metricIds, $coded);
                 if ($condition !== null && $count < self::MAX_FILTERS) {
                     $filters[] = $condition;
                     $count++;
@@ -192,8 +194,13 @@ final class SavedStateDefinition
         return ['match' => !$legacy && count($groups) > 1 && $match === 'any' ? 'any' : 'all', 'groups' => $groups];
     }
 
-    /** One condition "target~operator~value" (value URI-encoded, only the first two "~" separate), null when invalid. */
-    private static function condition(string $entry, array $labels, array $metricIds): ?array
+    /**
+     * One condition "target~operator~value" (value URI-encoded, only the first two "~" separate), null when invalid;
+     * codes ("in", "notIn", joined by ",") only on a dimension with a full list of codes, unknown ones left out.
+     *
+     * @param array<string, list<string>> $coded label column => every code of its dimension
+     */
+    private static function condition(string $entry, array $labels, array $metricIds, array $coded = []): ?array
     {
         $parts = explode('~', $entry, 3);
         if (count($parts) < 3 || !self::decodable($parts[2])) {
@@ -205,6 +212,10 @@ final class SavedStateDefinition
             return in_array($target, $labels, true) ? ['target' => $target, 'operator' => $operator, 'value' => ''] : null;
         }
         $value = trim(rawurldecode($encoded));
+        if (in_array($operator, ExplorationDefinition::CODE_OPERATORS, true)) {
+            $codes = isset($coded[$target]) ? CodedDomain::pick($value, $coded[$target]) : '';
+            return $codes === '' ? null : ['target' => $target, 'operator' => $operator, 'value' => $codes];
+        }
         if (in_array($operator, self::TEXT_OPERATORS, true)) {
             $max = $operator === 'matches' ? self::MAX_PATTERN : self::MAX_FILTER_TEXT;
             if (!in_array($target, $labels, true) || $value === '' || mb_strlen($value) > $max) {
