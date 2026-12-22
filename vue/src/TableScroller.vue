@@ -7,7 +7,7 @@
   whole one). The shadows follow the scrolling, the box's size and the table's width. It reports
   whether the table fits and the box's width ("layout", once per change), so the table can choose
   how wide its first dimension is. While the table scrolls sideways its leading dimension columns
-  stay in view (stickyColumns), measured from the first body row's cells.
+  stay in view (stickyColumns), measured from the first row of values.
 -->
 <template>
   <div
@@ -92,9 +92,12 @@ export default defineComponent({
         this.edges = next;
       }
     },
-    /** which dimension columns stay in view, from the first body row (each cell is its column) */
+    /**
+     * which dimension columns stay in view, from the first row of values (each cell is its column;
+     * a total row still to come has one cell for all of them)
+     */
     measureSticky(scroller: HTMLElement, overflow: boolean) {
-      const row = scroller.querySelector('tbody tr');
+      const row = scroller.querySelector('tbody tr:not(.fwde-table__total)');
       const cells = row ? Array.from(row.children) as HTMLElement[] : [];
       const widths = (name: string) => cells.filter((cell) => cell.classList.contains(name))
         .map((cell) => cell.getBoundingClientRect().width);

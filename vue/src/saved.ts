@@ -85,7 +85,7 @@ export function cardDefaults(
   const compare = COMPARES.find((c) => c === state.fwdeKpiCompare) || 'average4';
   const line = LINES.includes(Number(state.fwdeKpiLine)) && state.fwdeKpiLine !== undefined
     ? Number(state.fwdeKpiLine)
-    : 30;
+    : 7;
   return {
     saveAs: current && savedKind(current) === 'kpi' ? 'kpi' : 'table',
     card: {
@@ -167,8 +167,9 @@ export function manageGroups(
   login: string,
 ): { mine: SavedExploration[], others: SavedExploration[] } {
   return {
-    mine: list.filter((item) => item.owner === login),
-    others: list.filter((item) => item.owner !== login && item.shared
+    // an empty owner (a deleted user's, kept for everyone) is nobody's own
+    mine: list.filter((item) => item.owner !== '' && item.owner === login),
+    others: list.filter((item) => (item.owner === '' || item.owner !== login) && item.shared
       && (item.canDelete || item.canPlace)),
   };
 }
@@ -190,11 +191,6 @@ export function findSaved(
   return found && kinds && !kinds.includes(savedKind(found)) ? null : found;
 }
 
-/**
- * What the save dialog starts with: the open exploration's name and visibility when the user may
- * change it; a copy of someone else's exploration starts private, and so does every exploration
- * of a user who may not share (no write access).
- */
 /** where a new saved exploration shows as a report */
 export const DEFAULT_MENU = 'FeinwerkDataExploration_Explorations';
 
@@ -207,6 +203,11 @@ export function savedDescription(saved: SavedExploration): string {
   return typeof text === 'string' ? text : '';
 }
 
+/**
+ * What the save dialog starts with: the open exploration's name and visibility when the user may
+ * change it; a copy of someone else's exploration starts private, and so does every exploration
+ * of a user who may not share (no write access).
+ */
 export function dialogDefaults(
   current: SavedExploration|null,
   suggestedName: string,

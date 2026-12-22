@@ -141,11 +141,6 @@ class SavedReport extends Report
         return '';
     }
 
-    public function isSaved(): bool
-    {
-        return $this->saved !== null;
-    }
-
     /**
      * The metrics that add up across rows (aggregation "sum"). Matomo's table relates each metric of getMetrics() to the
      * report's and the website's total (HtmlTable::setRowPercentagesRecursively): a rate or an average has no such
@@ -418,6 +413,16 @@ class SavedReport extends Report
         if ($this->dimension !== null) {
             $view->config->addTranslation('label', $this->dimension->getName());
         }
+        // Matomo shows a value's share of the report's total on hover, and takes a metric without a total (unique
+        // visitors, visits by page) for a total of 0: "0%" beside every value. A report that leaves rows out has no total
+        // at all: what its rows add up to would make each share too large.
+        $view->config->filters[] = function (DataTable\DataTableInterface $table): void {
+            $totals = $table instanceof DataTable ? $table->getMetadata('totals') : null;
+            if ($table instanceof DataTable && is_array($totals)) {
+                $table->setMetadata('totals', $table->getMetadata(SavedReportTable::ROWS_LEFT_OUT) ? []
+                    : array_filter($totals, static fn ($total): bool => $total !== null && $total !== false));
+            }
+        };
         // an expanded row: Matomo loads its sub table from this same report and shows it as a table with a header of
         // its own, which named the first dimension on every level; the API's table says its level
         $view->config->filters[] = function (DataTable\DataTableInterface $table) use ($view): void {

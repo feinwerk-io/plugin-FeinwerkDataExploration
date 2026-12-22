@@ -20,9 +20,10 @@
     --fwde-ui-backdrop: rgba(0, 0, 0, .35);
 }
 
-/* The accent is the primary button's colour (see .btn.fwde-primary below): the brand colour darkened in light mode, the
-   brand colour itself in dark mode. A custom property takes any value, so the fixed colour above stays only where the
-   browser knows color-mix(). Matomo's focus ring reaches only 2.9:1 on the dark surface: dark mode keeps a lighter one. */
+/* The accent is the primary button's colour (the kit's .btn.fwci-primary in connectorinstaller.css): the brand colour
+   darkened in light mode, the brand colour itself in dark mode. A custom property takes any value, so the fixed colour
+   above stays only where the browser knows color-mix(). Matomo's focus ring reaches only 2.9:1 on the dark surface:
+   dark mode keeps a lighter one. */
 @supports (color: color-mix(in srgb, #000 50%, #fff)) {
     .fwde-segmented,
     .fwde-sidepanel,
@@ -167,12 +168,21 @@ html.fwde-sidepanel-open body {
     text-align: left;
 }
 
+/* narrow (short forms): at most 560 px; width plus max-width, because Matomo compiles the page's styles with LESS,
+   which would evaluate a CSS min() itself and fail */
+.fwde-sidepanel.fwde-sidepanel--narrow {
+    width: 560px;
+    min-width: 0;
+    max-width: 100vw;
+}
+
 .fwde-sidepanel:focus {
     outline: none;
 }
 
 @media (max-width: 600px) {
-    .fwde-sidepanel {
+    .fwde-sidepanel,
+    .fwde-sidepanel.fwde-sidepanel--narrow {
         width: 100vw;
         min-width: 0;
         max-width: none;
@@ -275,85 +285,6 @@ html.fwde-sidepanel-open body {
     box-shadow: 0 0 0 1px var(--fwde-ui-danger, #c0322e);
 }
 
-/*
- * The primary button of the plugin's screens: Matomo's btn plus the class fwde-primary. Matomo's own btn has white text
- * on the brand colour (about 2.5:1 on Matomo 6); this one stays in the brand colour and reaches at least 4.5:1 on
- * Matomo 5 and 6: darkened in light mode with white text, as it is in dark mode with dark text, a step further on hover
- * and focus. The focus ring sits outside the button, on the page's background (in dark mode a lighter one: Matomo's
- * reaches only 2.9:1 on the dark side panel). Only buttons with the class change, and disabled ones keep Matomo's
- * disabled colours. A value with var() is accepted when the stylesheet is read and fails only later, so the colours
- * mixed from the brand stay inside @supports; a browser without color-mix() keeps the fixed colours.
- */
-.btn.fwde-primary:not(:disabled):not(.disabled):not([disabled]) {
-    background: #006c72;
-    color: #fff !important;
-}
-
-.btn.fwde-primary:not(:disabled):not(.disabled):not([disabled]):hover,
-.btn.fwde-primary:not(:disabled):not(.disabled):not([disabled]):focus {
-    background: #00565b;
-}
-
-.btn.fwde-primary:not(:disabled):not(.disabled):not([disabled]):focus-visible {
-    outline: 2px solid var(--theme-color-focus-ring, #0969da);
-    outline-offset: 2px;
-}
-
-[data-theme-mode="dark"] .btn.fwde-primary:not(:disabled):not(.disabled):not([disabled]) {
-    background: var(--theme-color-brand, #00d7e3);
-    color: #111 !important;
-}
-
-[data-theme-mode="dark"] .btn.fwde-primary:not(:disabled):not(.disabled):not([disabled]):hover,
-[data-theme-mode="dark"] .btn.fwde-primary:not(:disabled):not(.disabled):not([disabled]):focus {
-    background: #33dfe9;
-}
-
-[data-theme-mode="dark"] .btn.fwde-primary:not(:disabled):not(.disabled):not([disabled]):focus-visible {
-    outline-color: #8fc0f5;
-}
-
-@media (prefers-color-scheme: dark) {
-    [data-theme-mode="auto"] .btn.fwde-primary:not(:disabled):not(.disabled):not([disabled]) {
-        background: var(--theme-color-brand, #00d7e3);
-        color: #111 !important;
-    }
-
-    [data-theme-mode="auto"] .btn.fwde-primary:not(:disabled):not(.disabled):not([disabled]):hover,
-    [data-theme-mode="auto"] .btn.fwde-primary:not(:disabled):not(.disabled):not([disabled]):focus {
-        background: #33dfe9;
-    }
-
-    [data-theme-mode="auto"] .btn.fwde-primary:not(:disabled):not(.disabled):not([disabled]):focus-visible {
-        outline-color: #8fc0f5;
-    }
-}
-
-@supports (color: color-mix(in srgb, #000 50%, #fff)) {
-    .btn.fwde-primary:not(:disabled):not(.disabled):not([disabled]) {
-        background: color-mix(in srgb, var(--theme-color-brand, #43a047) 60%, #000);
-    }
-
-    .btn.fwde-primary:not(:disabled):not(.disabled):not([disabled]):hover,
-    .btn.fwde-primary:not(:disabled):not(.disabled):not([disabled]):focus {
-        background: color-mix(in srgb, var(--theme-color-brand, #43a047) 48%, #000);
-    }
-
-    [data-theme-mode="dark"] .btn.fwde-primary:not(:disabled):not(.disabled):not([disabled]):hover,
-    [data-theme-mode="dark"] .btn.fwde-primary:not(:disabled):not(.disabled):not([disabled]):focus {
-        background: color-mix(in srgb, var(--theme-color-brand, #00d7e3) 80%, #fff);
-    }
-}
-
-@media (prefers-color-scheme: dark) {
-    @supports (color: color-mix(in srgb, #000 50%, #fff)) {
-        [data-theme-mode="auto"] .btn.fwde-primary:not(:disabled):not(.disabled):not([disabled]):hover,
-        [data-theme-mode="auto"] .btn.fwde-primary:not(:disabled):not(.disabled):not([disabled]):focus {
-            background: color-mix(in srgb, var(--theme-color-brand, #00d7e3) 80%, #fff);
-        }
-    }
-}
-
 /* The page's own focus rings, as light on the dark surface as the components' */
 .fwde-page {
     --fwde-ui-focus: var(--theme-color-focus-ring, #0969da);
@@ -380,4 +311,37 @@ html.fwde-sidepanel-open body {
     outline: 2px solid var(--fwde-ui-focus, #0969da);
     outline-offset: 2px;
     border-radius: 2px;
+}
+
+/* "Open in exploration" under a saved report: on a menu page it stands on Matomo's grey page, where the link colour
+   reaches about 4.2:1. In light mode it is the link colour darkened to at least 4.5:1 (a fixed shade first, for
+   browsers without color-mix()); dark mode keeps Matomo's link colour, which passes on the dark page. */
+.fwde-saved-footer .fwde-saved-footer__open {
+    color: #1564b3;
+}
+
+[data-theme-mode="dark"] .fwde-saved-footer .fwde-saved-footer__open {
+    color: var(--theme-color-link, #778fd4);
+}
+
+@media (prefers-color-scheme: dark) {
+    [data-theme-mode="auto"] .fwde-saved-footer .fwde-saved-footer__open {
+        color: var(--theme-color-link, #778fd4);
+    }
+}
+
+@supports (color: color-mix(in srgb, #000 50%, #fff)) {
+    .fwde-saved-footer .fwde-saved-footer__open {
+        color: color-mix(in srgb, var(--theme-color-link, #1976d2) 85%, #000);
+    }
+
+    [data-theme-mode="dark"] .fwde-saved-footer .fwde-saved-footer__open {
+        color: var(--theme-color-link, #778fd4);
+    }
+
+    @media (prefers-color-scheme: dark) {
+        [data-theme-mode="auto"] .fwde-saved-footer .fwde-saved-footer__open {
+            color: var(--theme-color-link, #778fd4);
+        }
+    }
 }

@@ -31,10 +31,6 @@ final class AccessPolicy
     }
 
     /**
-     * Who may share an exploration with the website's users: at least write access. Users with
-     * view access save explorations for themselves only.
-     */
-    /**
      * Matomo's copy dialog lists only websites with write access: without write access anywhere, the page shows no copy
      * action.
      */
@@ -57,6 +53,10 @@ final class AccessPolicy
         }
     }
 
+    /**
+     * Who may share an exploration with the website's users: at least write access. Users with
+     * view access save explorations for themselves only.
+     */
     public static function canShare(int $idSite): bool
     {
         try {

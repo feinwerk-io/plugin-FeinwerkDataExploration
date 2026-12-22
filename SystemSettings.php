@@ -15,7 +15,8 @@ use Piwik\Settings\FieldConfig;
 use Piwik\Settings\Plugin\SystemSetting;
 
 /**
- * Limits and access of explorations (super users only). The free version allows at most 31 days.
+ * Limits and access of explorations (super users only): every website explores up to maxDays days, smaller websites up
+ * to 366 days while the period has at most longPeriodVisits visits.
  */
 class SystemSettings extends \Piwik\Settings\Plugin\SystemSettings
 {

@@ -37,16 +37,7 @@ final class Additivity
             }
         }
 
-        $actionTable = $definition->scope($dimensions, $metrics, $idSite) === DimensionCatalog::SCOPE_ACTION;
-        $actionDimension = false;
-        foreach ($definition->dimensionIds as $id) {
-            $dimension = $dimensions->get($idSite, $id);
-            // the time dimensions read the action time in an action table (QueryContext), so a visit can span several
-            if ($dimension->scope === DimensionCatalog::SCOPE_ACTION || ($actionTable && $dimension->group === 'time')) {
-                $actionDimension = true;
-            }
-        }
-        if (!$actionDimension) {
+        if (!self::visitsRepeat($definition, $dimensions, $metrics, $idSite)) {
             return null;
         }
         foreach ($definition->metricIds as $id) {
@@ -55,6 +46,31 @@ final class Additivity
             }
         }
         return null;
+    }
+
+    /**
+     * Whether one metric of the definition adds up over the rows, whatever its other metrics do: visits by browser do,
+     * also with unique visitors beside them.
+     */
+    public static function metricAddsUp(ExplorationDefinition $definition, string $metricId, DimensionCatalog $dimensions, MetricCatalog $metrics, int $idSite): bool
+    {
+        $metric = $metrics->get($metricId, $idSite) ?? MetricCatalog::byId($metricId);
+        return $metric !== null && $metric->addsUp()
+            && ($metric->scope === MetricCatalog::SCOPE_ACTION || !self::visitsRepeat($definition, $dimensions, $metrics, $idSite));
+    }
+
+    /** whether a visit can stand in several rows: a dimension is about its single actions */
+    private static function visitsRepeat(ExplorationDefinition $definition, DimensionCatalog $dimensions, MetricCatalog $metrics, int $idSite): bool
+    {
+        $actionTable = $definition->scope($dimensions, $metrics, $idSite) === DimensionCatalog::SCOPE_ACTION;
+        foreach ($definition->dimensionIds as $id) {
+            $dimension = $dimensions->get($idSite, $id);
+            // the time dimensions read the action time in an action table (QueryContext), so a visit can span several
+            if ($dimension->scope === DimensionCatalog::SCOPE_ACTION || ($actionTable && $dimension->group === 'time')) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**

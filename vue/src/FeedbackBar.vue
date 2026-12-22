@@ -41,6 +41,7 @@
       v-if="feedback.enabled"
       class="fwde-feedback__thanks"
       role="status"
+      :title="thanks || undefined"
     >{{ thanks }}</span>
     <a
       v-if="feedback.supportUrl"

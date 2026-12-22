@@ -14,6 +14,8 @@ export interface PremiumPlugin {
   name: string;
   description: string;
   price: string;
+  /** the days of a free trial this Matomo can start ("30"), '' without one */
+  trialDays: string;
   /** only through the connector's image proxy inside Matomo (index.php?...), else '' */
   image: string;
   url: string;

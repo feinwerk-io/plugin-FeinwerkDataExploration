@@ -9,6 +9,7 @@
 
 namespace Piwik\Plugins\FeinwerkDataExploration\Definition;
 
+use Piwik\Plugins\FeinwerkDataExploration\Catalog\CodedDomain;
 use Piwik\Plugins\FeinwerkDataExploration\Catalog\DimensionCatalog;
 use Piwik\Plugins\FeinwerkDataExploration\Catalog\MetricCatalog;
 use Piwik\Plugins\FeinwerkDataExploration\Engine\ExplorationException;
@@ -36,9 +37,6 @@ final class ExplorationDefinition
     public const TIME_DIMENSIONS = ['date', 'hour', 'weekday'];
     public const PIVOT_WEEKDAY = 'weekday';
     public const MAX_METRICS = 10;
-    public const SORT_LABEL = 'label';
-    public const SORT_SECONDARY_LABEL = 'secondary_label';
-    public const SORT_TERTIARY_LABEL = 'tertiary_label';
     /** conditions in all groups together (filter groups) */
     public const MAX_FILTERS = 10;
     public const MAX_GROUPS = 5;
@@ -58,6 +56,11 @@ final class ExplorationDefinition
      */
     public const VALUELESS_OPERATORS = ['empty', 'notEmpty'];
     public const NUMBER_OPERATORS = ['gt', 'gte', 'lt', 'lte'];
+    /**
+     * Conditions stored as codes, on dimensions whose labels are translated and whose codes are all known
+     * (Catalog\CodedDomain): "is one of" and "is none of" these codes (joined by ","), the same in every language.
+     */
+    public const CODE_OPERATORS = ['in', 'notIn'];
 
     /**
      * @param string[] $dimensionIds
@@ -140,11 +143,12 @@ final class ExplorationDefinition
         }
 
         $labelTargets = self::labelColumns(count($dimensionIds));
+        $coded = self::codedTargets($dimensionIds, $idSite, $dimensions);
         if (array_key_exists('filterGroups', $data)) {
             if (array_key_exists('filters', $data) || array_key_exists('match', $data)) {
                 throw new ExplorationException('FeinwerkDataExploration_ErrorFilterGroupsBoth');
             }
-            [$filters, $match, $groupMatches] = self::filterGroups($data['filterGroups'], $labelTargets, $metricIds);
+            [$filters, $match, $groupMatches] = self::filterGroups($data['filterGroups'], $labelTargets, $metricIds, $coded);
         } else {
             // the form before filter groups: one list and its "match", i.e. one group with that switch
             $legacy = $data['filters'] ?? [];
@@ -154,7 +158,7 @@ final class ExplorationDefinition
             $legacyMatch = self::match($data['match'] ?? self::MATCH_ALL, 'match');
             $filters = [];
             foreach ($legacy as $j => $filter) {
-                $filters[] = self::condition($filter, 'filters[' . $j . ']', 0, $labelTargets, $metricIds);
+                $filters[] = self::condition($filter, 'filters[' . $j . ']', 0, $labelTargets, $metricIds, $coded);
             }
             $match = self::MATCH_ALL;
             $groupMatches = $filters === [] ? [] : [$legacyMatch];
@@ -202,7 +206,7 @@ final class ExplorationDefinition
      *
      * @return array{0: list<array{target: string, operator: string, value: string|float, group: int}>, 1: string, 2: list<string>}
      */
-    private static function filterGroups($value, array $labelTargets, array $metricIds): array
+    private static function filterGroups($value, array $labelTargets, array $metricIds, array $coded = []): array
     {
         $groups = is_array($value) ? ($value['groups'] ?? null) : null;
         if (!is_array($groups) || !array_is_list($groups) || count($groups) > self::MAX_GROUPS) {
@@ -220,7 +224,7 @@ final class ExplorationDefinition
             }
             $groupMatches[] = self::match($group['match'] ?? self::MATCH_ALL, 'filterGroups.groups[' . $i . '].match');
             foreach ($conditions as $j => $filter) {
-                $filters[] = self::condition($filter, 'filterGroups.groups[' . $i . '].filters[' . $j . ']', $i, $labelTargets, $metricIds);
+                $filters[] = self::condition($filter, 'filterGroups.groups[' . $i . '].filters[' . $j . ']', $i, $labelTargets, $metricIds, $coded);
             }
         }
         return [$filters, $match, $groupMatches];
@@ -235,12 +239,33 @@ final class ExplorationDefinition
     }
 
     /**
-     * One condition: a text operator on the (secondary) label, or a number operator on a selected metric.
+     * The label columns of dimensions whose conditions can be codes, with every code of each (Catalog\CodedDomain).
+     *
+     * @param list<string> $dimensionIds
+     * @return array<string, list<string>> label column => codes
+     */
+    public static function codedTargets(array $dimensionIds, int $idSite, DimensionCatalog $dimensions): array
+    {
+        $coded = [];
+        foreach ($dimensionIds as $i => $id) {
+            $dimension = $dimensions->get($idSite, $id);
+            $domain = $dimension !== null ? CodedDomain::of($dimension) : null;
+            if ($domain !== null && isset(self::LABEL_COLUMNS[$i])) {
+                $coded[self::LABEL_COLUMNS[$i]] = $domain;
+            }
+        }
+        return $coded;
+    }
+
+    /**
+     * One condition: a text operator on a label column, codes ("in", "notIn") on the label column of a dimension with a
+     * full list of codes, or a number operator on a selected metric.
      *
      * @param string $path where the condition is in the definition, for the error message
+     * @param array<string, list<string>> $coded label column => every code of its dimension (codedTargets())
      * @return array{target: string, operator: string, value: string|float, group: int}
      */
-    private static function condition($filter, string $path, int $group, array $labelTargets, array $metricIds): array
+    private static function condition($filter, string $path, int $group, array $labelTargets, array $metricIds, array $coded = []): array
     {
         $target = is_array($filter) ? ($filter['target'] ?? null) : null;
         $operator = is_array($filter) ? ($filter['operator'] ?? null) : null;
@@ -260,9 +285,16 @@ final class ExplorationDefinition
             }
         } elseif (in_array($operator, self::NUMBER_OPERATORS, true) && in_array($target, $metricIds, true) && is_numeric($value)) {
             return ['target' => $target, 'operator' => $operator, 'value' => (float) $value, 'group' => $group];
+        } elseif (in_array($operator, self::CODE_OPERATORS, true) && is_string($target) && isset($coded[$target])
+            && (is_string($value) || (is_array($value) && array_is_list($value)))) {
+            // codes the dimension does not have are left out; none left: no condition
+            $codes = CodedDomain::pick($value, $coded[$target]);
+            if ($codes !== '') {
+                return ['target' => $target, 'operator' => $operator, 'value' => $codes, 'group' => $group];
+            }
         }
         throw new ExplorationException('FeinwerkDataExploration_ErrorFilterCondition', [
-            $path, implode(', ', self::TEXT_OPERATORS), implode(', ', self::NUMBER_OPERATORS),
+            $path, implode(', ', array_merge(self::TEXT_OPERATORS, self::CODE_OPERATORS)), implode(', ', self::NUMBER_OPERATORS),
         ]);
     }
 

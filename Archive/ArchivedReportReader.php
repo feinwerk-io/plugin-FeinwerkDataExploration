@@ -24,6 +24,7 @@ use Piwik\Plugins\FeinwerkDataExploration\Catalog\MetricCatalog;
 use Piwik\Plugins\FeinwerkDataExploration\Definition\ExplorationDefinition;
 use Piwik\Plugins\FeinwerkDataExploration\Engine\Additivity;
 use Piwik\Plugins\FeinwerkDataExploration\Engine\Explorer;
+use Piwik\Plugins\FeinwerkDataExploration\Engine\FilterLanguage;
 use Piwik\Plugins\FeinwerkDataExploration\Engine\LimitsProvider;
 use Piwik\Plugins\FeinwerkDataExploration\Engine\ReportLevels;
 use Piwik\Plugins\FeinwerkDataExploration\Query\StatementTimeLimit;
@@ -39,6 +40,9 @@ use Piwik\Site;
  */
 final class ArchivedReportReader
 {
+    /** @var array<int, CodeLabels> the labels of conditions stored as codes, by exploration */
+    private array $codeLabels = [];
+
     /** Matomo's own datetime format, the only form a raw probe writes into its SQL */
     private const DATETIME = '/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/';
 
@@ -74,11 +78,7 @@ final class ArchivedReportReader
      */
     public function coverage(ArchivedExploration $exploration, string $period, string $date, string $segment): array
     {
-        $name = $exploration->markerName();
-        $memory = $exploration->memoryRefusedName();
-        $numerics = Archive::build($exploration->idSite, $period, $date, $segment)->getNumeric([$name, $memory]);
-        $covered = (int) round(self::numeric($numerics, $name));
-        $refused = (int) round(self::numeric($numerics, $memory));
+        [$covered, $refused] = self::storedCoverage($exploration, $period, $date, $segment);
         [$start, $end] = self::span($exploration->idSite, $period, $date);
         $days = $end < $start ? 0 : (int) round((strtotime($end . ' 00:00:00 UTC') - strtotime($start . ' 00:00:00 UTC')) / 86400) + 1;
         if ($covered >= $days || $days === 0) {
@@ -98,7 +98,21 @@ final class ArchivedReportReader
         }
         // a day the archive counts no visits for: not archived yet (cron archiving before its run, imported logs) or
         // really without visits; the raw data tells, so a short period with such a day stays live instead of empty
-        return [$covered, $withVisits + self::daysWithRawVisits($exploration->idSite, $unknown, $segment), $refused];
+        $needed = $withVisits + self::daysWithRawVisits($exploration->idSite, $unknown, $segment);
+        if ($period === 'range' && $covered < $needed && $refused === 0
+            && (new RangeRenewal())->renew($exploration, $date, $segment, $start, $end, $covered)) {
+            [$covered, $refused] = self::storedCoverage($exploration, $period, $date, $segment);
+        }
+        return [$covered, $needed, $refused];
+    }
+
+    /** @return array{0: int, 1: int} the days the period's archive counts, and its parts refused for memory */
+    private static function storedCoverage(ArchivedExploration $exploration, string $period, string $date, string $segment): array
+    {
+        $name = $exploration->markerName();
+        $memory = $exploration->memoryRefusedName();
+        $numerics = Archive::build($exploration->idSite, $period, $date, $segment)->getNumeric([$name, $memory]);
+        return [(int) round(self::numeric($numerics, $name)), (int) round(self::numeric($numerics, $memory))];
     }
 
     /**
@@ -330,6 +344,9 @@ final class ArchivedReportReader
             $table = Archive::build($exploration->idSite, $period, $date, $segment)
                 ->getDataTable($exploration->recordName(), $idSubtable > 0 ? $idSubtable : null);
         } catch (\Throwable $e) {
+            if ($idSubtable <= 0) {
+                throw $e;
+            }
             // a sub table id of an older version or of a row that is gone
             return new DataTable();
         }
@@ -343,19 +360,25 @@ final class ArchivedReportReader
         if ($definition->pivot !== null && $level === count($definition->dimensionIds) + 1) {
             $pivot = $this->pivotLevel($table, $exploration, $period, $date, $segment, $isDay);
             $pivot->setMetadata(SavedReportTable::LEVEL, $level);
+            if ($definition->limit > 0 && $this->firstLevelRows($exploration, $period, $date, $segment) > $definition->limit) {
+                $pivot->setMetadata(SavedReportTable::ROWS_LEFT_OUT, true);
+            }
             return $pivot;
         }
         $table->setMetadata(SavedReportTable::LEVEL, $level);
-        // an upper level: number conditions apply to the combinations, as live; a row stays
-        // when one of its combinations passes, with its own totals
+        // an upper level: number conditions apply to the combinations, as live; a row stays when one of its combinations
+        // passes, with its own totals. A combination is checked with the labels of its whole path, as the flat read does
+        // (a condition on an upper dimension), so the deepest level asks the path too when a condition names an upper one.
+        $levels = count($definition->dimensionIds);
+        $rowLevel = $first !== false ? (int) $first->getColumn(DayTree::LEVEL) : 1;
         $byCombinations = $readFilters !== null && $first !== false
-            && (int) $first->getColumn(DayTree::LEVEL) < count($definition->dimensionIds)
-            ? $this->rowsWithAPassingCombination($exploration, $period, $date, $segment, $idSubtable, $readFilters, $isDay)
+            && ($rowLevel < $levels || ($rowLevel > 1 && self::namesALevelAbove($readFilters, $rowLevel)))
+            ? $this->passingRows($exploration, $period, $date, $segment, $idSubtable, $readFilters, $isDay)
             : null;
         foreach ($table->getRows() as $id => $row) {
             $stored = (string) $row->getColumn('label');
             $this->prepare($row, $exploration, $isDay);
-            if ($byCombinations !== null ? !isset($byCombinations[$stored]) : ($readFilters !== null && !$this->keeps($row, $readFilters))) {
+            if ($byCombinations !== null ? !isset($byCombinations[$stored]) : ($readFilters !== null && !$this->keeps($row, $readFilters, [], $exploration))) {
                 $table->deleteRow($id);
                 continue;
             }
@@ -365,59 +388,134 @@ final class ArchivedReportReader
         }
         $sort = $this->sortColumn($definition, $isDay);
         $table->filter('Sort', [$sort, strtolower($definition->sortOrder) === 'asc' ? 'asc' : 'desc', $sort === 'label']);
-        if ($idSubtable <= 0 && $definition->limit > 0) {
-            $table->filter('Limit', [0, $definition->limit]);
+        if ($idSubtable <= 0) {
+            self::cut($table, $definition);
+        } elseif ($definition->limit > 0 && $this->firstLevelRows($exploration, $period, $date, $segment) > $definition->limit) {
+            $table->setMetadata(SavedReportTable::ROWS_LEFT_OUT, true);
         }
         return $table;
     }
 
+    /** the saved row limit, on the first level; the table says when it leaves rows out */
+    public static function cut(DataTable $firstLevel, ExplorationDefinition $definition): void
+    {
+        if ($definition->limit > 0 && $firstLevel->getRowsCount() > $definition->limit) {
+            $firstLevel->filter('Limit', [0, $definition->limit]);
+            $firstLevel->setMetadata(SavedReportTable::ROWS_LEFT_OUT, true);
+        }
+    }
+
+    /** the stored rows of the first level (a number condition leaves rows out whatever their number) */
+    private function firstLevelRows(ArchivedExploration $exploration, string $period, string $date, string $segment): int
+    {
+        try {
+            $table = Archive::build($exploration->idSite, $period, $date, $segment)->getDataTable($exploration->recordName());
+            return $table instanceof DataTable ? $table->getRowsCount() : 0;
+        } catch (\Throwable $e) {
+            return 0;
+        }
+    }
+
+    /** whether a text condition names the label column of a level above the given one */
+    private static function namesALevelAbove(array $readFilters, int $level): bool
+    {
+        $above = array_slice(ExplorationDefinition::LABEL_COLUMNS, 0, $level - 1);
+        foreach ($readFilters['groups'] as $group) {
+            foreach ($group['filters'] as $filter) {
+                if (in_array((string) $filter['target'], $above, true)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
     /**
-     * The stored labels of an upper level's rows that have a combination (a row of the deepest row level below them)
-     * passing the read conditions. One stored table at a time: a wide exploration's whole record would need gigabytes.
-     * A cut level's "Others" is no combination.
+     * The stored labels of the asked table's rows that pass the read conditions: a row of the deepest row level by
+     * its own values and the labels of its whole path, a row above it when one of its combinations (deepest rows below
+     * it) passes. One stored table at a time from the record's first one (a table is stored before its sub tables), so
+     * a sub table knows the labels above it; a wide exploration's whole record at once would need gigabytes. A cut
+     * level's "Others" is no combination. A table that cannot be read is an error: without it rows would be missing.
      *
      * @return array<string, true>
      */
-    private function rowsWithAPassingCombination(ArchivedExploration $exploration, string $period, string $date, string $segment, int $idSubtable, array $readFilters, bool $isDay): array
+    private function passingRows(ArchivedExploration $exploration, string $period, string $date, string $segment, int $idSubtable, array $readFilters, bool $isDay): array
     {
         $levels = count($exploration->definition->dimensionIds);
         $name = $exploration->recordName();
         $start = $idSubtable > 0 ? $name . '_' . $idSubtable : $name;
         $passing = [];
-        // sub table id => the row of the asked level it lies under (a table is stored before its sub tables)
+        // sub table id => the texts of the labels above it (null: no value), by level; 0 is the record's first table
+        $pathOf = [0 => []];
+        // sub table id => the row of the asked table it lies under
         $under = [];
-        try {
-            foreach (CombinationReader::storedTables($exploration->idSite, $period, $date, $segment, $name) as $blob) {
-                $top = null;
-                if ($blob['name'] !== $start) {
-                    $id = (int) substr((string) $blob['name'], strlen($name) + 1);
-                    $top = $under[$id] ?? null;
-                    unset($under[$id]);
-                    if ($top === null || isset($passing[$top])) {
-                        continue;
-                    }
-                }
-                $stored = DataTable::fromSerializedArray((string) $blob['value']);
-                foreach ($stored->getRows() as $row) {
-                    $label = (string) $row->getColumn('label');
-                    $of = $top ?? $label;
-                    if (isset($passing[$of]) || ($top !== null && $label === (string) DataTable::LABEL_SUMMARY_ROW)) {
-                        continue;
-                    }
-                    $next = abs((int) $row->getIdSubDataTable());
-                    if ($next > 0 && (int) $row->getColumn(DayTree::LEVEL) < $levels) {
-                        $under[$next] = $of;
-                        continue;
-                    }
-                    $this->prepare($row, $exploration, $isDay);
-                    if ($this->keeps($row, $readFilters)) {
-                        $passing[$of] = true;
-                    }
-                }
-                Common::destroy($stored);
+        $startDone = false;
+        foreach (CombinationReader::storedTables($exploration->idSite, $period, $date, $segment, $name) as $blob) {
+            $isStart = $blob['name'] === $start;
+            $id = $blob['name'] === $name ? 0 : (int) substr((string) $blob['name'], strlen($name) + 1);
+            if (!array_key_exists($id, $pathOf)) {
+                continue;
             }
-        } catch (\Throwable $e) {
-            return [];
+            $path = $pathOf[$id];
+            unset($pathOf[$id]);
+            $top = $under[$id] ?? null;
+            unset($under[$id]);
+            $below = $isStart || $top !== null;
+            if (($below && $top !== null && isset($passing[$top])) || (!$below && $startDone)) {
+                continue;
+            }
+            $stored = DataTable::fromSerializedArray((string) $blob['value']);
+            // above the asked table only one sub table leads to it: Matomo numbers each sub table before its own
+            // sub tables, so it is the one with the largest id up to the asked one
+            $way = 0;
+            $wayPath = [];
+            foreach ($stored->getRows() as $row) {
+                $label = (string) $row->getColumn('label');
+                if ($label === (string) DataTable::LABEL_SUMMARY_ROW && !$isStart) {
+                    continue;
+                }
+                $of = $top ?? $label;
+                if ($below && isset($passing[$of])) {
+                    continue;
+                }
+                $next = abs((int) $row->getIdSubDataTable());
+                if ($next > 0 && (int) $row->getColumn(DayTree::LEVEL) < $levels) {
+                    // a table above the asked one leads to it or not: its rows' labels are kept only on the way there
+                    if ($label === (string) DataTable::LABEL_SUMMARY_ROW) {
+                        continue;
+                    }
+                    if ($below) {
+                        $this->prepare($row, $exploration, $isDay);
+                        $pathOf[$next] = array_merge($path, [$this->conditionText($row, $exploration)]);
+                        $under[$next] = $of;
+                    } elseif (!$startDone && $next <= $idSubtable && $next > $way) {
+                        $this->prepare($row, $exploration, $isDay);
+                        $way = $next;
+                        $wayPath = array_merge($path, [$this->conditionText($row, $exploration)]);
+                    }
+                    continue;
+                }
+                if (!$below) {
+                    continue;
+                }
+                $this->prepare($row, $exploration, $isDay);
+                if ($this->keeps($row, $readFilters, $path, $exploration)) {
+                    $passing[$of] = true;
+                }
+            }
+            Common::destroy($stored);
+            if ($way > 0) {
+                $pathOf[$way] = $wayPath;
+            }
+            if ($isStart) {
+                $startDone = true;
+                // the tables above that led nowhere: their sub tables are not the asked one's
+                $pathOf = array_intersect_key($pathOf, $under);
+            }
+            if ($startDone && $pathOf === []) {
+                // nothing below the asked table is still to come: the rest of the record is not read
+                break;
+            }
         }
         return $passing;
     }
@@ -557,18 +655,50 @@ final class ArchivedReportReader
         $row->deleteColumn(DayTree::LEVEL);
     }
 
-    private function keeps(DataTable\Row $row, array $readFilters): bool
+    /**
+     * What a text condition on a prepared row's own level reads: its label in the language the conditions are written in
+     * (FilterLanguage), whatever the viewer's; null without a value.
+     */
+    private function conditionText(DataTable\Row $row, ArchivedExploration $exploration): ?string
     {
+        if ($row->getMetadata('fwde_empty')) {
+            return null;
+        }
+        $level = (int) $row->getMetadata(DayTree::LEVEL);
+        $raw = $row->getMetadata($level === 1 ? 'fwde_value' : 'fwde_value' . $level);
+        $dimension = $this->dimension($exploration, $level);
+        if ($raw === false || $dimension === null) {
+            // the "Others" row, or a dimension that is gone
+            return (string) $row->getColumn('label');
+        }
+        return FilterLanguage::translating(static fn (): string => $dimension->formatLabel((string) $raw, $exploration->idSite));
+    }
+
+    /**
+     * @param list<?string> $path the texts of the labels above the row, by level (null: no value)
+     */
+    private function keeps(DataTable\Row $row, array $readFilters, array $path, ArchivedExploration $exploration): bool
+    {
+        // a code's label as conditionText() gives the rows' labels, for conditions stored as codes: once per
+        // exploration and read
+        $codes = $this->codeLabels[$exploration->idSaved] ??= new CodeLabels(
+            function (string $target, string $code) use ($exploration): string {
+                $at = array_search($target, ExplorationDefinition::LABEL_COLUMNS, true);
+                $dimension = $at !== false ? $this->dimension($exploration, $at + 1) : null;
+                return $dimension !== null ? FilterLanguage::translating(static fn (): string => $dimension->formatLabel($code, $exploration->idSite)) : $code;
+            }
+        );
         $level = (int) $row->getMetadata(DayTree::LEVEL);
         $column = ExplorationDefinition::LABEL_COLUMNS[$level - 1] ?? null;
-        $text = function (string $target) use ($row, $column): ?string {
-            if ($target !== $column || $row->getMetadata('fwde_empty')) {
-                return null;
+        $text = function (string $target) use ($row, $column, $path, $level, $exploration): ?string {
+            if ($target !== $column) {
+                $at = array_search($target, ExplorationDefinition::LABEL_COLUMNS, true);
+                return $at !== false && $at < $level - 1 ? ($path[$at] ?? null) : null;
             }
-            return (string) $row->getColumn('label');
+            return $this->conditionText($row, $exploration);
         };
         $value = static fn (string $metricId) => is_numeric($v = $row->getColumn($metricId)) ? $v + 0 : null;
-        return ReadFilter::keep($readFilters, $text, $value);
+        return ReadFilter::keep($readFilters, $text, $value, $codes);
     }
 
     /** the saved sort; a distinct metric outside a day sorts by the first stored sum, a label column by the label */

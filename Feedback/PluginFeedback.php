@@ -24,6 +24,7 @@ use Psr\Log\LoggerInterface;
 class PluginFeedback
 {
     public const PLUGIN = 'FeinwerkDataExploration';
+    private const CONNECTOR_FACTORY = '\\Piwik\\Plugins\\FeinwerkMarketplaceConnector\\MarketplaceClientFactory';
     /** the questions (store "topic") this plugin asks; the API accepts only these */
     public const TOPICS = ['free_form_table', 'funnel', 'saved_report', 'kpi_card'];
     public const DEFAULT_STORE = 'https://plugins.feinwerk.io';
@@ -192,13 +193,21 @@ class PluginFeedback
         return defined('PIWIK_TEST_MODE') && PIWIK_TEST_MODE;
     }
 
-    /** The store the Marketplace Connector talks to (a test store too), else Feinwerk's store. */
-    public static function endpoint(): string
+    /**
+     * The store the Marketplace Connector talks to (a test store too), else Feinwerk's store.
+     *
+     * @param string $factory the connector's factory; another class only in tests
+     * @param (callable(): bool)|null $isActivated whether the connector is activated (null: ask Matomo)
+     */
+    public static function endpoint(string $factory = self::CONNECTOR_FACTORY, ?callable $isActivated = null): string
     {
-        $factory = '\Piwik\Plugins\FeinwerkMarketplaceConnector\MarketplaceClientFactory';
         $base = '';
         try {
-            if (class_exists($factory) && method_exists($factory, 'url')) {
+            $isActivated = $isActivated ?? static function (): bool {
+                return \Piwik\Plugin\Manager::getInstance()->isPluginActivated('FeinwerkMarketplaceConnector');
+            };
+            // a deactivated connector's settings do not count (and its class is not loaded)
+            if ($isActivated() && class_exists($factory) && method_exists($factory, 'url')) {
                 $base = (string) $factory::url();
             }
         } catch (\Throwable $e) {

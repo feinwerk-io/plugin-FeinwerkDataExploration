@@ -28,8 +28,9 @@ use Piwik\Version;
  * yet (store ZIPs are no WordPress plugins), so the tile and the card stay empty, in demo too.
  * Demo mode (PromoLine::demo(), test instances): the connector's list topped up from the whole fallback list,
  * installed plugins and build floors ignored, every entry in the rotation, × keeps one away for the session.
- * Store links open in a new tab with the house campaign parameters; admins read one line that their super user can
- * install it. The order turns by one plugin each day; in the browser the first one not hidden shows. Its x empties
+ * Store links open in a new tab with the campaign parameters of CAMPAIGN; admins read one line that their super user can
+ * install it. The plugins that carry an analysis on (FITTING) come first; the order turns by one plugin each day; in
+ * the browser the first one not hidden shows. Its x empties
  * the place (the banner below the result, place `fwde-banner`) for PAUSE_DAYS and keeps that plugin away for
  * ITEM_DAYS, so the next one shows after the pause (the kit's javascripts/promocard.js, version 5). Demo mode keeps
  * the plain rotation.
@@ -38,6 +39,8 @@ final class PremiumPromo
 {
     /** how many candidates a placement carries for the rotation */
     public const MAX = 3;
+    /** entries asked of the connector: every candidate, so the daily turn goes through all of them, not the first MAX */
+    public const ASK = 50;
     /** days the place stays empty after any x on the banner */
     public const PAUSE_DAYS = 30;
     /** days the closed plugin stays away: longer than the pause, so the next plugin shows after it */
@@ -47,6 +50,9 @@ final class PremiumPromo
 
     /** campaign parameters of every store link; mtm_content is rec-<slug> */
     public const CAMPAIGN = 'mtm_campaign=plugin-promo&mtm_source=FeinwerkDataExploration&mtm_content=rec-';
+
+    /** Plugins that carry an analysis on (send it, define channels, follow the visits, search terms): before the others. */
+    public const FITTING = ['FeinwerkEmailReportsPro', 'FeinwerkChannelGrouping', 'FeinwerkVisitJourney', 'FeinwerkSearchReport'];
 
     /** @var array<int, array<string, string>>|null the candidates of this request */
     private static $current = null;
@@ -61,11 +67,12 @@ final class PremiumPromo
         if (self::$current === null) {
             try {
                 // shownToCurrentUser(): every off switch, the connector's setting included, and the audience
-                $demo = PromoLine::shownToCurrentUser() && PromoLine::demo();
-                self::$current = PromoLine::shownToCurrentUser()
-                    ? self::choose(self::valid(self::fromConnector(self::MAX)), static function () use ($demo): array {
+                $shown = PromoLine::shownToCurrentUser();
+                $demo = $shown && PromoLine::demo();
+                self::$current = $shown
+                    ? self::choose(self::valid(self::fromConnector(self::ASK)), static function () use ($demo): array {
                         return self::fromCatalog($demo);
-                    }, intdiv(time(), 86400), $demo, PromoLine::isWordPress())
+                    }, intdiv(time(), 86400), $demo, PromoLine::isWordPress(), self::storeListAvailable())
                     : [];
             } catch (\Throwable $e) {
                 self::$current = [];
@@ -76,14 +83,18 @@ final class PremiumPromo
     }
 
     /**
-     * The connector's live list when it has one, else the fallback list; turned by one each day, at most MAX. In demo
-     * mode the connector's list topped up with every fallback entry it lacks, all of them in the rotation.
+     * The connector's live list when it has one, else the fallback list; the fitting plugins first, both groups turned by
+     * one each day, at most MAX (so while MAX fitting ones are missing here, only those). When the connector has the
+     * store's list ($storeAnswers), its answer counts even when it is empty (every paid plugin installed, none for this
+     * Matomo): then nothing shows, never the built-in list. In demo mode the connector's list topped up with every
+     * fallback entry it lacks, all of them in the rotation.
      *
      * @param array<int, array<string, string>> $fromConnector valid entries of the connector
      * @param callable(): array<int, mixed>     $fallback      the fallback list (asked when the connector has none, or in demo)
+     * @param bool                              $storeAnswers  the connector has the store's list (storeListAvailable())
      * @return array<int, array<string, string>>
      */
-    public static function choose(array $fromConnector, callable $fallback, int $day, bool $demo = false, bool $wordpress = false): array
+    public static function choose(array $fromConnector, callable $fallback, int $day, bool $demo = false, bool $wordpress = false, bool $storeAnswers = false): array
     {
         if ($wordpress) {
             return [];
@@ -98,9 +109,19 @@ final class PremiumPromo
 
             return self::rotate($fromConnector, $day);
         }
-        $list = $fromConnector !== [] ? $fromConnector : self::valid($fallback());
+        $list = $fromConnector !== [] || $storeAnswers ? $fromConnector : self::valid($fallback());
 
-        return array_slice(self::rotate($list, $day), 0, self::MAX);
+        $fits = static function (array $plugin): bool {
+            return in_array($plugin['slug'] ?? '', self::FITTING, true);
+        };
+        $others = static function (array $plugin) use ($fits): bool {
+            return !$fits($plugin);
+        };
+
+        return array_slice(array_merge(
+            self::rotate(array_filter($list, $fits), $day),
+            self::rotate(array_filter($list, $others), $day)
+        ), 0, self::MAX);
     }
 
     /**
@@ -135,6 +156,29 @@ final class PremiumPromo
     }
 
     /**
+     * Whether the connector has the store's list for this Matomo (connector 5.14.0+, Promotions::storeListAvailable()):
+     * then its recommendations count, also an empty one. False for an older or inactive connector and on any error, so
+     * the built-in list stays the fallback there.
+     */
+    public static function storeListAvailable(?callable $isActive = null, string $helper = self::HELPER): bool
+    {
+        try {
+            $isActive = $isActive ?? static function (): bool {
+                return PluginManager::getInstance()->isPluginActivated(self::CONNECTOR);
+            };
+
+            if (!$isActive() || !class_exists($helper)) {
+                return false;
+            }
+            $storeListAvailable = [$helper, 'storeListAvailable'];
+
+            return is_callable($storeListAvailable) && (bool) call_user_func($storeListAvailable);
+        } catch (\Throwable $e) {
+            return false;
+        }
+    }
+
+    /**
      * The connector's shared helper, guarded: paidPluginRecommendations() when the connector has it (admins and super
      * users), else paidPluginsNotInstalled() (super users). [] when the connector is not active, too old for both
      * helpers, not connected, or a helper fails. Never the connector's internals.
@@ -153,8 +197,9 @@ final class PremiumPromo
                 return [];
             }
             foreach (['paidPluginRecommendations', 'paidPluginsNotInstalled'] as $method) {
-                if (method_exists($helper, $method)) {
-                    return (array) call_user_func([$helper, $method], $max);
+                $recommendations = [$helper, $method];
+                if (is_callable($recommendations)) {
+                    return (array) call_user_func($recommendations, $max);
                 }
             }
 
@@ -168,7 +213,7 @@ final class PremiumPromo
      * Only entries this plugin can show: a Feinwerk slug, a name and a link, either inside Matomo (the connector's
      * plugin window: `installUrl`, or `url` of the older helper) or the plugin's public store page (`storeUrl`, exactly
      * PaidPluginCatalog::STORE{de|en}/plugins/<slug>), which gets the campaign parameters and opens in a new tab
-     * (external = '1'). A picture only through the connector's image proxy inside Matomo. Ids for the 30-day dismissal:
+     * (external = '1'). trialDays: the days of a free trial this Matomo can start, '' without one. A picture only through the connector's image proxy inside Matomo. Ids for the 30-day dismissal:
      * premium-<slug> for the banner, premium-<slug>-card for the card, whatever the source, so the two hide independently.
      *
      * @param array<int, mixed> $list
@@ -199,6 +244,7 @@ final class PremiumPromo
                 'name' => $name,
                 'description' => is_string($plugin['description'] ?? null) ? trim($plugin['description']) : '',
                 'price' => is_string($plugin['price'] ?? null) ? trim($plugin['price']) : '',
+                'trialDays' => TrialOffer::days($plugin['trialDays'] ?? 0),
                 'image' => $image,
                 'url' => $url,
                 'external' => $external,

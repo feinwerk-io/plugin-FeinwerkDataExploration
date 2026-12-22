@@ -62,6 +62,15 @@
           </tr>
         </thead>
         <tbody>
+          <SummaryRow
+            v-if="showTotal"
+            class="fwde-table__total"
+            :label="translate('General_Total')"
+            :values="total"
+            :state="totalState"
+            :layout="summaryLayout"
+            @calculate="$emit('total-calculate')"
+          />
           <tr
             v-for="(row, index) in sortedRows"
             :key="index"
@@ -78,6 +87,7 @@
                   'fwde-cellbar': barStyle(column.key, row) !== null,
                 }"
                 :style="barStyle(column.key, row) || undefined"
+                v-bind="fewMark(column.key, row)"
               >{{ format(column.key, row[column.key]) }}</td>
               <td
                 v-else
@@ -116,55 +126,16 @@
               />
             </td>
           </tr>
-          <tr
+          <SummaryRow
             v-if="showOthers"
             class="fwde-table__others"
             :title="translate('FeinwerkDataExploration_OthersTitle')"
-          >
-            <template
-              v-for="column in dimensionColumns"
-              :key="column.key"
-            >
-              <td
-                :class="{
-                  label: true,
-                  'fwde-table__label': true,
-                  'fwde-table__dimension': true,
-                  'fwde-table__dimension-last': column.key === lastDimension,
-                  'fwde-table__dimension--fit': fitting.includes(column.key),
-                }"
-              >{{ column.key === 'label' ? translate('General_Others') : '' }}</td>
-            </template>
-            <template v-if="others && othersState === 'done'">
-              <td
-                v-for="column in metricColumns"
-                :key="column.key"
-                class="fwde-table__number fwde-table__metric"
-              >{{ formatRest(column.key, others[column.key]) }}</td>
-            </template>
-            <td
-              v-else
-              class="fwde-table__others-action"
-              :colspan="metricColumns.length"
-            >
-              <span
-                v-if="othersState === 'loading'"
-                class="fwde-table__others-loading"
-              >{{ translate('General_LoadingData') }}</span>
-              <template v-else>
-                <span
-                  v-if="othersState === 'failed'"
-                  class="fwde-table__others-failed"
-                >{{ translate('FeinwerkDataExploration_OthersFailed') }}</span>
-                <button
-                  type="button"
-                  class="fwde-button fwde-table__others-calculate"
-                  @click="$emit('others-calculate')"
-                >{{ translate('FeinwerkDataExploration_OthersCalculate') }}</button>
-              </template>
-            </td>
-            <td class="fwde-table__menu" />
-          </tr>
+            :label="translate('General_Others')"
+            :values="others"
+            :state="othersState"
+            :layout="summaryLayout"
+            @calculate="$emit('others-calculate')"
+          />
         </tbody>
       </table>
     </TableScroller>
@@ -172,6 +143,14 @@
       v-if="overcountKey"
       class="fwde-table__overcount"
     >{{ translate(overcountKey) }}</p>
+    <p
+      v-if="totalsNote"
+      class="fwde-table__overcount fwde-table__totals-note"
+    >{{ translate('FeinwerkDataExploration_PivotTotalsNumberConditions') }}</p>
+    <p
+      v-if="marksFewVisits"
+      class="fwde-table__overcount fwde-table__few-note"
+    >{{ translate('FeinwerkDataExploration_FewVisitsNote', String(FEW_VISITS)) }}</p>
     <p class="fwde-table__footer">
       {{ translate(rowCountKey(dataRows.length), formatNumber(dataRows.length)) }}
       <!-- the row limit, put here by the page -->
@@ -194,6 +173,9 @@
 <script lang="ts">
 import { defineComponent, PropType } from 'vue';
 import { Matomo, NumberFormatter, translate } from 'CoreHome';
+import {
+  FEW_VISITS, fewVisitsMark, hasFewVisits, rateFewVisits,
+} from './fewVisits';
 import { hasShare } from './metricMeta';
 import { Catalog, ExplorationState, OthersState } from './types';
 import { ResultRow } from './api';
@@ -204,6 +186,7 @@ import { shouldSortClientSide, sortByLabel } from './sorting';
 import DimensionHeading from './DimensionHeading.vue';
 import DimensionValues from './DimensionValues.vue';
 import RowMenu from './RowMenu.vue';
+import SummaryRow, { SummaryLayout } from './SummaryRow.vue';
 import TableScroller from './TableScroller.vue';
 import { roomyAfter, TableLayout } from './scrollEdges';
 import { canFilterTo } from './rows';
@@ -220,6 +203,7 @@ import {
 import { anyValueCut, opensOnClick, selectingIn } from './valueCut';
 import { MAX_DIMENSIONS } from './state';
 import { addsUp, overcountUnit } from './additivity';
+import { hasNumberCondition } from './filterGroups';
 
 export interface Column {
   key: string;
@@ -235,7 +219,7 @@ export interface Column {
 
 export default defineComponent({
   components: {
-    DimensionHeading, DimensionValues, RowMenu, TableScroller,
+    DimensionHeading, DimensionValues, RowMenu, SummaryRow, TableScroller,
   },
   props: {
     rows: { type: Array as PropType<ResultRow[]>, required: true },
@@ -252,11 +236,20 @@ export default defineComponent({
     /** the exact rest by metric id ("Others", on demand), null until calculated */
     others: { type: Object as PropType<Record<string, number|null>|null>, default: null },
     othersState: { type: String as PropType<OthersState>, default: 'idle' },
+    /** the table has a total row (from the start, so the rows do not move when it is there) */
+    showTotal: { type: Boolean, default: false },
+    /** the total by metric id, null until it is there */
+    total: { type: Object as PropType<Record<string, number|null>|null>, default: null },
+    totalState: { type: String as PropType<OthersState>, default: 'idle' },
   },
-  emits: ['sort', 'row-filter', 'row-breakdown', 'row-visits', 'others-calculate', 'full-values'],
+  emits: [
+    'sort', 'row-filter', 'row-breakdown', 'row-visits', 'others-calculate', 'total-calculate',
+    'full-values',
+  ],
   data() {
     return {
       MAX_DIMENSIONS,
+      FEW_VISITS,
       /** two dimensions: the first at its natural width while the table fits */
       roomy: true,
       /** the scroller's last width; a shrunk table tries again only when it widens */
@@ -297,6 +290,32 @@ export default defineComponent({
       // the server may find no rest after all (a final answer without values): then no row
       const noRest = this.othersState === 'done' && !this.others;
       return this.cut && !noRest && addsUp(this.state, this.catalog);
+    },
+    /** the total row counts the rows a number condition hides: say so */
+    totalsNote(): boolean {
+      return this.showTotal && hasNumberCondition(this.state.filters);
+    },
+    /** what the total and the "Others" row share: the table's columns and formats */
+    summaryLayout(): SummaryLayout {
+      return {
+        dimensionColumns: this.dimensionColumns,
+        metricColumns: this.metricColumns,
+        lastDimension: this.lastDimension,
+        fitting: this.fitting,
+        format: this.formatRest,
+        mark: this.fewMark,
+      };
+    },
+    /** a rate in grey is in the table: the line below says what grey means */
+    marksFewVisits(): boolean {
+      const rows: Record<string, unknown>[] = [...this.dataRows];
+      if (this.showTotal && this.total) {
+        rows.push(this.total);
+      }
+      if (this.showOthers && this.others) {
+        rows.push(this.others);
+      }
+      return hasFewVisits(rows, this.state.metrics, ['']);
     },
     /** the host all values of a URL dimension share, by label column (shown once in the heading) */
     hosts(): Record<string, string> {
@@ -528,6 +547,10 @@ export default defineComponent({
     },
     format(metricId: string, value: string|number): string {
       return formatMetric(metricId, Number(value), this.formatters);
+    },
+    /** grey with the reason on hover when few visits are behind a rate */
+    fewMark(metricId: string, row: Record<string, unknown>) {
+      return fewVisitsMark(rateFewVisits(row, metricId), translate);
     },
     /** a rate or average of an empty rest has no value: an empty cell, not "0 %" */
     formatRest(metricId: string, value: number|null|undefined): string {

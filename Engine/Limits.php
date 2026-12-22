@@ -10,7 +10,7 @@
 namespace Piwik\Plugins\FeinwerkDataExploration\Engine;
 
 /**
- * The limits that protect the instance. The defaults are those of the free version.
+ * The limits that protect the instance, with their defaults.
  */
 final class Limits
 {
@@ -22,7 +22,7 @@ final class Limits
         public readonly int $maxVisits = 2000000,
         public readonly int $maxConcurrent = 2,
         public readonly bool $useReader = true,
-        /** steps of a funnel; the free version has 3, FunnelDefinition::maxSteps() clamps it to 2..10 */
+        /** steps of a funnel, 3; FunnelDefinition::maxSteps() clamps it to 2..10 */
         public readonly int $maxFunnelSteps = 3,
         /** columns per metric when comparing, the own one included; ComparisonList::maxColumns() clamps it to 1..10 */
         public readonly int $maxCompareColumns = 4,

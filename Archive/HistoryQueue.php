@@ -9,14 +9,15 @@
 
 namespace Piwik\Plugins\FeinwerkDataExploration\Archive;
 
-use Piwik\Archive\ArchiveInvalidator;
 use Piwik\ArchiveProcessor\Rules;
 use Piwik\Common;
 use Piwik\Container\StaticContainer;
+use Piwik\DataAccess\ArchiveTableCreator;
 use Piwik\Date;
 use Piwik\Db;
 use Piwik\Option;
 use Piwik\Plugins\FeinwerkDataExploration\Engine\RawDataRetention;
+use Piwik\Plugins\FeinwerkDataExploration\Saved\SavedExplorationStore;
 use Piwik\Segment;
 use Piwik\Site;
 
@@ -40,6 +41,13 @@ final class HistoryQueue
     private const SEGMENTS = 'fw_dataexploration.archive_segments.';
     /** the websites that had archived explorations: the weekly cleanup scans only these */
     private const SITES = 'fw_dataexploration.archive_sites';
+    /**
+     * per exploration, the first day its records may lack: archiving was switched off, or the exploration left the list
+     * (over the per-website cap) while still saved. Back, its version unchanged, only the days since are built again.
+     */
+    private const GAP = 'fw_dataexploration.archive_gap.';
+    /** days before the day archiving stopped that are built again too: a website's day east or west of UTC */
+    private const GAP_MARGIN_DAYS = 2;
 
     /** @var callable(int): ?string */
     private $rawDataStart;
@@ -66,10 +74,19 @@ final class HistoryQueue
         return Date::factoryInTimezone('today', Site::getTimezoneFor($idSite))->toString();
     }
 
-    /** @param list<ArchivedExploration> $all every archived exploration (ArchivedExplorations::forAllSites) */
-    public function reconcile(array $all, ?ArchiveSettings $settings = null): void
+    /**
+     * @param list<ArchivedExploration> $all every archived exploration (ArchivedExplorations::forAllSites)
+     * @param string|null $today the day of this run (null: UTC's today); a gap starts two days before it
+     */
+    public function reconcile(array $all, ?ArchiveSettings $settings = null, ?string $today = null): void
     {
         $settings ??= ArchiveSettings::fromConfig();
+        $gapFrom = Date::factory($today ?? 'today')->subDay(self::GAP_MARGIN_DAYS)->toString();
+        $gaps = self::gaps();
+        if (!$settings->reports) {
+            $this->pauseSince($gapFrom, $gaps);
+            return;
+        }
         $withSegments = [];
         foreach (Option::getLike(self::SEGMENTS . '%') as $name => $value) {
             $withSegments[(int) substr((string) $name, strlen(self::SEGMENTS))] = (string) $value;
@@ -93,7 +110,19 @@ final class HistoryQueue
             // Nothing known about it is the first run after the plugin's update: one that the instance archives for
             // segments anyway has its history.
             $fillSegments = $segments && $before !== '1' && ($before === '0' || $exploration->archiveSegments);
+            $gap = $gaps[$exploration->idSaved] ?? null;
+            if ($gap !== null) {
+                Option::delete(self::GAP . $exploration->idSaved);
+            }
             if (($known[$exploration->idSaved] ?? null) === $exploration->version) {
+                if ($gap !== null && Option::get(self::QUEUE . $exploration->idSaved) === false) {
+                    // the same version is back: its records cover every day before the gap (segments newly chosen
+                    // meanwhile still need their whole history)
+                    Option::set(self::QUEUE . $exploration->idSaved, (string) json_encode([
+                        'site' => $exploration->idSite, 'version' => $exploration->version, 'queued' => microtime(true),
+                    ] + ($fillSegments ? [] : ['since' => $gap])));
+                    continue;
+                }
                 if ($fillSegments && Option::get(self::QUEUE . $exploration->idSaved) === false) {
                     Option::set(self::QUEUE . $exploration->idSaved, (string) json_encode([
                         'site' => $exploration->idSite, 'version' => $exploration->version, 'queued' => microtime(true), 'segments' => true,
@@ -113,15 +142,118 @@ final class HistoryQueue
         if ($sites !== $knownSites) {
             Option::set(self::SITES, (string) json_encode($sites));
         }
-        foreach (array_keys($known) as $idSaved) {
-            if (!isset($current[$idSaved])) {
-                Option::delete(self::VERSION . $idSaved);
-                Option::delete(self::QUEUE . $idSaved);
-                Option::delete(self::FROM . $idSaved);
-                Option::delete(self::SEGMENTS . $idSaved);
-                $this->retries()->forget($idSaved);
+        $left = array_values(array_filter(array_keys($known), static fn (int $idSaved): bool => !isset($current[$idSaved])));
+        $saved = $left === [] ? [] : self::savedIds();
+        $newlyLeft = [];
+        foreach ($left as $idSaved) {
+            if (isset($saved[$idSaved]) && !isset($gaps[$idSaved])) {
+                $newlyLeft[$idSaved] = $known[$idSaved];
             }
         }
+        // the history not built yet is lost while the exploration is out of the list: all of it comes back
+        $unfinished = $this->unfinished($newlyLeft);
+        foreach ($left as $idSaved) {
+            if (isset($unfinished[$idSaved])) {
+                unset($saved[$idSaved]);
+            }
+            Option::delete(self::QUEUE . $idSaved);
+            $this->retries()->forget($idSaved);
+            if (isset($saved[$idSaved])) {
+                // still saved, out of the list for a while: its version and history stay, the days from now on are missing
+                if (!isset($gaps[$idSaved])) {
+                    Option::set(self::GAP . $idSaved, $gapFrom);
+                }
+                continue;
+            }
+            Option::delete(self::VERSION . $idSaved);
+            Option::delete(self::FROM . $idSaved);
+            Option::delete(self::SEGMENTS . $idSaved);
+            Option::delete(self::GAP . $idSaved);
+        }
+    }
+
+    /**
+     * The plugin is about to be deactivated: until it is active again Matomo archives the days without it and drops
+     * the days queued for it, as while archiving is off (reconcile() with the setting off).
+     */
+    public function pause(): void
+    {
+        $this->pauseSince(Date::factory('today')->subDay(self::GAP_MARGIN_DAYS)->toString(), self::gaps());
+    }
+
+    /**
+     * What is known stays, and each exploration remembers since when its days are missing; one whose history was not
+     * built yet is forgotten, so that all of it comes back.
+     *
+     * @param array<int, string> $gaps the explorations already paused
+     */
+    private function pauseSince(string $from, array $gaps): void
+    {
+        $versions = [];
+        foreach (Option::getLike(self::VERSION . '%') as $name => $version) {
+            $idSaved = (int) substr((string) $name, strlen(self::VERSION));
+            if (!isset($gaps[$idSaved])) {
+                $versions[$idSaved] = (string) $version;
+            }
+        }
+        $unfinished = $this->unfinished($versions);
+        foreach (array_keys($versions) as $idSaved) {
+            if (isset($unfinished[$idSaved])) {
+                Option::delete(self::VERSION . $idSaved);
+                continue;
+            }
+            Option::set(self::GAP . $idSaved, $from);
+        }
+    }
+
+    /** @return array<int, string> per exploration the day since which its days are missing */
+    private static function gaps(): array
+    {
+        $gaps = [];
+        foreach (Option::getLike(self::GAP . '%') as $name => $value) {
+            $gaps[(int) substr((string) $name, strlen(self::GAP))] = (string) $value;
+        }
+        return $gaps;
+    }
+
+    /**
+     * The explorations whose history is not built yet: queued, retried, or days marked for Matomo's archiving that it has
+     * not archived yet (Matomo deletes an invalidation once it has archived it).
+     *
+     * @param array<int, string> $versions per exploration its known version
+     * @return array<int, true>
+     */
+    private function unfinished(array $versions): array
+    {
+        if ($versions === []) {
+            return [];
+        }
+        $unfinished = [];
+        $due = $this->retries()->due();
+        foreach (array_keys($versions) as $idSaved) {
+            if (Option::get(self::QUEUE . $idSaved) !== false || isset($due[$idSaved])) {
+                $unfinished[$idSaved] = true;
+            }
+        }
+        $byRecord = [];
+        foreach ($versions as $idSaved => $version) {
+            $byRecord[ArchivedExploration::recordNameOf($idSaved, $version)] = $idSaved;
+        }
+        $sql = 'SELECT DISTINCT `report` FROM ' . Common::prefixTable('archive_invalidations') . ' WHERE `report` LIKE ?';
+        foreach (Db::fetchAll($sql, ['FeinwerkDataExploration\\_saved%']) as $row) {
+            $idSaved = $byRecord[(string) $row['report']] ?? null;
+            if ($idSaved !== null) {
+                $unfinished[$idSaved] = true;
+            }
+        }
+        return $unfinished;
+    }
+
+    /** @return array<int, true> the ids of every saved exploration */
+    private static function savedIds(): array
+    {
+        $rows = Db::fetchAll('SELECT idsaved FROM ' . Common::prefixTable(SavedExplorationStore::TABLE));
+        return array_fill_keys(array_map(static fn (array $row): int => (int) $row['idsaved'], $rows), true);
     }
 
     /**
@@ -129,48 +261,77 @@ final class HistoryQueue
      *
      * @param list<ArchivedExploration> $all every archived exploration
      * @param string|null $today the day the history ends before (null: each website's today, websiteToday)
+     * @param float|null $until a time (microtime) after which no further entry or retry is queued; what is left waits
+     *                          for the next run (null: no deadline)
      * @return int the number of explorations whose history was queued
      */
-    public function run(array $all, ArchiveSettings $settings, ?string $today = null): int
+    public function run(array $all, ArchiveSettings $settings, ?string $today = null, ?float $until = null): int
     {
+        $late = static fn (): bool => $until !== null && microtime(true) >= $until;
         $byId = [];
         foreach ($all as $exploration) {
             $byId[$exploration->idSaved] = $exploration;
         }
         $entries = [];
         $onlySegments = [];
+        $since = [];
         foreach (Option::getLike(self::QUEUE . '%') as $name => $value) {
             $entry = json_decode((string) $value, true);
             $id = (int) substr((string) $name, strlen(self::QUEUE));
             $entries[$id] = is_array($entry) ? (float) ($entry['queued'] ?? 0) : 0.0;
             $onlySegments[$id] = self::isForSegmentsOnly($value);
+            $since[$id] = is_array($entry) && is_string($entry['since'] ?? null) ? $entry['since'] : null;
         }
         asort($entries);
         $handled = 0;
         foreach (array_keys($entries) as $idSaved) {
-            if ($handled >= $settings->historyBatch) {
+            if ($handled >= $settings->historyBatch || $late()) {
                 break;
             }
-            Option::delete(self::QUEUE . $idSaved);
             $exploration = $byId[$idSaved] ?? null;
             if ($exploration === null || $settings->historyMonths <= 0) {
+                Option::delete(self::QUEUE . $idSaved);
                 continue;
             }
-            // the history up to the website's yesterday (patch 6.3.1: UTC's yesterday left out a day east of UTC)
+            // the history up to the website's yesterday (UTC's yesterday left out a day east of UTC)
             $days = $this->days($exploration->idSite, $settings->historyMonths, $today ?? ($this->todayOf)($exploration->idSite));
-            $this->invalidate($exploration, $days, $settings, $onlySegments[$idSaved]);
-            if ($days !== [] && !$onlySegments[$idSaved]) {
-                Option::set(self::FROM . $idSaved, $days[0]);
+            $gap = $since[$idSaved];
+            if ($gap !== null) {
+                // the same version back after a gap: only the days since, and older ones Matomo built again meanwhile
+                $rebuilt = $this->rebuiltSince($exploration->idSite, $days, $gap);
+                $days = array_values(array_filter($days, static fn (string $day): bool => $day >= $gap || isset($rebuilt[$day])));
+            }
+            try {
+                $this->invalidate($exploration, $days, $settings, $onlySegments[$idSaved]);
+                if ($days !== [] && !$onlySegments[$idSaved] && $gap === null) {
+                    Option::set(self::FROM . $idSaved, $days[0]);
+                }
+                // done only now: an entry whose invalidation failed is tried again in the next hour
+                Option::delete(self::QUEUE . $idSaved);
+            } catch (\Throwable $e) {
+                self::warn('the history of saved exploration ' . $idSaved . ' could not be queued: ' . $e->getMessage());
             }
             $handled++;
         }
         foreach ($this->retries()->due() as $idSaved => $days) {
+            if ($late()) {
+                break;
+            }
             $exploration = $byId[$idSaved] ?? null;
             if ($exploration === null) {
                 $this->retries()->forget($idSaved);
                 continue;
             }
-            $this->invalidate($exploration, $days, $settings);
+            try {
+                // asked for already and Matomo's archiving has not come to them yet: for these this hour is no try
+                $days = array_values(array_diff($days, $this->openAmong($exploration, $days)));
+                if ($days === []) {
+                    continue;
+                }
+                $this->invalidate($exploration, $days, $settings);
+            } catch (\Throwable $e) {
+                self::warn('days of saved exploration ' . $idSaved . ' could not be queued again: ' . $e->getMessage());
+            }
             $this->retries()->tried($idSaved, $days);
         }
         return $handled;
@@ -205,6 +366,22 @@ final class HistoryQueue
         Option::deleteLike('fw_dataexploration.archive%');
     }
 
+    /**
+     * The exploration's records were carried over to a new version (RecordRename): the queue goes on with that version,
+     * as seen and with its history's first day, so nothing is queued again.
+     */
+    public function followVersion(int $idSaved, string $from, string $to): void
+    {
+        if (Option::get(self::VERSION . $idSaved) === $from) {
+            Option::set(self::VERSION . $idSaved, $to);
+        }
+        $entry = json_decode((string) Option::get(self::QUEUE . $idSaved), true);
+        if (is_array($entry) && ($entry['version'] ?? null) === $from) {
+            $entry['version'] = $to;
+            Option::set(self::QUEUE . $idSaved, (string) json_encode($entry));
+        }
+    }
+
     /** whether its history without a segment waits for the hourly run */
     public function isPending(int $idSaved): bool
     {
@@ -221,15 +398,44 @@ final class HistoryQueue
     /**
      * Whether the exploration's history (for a segment, or without one) is still to come: queued for the hourly run, or
      * its days marked for Matomo's archiving, which has not built them yet (Matomo deletes an invalidation once it has
-     * archived its period). One lookup among the website's open invalidations (index idsite, date1, period).
+     * archived its period). One lookup among the website's open invalidations (index idsite, date1, period). Never
+     * without core:archive, which alone builds them (CoreArchiving).
      */
     public function isBuilding(ArchivedExploration $exploration, string $segment = ''): bool
     {
+        if (!CoreArchiving::inUse()) {
+            return false;
+        }
         if ($segment === '' ? $this->isPending($exploration->idSaved) : Option::get(self::QUEUE . $exploration->idSaved) !== false) {
             return true;
         }
         $sql = 'SELECT 1 FROM ' . Common::prefixTable('archive_invalidations') . ' WHERE idsite = ? AND report = ? AND name = ? LIMIT 1';
         return Db::fetchOne($sql, [$exploration->idSite, $exploration->recordName(), self::doneFlag($exploration->idSite, $segment)]) !== false;
+    }
+
+    /**
+     * Whether days of the exploration, for whatever segment, wait for core:archive under its record's name, also when it
+     * runs seldom (isBuilding() counts only recent runs).
+     */
+    public function hasOpenDays(ArchivedExploration $exploration): bool
+    {
+        $sql = 'SELECT 1 FROM ' . Common::prefixTable('archive_invalidations') . ' WHERE idsite = ? AND report = ? LIMIT 1';
+        return Db::fetchOne($sql, [$exploration->idSite, $exploration->recordName()]) !== false;
+    }
+
+    /**
+     * Those of the days that wait for Matomo's archiving under the exploration's record, without a segment. Only the days
+     * themselves: a week, month or year can stay open for good where core:archive builds only some periods.
+     *
+     * @param list<string> $days
+     * @return list<string>
+     */
+    private function openAmong(ArchivedExploration $exploration, array $days): array
+    {
+        $sql = 'SELECT DISTINCT date1 FROM ' . Common::prefixTable('archive_invalidations') . ' WHERE idsite = ? AND period = 1'
+            . ' AND report = ? AND name = ? AND date1 IN (' . Common::getSqlStringFieldsArray($days) . ')';
+        $rows = Db::fetchAll($sql, [$exploration->idSite, $exploration->recordName(), self::doneFlag($exploration->idSite, ''), ...$days]);
+        return array_map(static fn (array $row): string => (string) $row['date1'], $rows);
     }
 
     /** the name of the plugin's archives for a segment (or none) among Matomo's invalidations */
@@ -261,6 +467,14 @@ final class HistoryQueue
     {
         if ($explorations === []) {
             return [];
+        }
+        if (!CoreArchiving::inUse()) {
+            // nothing builds a history without core:archive: none is said to be coming
+            $states = [];
+            foreach ($explorations as $exploration) {
+                $states[$exploration->idSaved] = ['building' => false, 'from' => null];
+            }
+            return $states;
         }
         $known = [];
         foreach (Option::getLike(self::VERSION . '%') as $name => $version) {
@@ -340,6 +554,21 @@ final class HistoryQueue
     }
 
     /** the same day $months months earlier, the last day of a shorter month (Matomo's subMonth goes to the 1st) */
+    /**
+     * The first day an archived exploration's archive reaches back to (Y-m-d, the website's days): its history's first
+     * day once the history is planned, else the day the settings' history would start; never later than its last
+     * change, from which on its days are archived as they come.
+     */
+    public static function reachOf(ArchivedExploration $exploration, ArchiveSettings $settings): string
+    {
+        $from = (string) (Option::get(self::FROM . $exploration->idSaved) ?: '');
+        if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $from)) {
+            $from = self::monthsBefore(self::websiteToday($exploration->idSite), $settings->historyMonths);
+        }
+        $changed = substr($exploration->updated, 0, 10);
+        return preg_match('/^\d{4}-\d{2}-\d{2}$/', $changed) && $changed < $from ? $changed : $from;
+    }
+
     public static function monthsBefore(string $day, int $months): string
     {
         [$year, $month, $date] = array_map('intval', explode('-', $day));
@@ -348,6 +577,34 @@ final class HistoryQueue
         $month = $index % 12 + 1;
         $date = min($date, (int) date('t', gmmktime(0, 0, 0, $month, 1, $year)));
         return sprintf('%04d-%02d-%02d', $year, $month, $date);
+    }
+
+    /**
+     * The days whose reports of every plugin Matomo has built since a day (a deleted or a late visit): of a day it reads
+     * the newest such archive and nothing older, so a record it lacks is gone.
+     *
+     * @param list<string> $days
+     * @return array<string, true>
+     */
+    private function rebuiltSince(int $idSite, array $days, string $since): array
+    {
+        $byTable = [];
+        $installed = array_flip(ArchiveTableCreator::getTablesArchivesInstalled(ArchiveTableCreator::NUMERIC_TABLE));
+        foreach ($days as $day) {
+            $table = Common::prefixTable('archive_numeric_' . str_replace('-', '_', substr($day, 0, 7)));
+            if ($day < $since && isset($installed[$table])) {
+                $byTable[$table][] = $day;
+            }
+        }
+        $rebuilt = [];
+        foreach ($byTable as $table => $ofMonth) {
+            $sql = 'SELECT DISTINCT date1 FROM ' . $table
+                . " WHERE idsite = ? AND date1 BETWEEN ? AND ? AND date2 = date1 AND period = 1 AND name = 'done' AND ts_archived >= ?";
+            foreach (Db::fetchAll($sql, [$idSite, min($ofMonth), max($ofMonth), $since . ' 00:00:00']) as $row) {
+                $rebuilt[(string) $row['date1']] = true;
+            }
+        }
+        return $rebuilt;
     }
 
     /**
@@ -361,14 +618,32 @@ final class HistoryQueue
         }
         $dates = array_map(static fn (string $day): Date => Date::factory($day), $days);
         $name = 'FeinwerkDataExploration.' . $exploration->recordName();
-        $invalidator = StaticContainer::get(ArchiveInvalidator::class);
+        $invalidator = StaticContainer::get(RecordInvalidator::class);
         if (!$onlySegments) {
             $invalidator->markArchivesAsInvalidated([$exploration->idSite], $dates, 'day', null, false, false, $name);
         }
         if ($settings->wantsSegmentHistory($exploration->archiveSegments)) {
             foreach (Rules::getSegmentsToProcess([$exploration->idSite]) as $definition) {
-                $invalidator->markArchivesAsInvalidated([$exploration->idSite], $dates, 'day', new Segment($definition, [$exploration->idSite]), false, false, $name);
+                try {
+                    $segment = new Segment($definition, [$exploration->idSite]);
+                } catch (\Throwable $e) {
+                    // a segment Matomo cannot read any more (a deleted custom dimension, a plugin switched off) is left
+                    // out, as core:archive leaves it out
+                    self::warn('segment "' . $definition . '" left out of the history of saved exploration '
+                        . $exploration->idSaved . ': ' . $e->getMessage());
+                    continue;
+                }
+                $invalidator->markArchivesAsInvalidated([$exploration->idSite], $dates, 'day', $segment, false, false, $name);
             }
+        }
+    }
+
+    private static function warn(string $message): void
+    {
+        try {
+            StaticContainer::get(\Psr\Log\LoggerInterface::class)->warning('Feinwerk Data Exploration: ' . $message);
+        } catch (\Throwable $e) {
+            // no logger, no message
         }
     }
 

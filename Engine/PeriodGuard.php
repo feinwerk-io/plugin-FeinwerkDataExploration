@@ -20,12 +20,6 @@ final class PeriodGuard
 {
     public const PERIODS = ['day', 'week', 'month', 'year', 'range'];
 
-    public static function check(string $period, string $date, Date $start, Date $end, Limits $limits): void
-    {
-        self::checkRequest($period, $date);
-        self::checkLength($start, $end, $limits);
-    }
-
     /**
      * Before the period is built: one day, week, month or range, never several periods (e.g. period=day&date=last7).
      *
@@ -41,7 +35,9 @@ final class PeriodGuard
     public static function checkLength(Date $start, Date $end, Limits $limits): void
     {
         if (self::days($start, $end) > $limits->allowedDays()) {
-            throw new ExplorationException('FeinwerkDataExploration_ErrorPeriodTooLong', [$limits->allowedDays()]);
+            // a super user is told which settings decide it, while they allow less than the most the plugin explores
+            $key = 'FeinwerkDataExploration_ErrorPeriodTooLong';
+            throw new ExplorationException($limits->allowedDays() < $limits->longPeriodDays ? RoleText::key($key) : $key, [$limits->allowedDays()]);
         }
     }
 

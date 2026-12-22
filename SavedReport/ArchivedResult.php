@@ -27,12 +27,14 @@ use Piwik\Plugins\FeinwerkDataExploration\Saved\SavedReportTable;
 
 /**
  * A saved exploration's archived result in the rows of the exploration page's own table (getExploration's shape), for
- * a period longer than the page explores. It reads Matomo's report of the exploration (getSavedReport), so the source,
- * the fallbacks and the notes are the report's own: its first level as a plain call (its refusals keep their class and
- * HTTP code, its table says what answered). The combinations then come from that archive's stored tables at once
+ * a period the page does not calculate (longer than it explores, or stopped at its time limit or a busy server). It
+ * reads Matomo's report of the exploration (getSavedReport) from the archive alone (SavedReportTable::archiveOnly: the
+ * page's own live run must not run once more), so the notes are the report's own: its first level as a plain call (its
+ * refusals keep their class and HTTP code, its table says what answered). The combinations then come from that archive's stored tables at once
  * (CombinationReader), as many as the page shows, in its sort: one label per dimension, the segment of all of them, no
  * "Others" rows of a level the archive cut. Its first rows over time come from the archives of the days, weeks or months
- * in the period (trend). A period the report answers from the raw data is no archived result and is refused.
+ * in the period (trend). A period of up to the days every website gets that the archive holds no day of is refused; a
+ * longer one answers with no rows and the archive's notes.
  */
 class ArchivedResult
 {
@@ -45,8 +47,8 @@ class ArchivedResult
 
     /**
      * @return array{source: string, rows: list<array<string, mixed>>, leftOut: list<string>, notes: list<array<string, mixed>>}
-     * @throws ExplorationException 400 (ErrorArchivedResultLive, naming period) when the report answers the period from
-     *                              the raw data; the report's own refusals unchanged
+     * @throws ExplorationException 400 (ErrorArchivedResultLive, naming period) for a period the archive holds no day of
+     *                              and its history will not reach; the report's own refusals unchanged
      */
     public function read(int $idSite, string $period, string $date, int $idSaved, ExplorationDefinition $definition): array
     {
@@ -93,7 +95,10 @@ class ArchivedResult
     private static function answer(int $idSite, string $period, string $date, int $idSaved, ExplorationDefinition $definition): array
     {
         $owner = ReportVisibility::currentContext()['owner'];
-        $first = self::withOwnRequest(static fn () => API::getInstance()->getSavedReport($idSite, $period, $date, $idSaved, '', 0, $owner));
+        // from the archive alone: the page asks after its own live run stopped, which must not run once more here
+        $first = self::withOwnRequest(static fn () => SavedReportTable::archiveOnly(
+            static fn () => API::getInstance()->getSavedReport($idSite, $period, $date, $idSaved, '', 0, $owner)
+        ));
         if (!self::fromArchive($first)) {
             throw new ExplorationException('FeinwerkDataExploration_ErrorArchivedResultLive', ['period']);
         }
@@ -166,8 +171,10 @@ class ArchivedResult
         $post = $_POST;
         $hasQuery = array_key_exists('QUERY_STRING', $_SERVER);
         $query = $_SERVER['QUERY_STRING'] ?? null;
-        $_GET = [];
-        $_POST = [];
+        // Matomo's UI flag stays: a refusal inside the read is the page's own, without an HTTP error status
+        $keep = static fn (array $vars): array => array_intersect_key($vars, ['force_api_session' => true]);
+        $_GET = $keep($get);
+        $_POST = $keep($post);
         $_SERVER['QUERY_STRING'] = '';
         try {
             return $read();

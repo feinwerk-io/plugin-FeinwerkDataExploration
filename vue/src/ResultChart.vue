@@ -72,7 +72,7 @@
         <path
           v-for="(slice, index) in donut.slices"
           :key="index"
-          :class="['fwde-chart__slice', `fwde-chart__series-${(index % SERIES_COLOURS) + 1}`]"
+          :class="['fwde-chart__slice', sliceColour(slice, index)]"
           :d="donutPath(index)"
         ><title>{{ sliceTitle(slice) }}</title></path>
         <text
@@ -96,10 +96,13 @@
           :key="index"
         >
           <span
-            :class="['fwde-chart__swatch', `fwde-chart__series-${(index % SERIES_COLOURS) + 1}`]"
+            :class="['fwde-chart__swatch', sliceColour(slice, index)]"
             aria-hidden="true"
           />
-          <span class="fwde-chart__donut-name">{{ sliceName(slice) }}</span>
+          <span
+            class="fwde-chart__donut-name"
+            :title="sliceName(slice)"
+          >{{ sliceName(slice) }}</span>
           <span class="fwde-chart__donut-value">{{ format(slice.value) }}</span>
           <span class="fwde-chart__donut-share">{{ sharePercent(slice.share) }}</span>
         </li>
@@ -237,9 +240,9 @@
             v-show="index % categoryStep === 0"
             :key="`cat${index}`"
             class="fwde-chart__tick fwde-chart__category-tick"
-            :x="lineX(index)"
+            :x="axisLabelPlace(lineX(index), axisLabel(category), width).x"
             :y="LINE_HEIGHT - 10"
-            text-anchor="middle"
+            :text-anchor="axisLabelPlace(lineX(index), axisLabel(category), width).anchor"
           >{{ axisLabel(category) }}</text>
           <template
             v-for="(category, index) in model.categories"
@@ -360,7 +363,8 @@ import {
   TrendUnit,
 } from './format';
 import {
-  axisLabelStep, canTrend, ChartModel, chartModel, ChartPoint, ChartSeries, compareBarModel,
+  axisLabelPlace, axisLabelStep, canTrend, ChartModel, chartModel, ChartPoint, ChartSeries,
+  compareBarModel,
   donutArc, DonutModel, donutModel, DonutSlice, linePath, TIME_DIMENSIONS, truncateLabel,
   truncateLabels,
 } from './chart';
@@ -807,6 +811,10 @@ export default defineComponent({
     },
   },
   methods: {
+    /** a slice's colour: the series in turn, all other rows a neutral grey (no row of its own) */
+    sliceColour(slice: { others?: boolean }, index: number): string {
+      return slice.others ? 'fwde-chart__rest' : `fwde-chart__series-${(index % SERIES_COLOURS) + 1}`;
+    },
     translate,
     linePath,
     /** the chart's model of the rows with an axis of tickCount values (bars, or lines over time) */
@@ -821,6 +829,7 @@ export default defineComponent({
         tickCount,
         maxSeries: this.maxLines,
         pivotValues: this.pivotValues,
+        metricName: this.metricName,
         hosts: this.hosts,
       };
       if (this.compareColumns.length > 1) {
@@ -882,6 +891,7 @@ export default defineComponent({
         ? formatHour(category)
         : truncateLabel(this.dayLabel(category), 16);
     },
+    axisLabelPlace,
     /** a dot on the hovered day, and on points without a line (no neighbour) */
     showsDot(points: ChartPoint[], index: number): boolean {
       return points[index].value !== null

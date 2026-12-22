@@ -4,6 +4,14 @@
  */
 import { ComparisonColumn } from './types';
 
+export interface ComparisonColumns {
+  columns: ComparisonColumn[];
+  /** more is compared than the table shows */
+  cut: boolean;
+  /** the titles of the columns beyond the limit */
+  leftOut: string[];
+}
+
 /** What Matomo's comparison store gives per segment or period (the first is the page's own). */
 export interface StoreComparison {
   params: Record<string, string>;
@@ -13,18 +21,18 @@ export interface StoreComparison {
 type Row = Record<string, unknown>;
 
 /**
- * The table's columns in Matomo's order (periods outer, segments inner), at most maxColumns; cut
- * tells the page to show the limit hint. A segment Matomo has no name for (its title is
- * unknownTitle, Matomo's "Unknown") is titled by its definition, as the export names it.
+ * The table's columns in Matomo's order (periods outer, segments inner), at most maxColumns. A
+ * segment Matomo has no name for (its title is unknownTitle, Matomo's "Unknown") is titled by its
+ * definition, as the export names it.
  */
 export function comparisonColumns(
   segments: StoreComparison[],
   periods: StoreComparison[],
   maxColumns: number,
   unknownTitle = '',
-): { columns: ComparisonColumn[], cut: boolean } {
+): ComparisonColumns {
   if (!segments.length || !periods.length) {
-    return { columns: [], cut: false };
+    return { columns: [], cut: false, leftOut: [] };
   }
   const all: ComparisonColumn[] = [];
   const segmentTitle = (segment: StoreComparison) => (
@@ -58,7 +66,11 @@ export function comparisonColumns(
       });
     });
   });
-  return { columns: all.slice(0, maxColumns), cut: all.length > maxColumns };
+  return {
+    columns: all.slice(0, maxColumns),
+    cut: all.length > maxColumns,
+    leftOut: all.slice(maxColumns).map((column) => column.title),
+  };
 }
 
 export function isComparing(columns: ComparisonColumn[]): boolean {

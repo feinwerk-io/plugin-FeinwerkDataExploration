@@ -21,6 +21,7 @@ use Piwik\Plugins\FeinwerkDataExploration\Catalog\DimensionCatalog;
 use Piwik\Plugins\FeinwerkDataExploration\Catalog\MetricCatalog;
 use Piwik\Plugins\FeinwerkDataExploration\Engine\Explorer;
 use Piwik\Plugins\FeinwerkDataExploration\Engine\LimitsProvider;
+use Piwik\Plugins\FeinwerkDataExploration\Saved\ConditionLanguage;
 use Piwik\Plugins\FeinwerkDataExploration\Saved\SavedReportTable;
 use Piwik\SettingsServer;
 use Psr\Log\LoggerInterface;
@@ -144,7 +145,22 @@ final class ExplorationRecordBuilder extends RecordBuilder
         try {
             $segment = SavedReportTable::segment($exploration->segment, (string) $params->getSegment()->getString());
             $limits = (new LimitsProvider())->get();
-            $run = SettingsServer::isArchivePhpTriggered() ? ArchiveRun::forCli($this->settings, $limits) : ArchiveRun::forBrowser($limits);
+            $browser = !SettingsServer::isArchivePhpTriggered();
+            // a viewer's request (not the command line) that has archived explorations long enough leaves the others
+            // for later: today is built again at its next expiry; a past day only where core:archive runs regularly and builds
+            // it from the retry list (the hourly task asks for it again), else nothing would; never the exploration
+            // the request reads
+            if ($browser && !Common::isPhpCliMode() && BrowserBudget::spent($limits->timeoutSeconds)
+                && !BrowserBudget::isReading($exploration->idSaved)) {
+                $past = $day < HistoryQueue::websiteToday($exploration->idSite);
+                if (!$past || CoreArchiving::isRegular()) {
+                    if ($past) {
+                        (new RetryList())->leave($exploration->idSaved, $day);
+                    }
+                    return [];
+                }
+            }
+            $run = $browser ? ArchiveRun::forBrowser($limits) : ArchiveRun::forCli($this->settings, $limits);
             [$definition] = FilterSplit::split($exploration->definition->withoutPivot(), FilterSplit::isMetricTarget(...));
             $catalog = new DimensionCatalog();
             $explorer = new Explorer($catalog, new MetricCatalog(), $run->limits);
@@ -160,7 +176,7 @@ final class ExplorationRecordBuilder extends RecordBuilder
             $budget = MemoryBudget::forDay($this->settings);
             $values = count($columns) + 5;
             $run = $run->withMaxCombinations($budget->requireRows($count + ($pivot !== null ? 2 : 0), $values));
-            [$levels, $totals] = $run->withLanguage($exploration->owner, static function () use ($explorer, $exploration, $day, $definition, $segment, $run, $count, $pivot, $budget, $values): array {
+            [$levels, $totals] = $run->inLanguage(ConditionLanguage::ofExploration($exploration), static function () use ($explorer, $exploration, $day, $definition, $segment, $run, $count, $pivot, $budget, $values): array {
                 // the row levels in the exploration's own scope (as the live rows), the pivot level in the pivot's
                 $levels = [];
                 for ($level = 1; $level <= $count; $level++) {

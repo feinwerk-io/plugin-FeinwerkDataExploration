@@ -14,6 +14,7 @@ use Piwik\Plugins\FeinwerkDataExploration\Definition\FunnelDefinition;
 use Piwik\Plugins\FeinwerkDataExploration\Engine\AccessPolicy;
 use Piwik\Plugins\FeinwerkDataExploration\Engine\FunnelSwitch;
 use Piwik\Plugins\FeinwerkDataExploration\Engine\LimitsProvider;
+use Piwik\Plugins\FeinwerkDataExploration\Engine\RawDataRetention;
 use Piwik\Widget\Widget;
 use Piwik\Widget\WidgetConfig;
 
@@ -41,7 +42,9 @@ class GetFunnel extends Widget
         }
 
         $limits = (new LimitsProvider())->get();
-        $config->setClientSideProps(WidgetProps::common($idSite, $limits) + [
+        $config->setClientSideProps(WidgetProps::common($idSite) + [
+            // the funnel page warns about periods before Matomo deleted its raw data
+            'rawDataFrom' => RawDataRetention::earliestCompleteDay($idSite),
             'maxSteps' => FunnelDefinition::maxSteps($limits),
         ]);
     }

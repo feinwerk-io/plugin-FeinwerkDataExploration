@@ -9,6 +9,8 @@
 
 namespace Piwik\Plugins\FeinwerkDataExploration\Catalog;
 
+use Piwik\Piwik;
+use Piwik\Cache;
 use Piwik\Plugin\Manager;
 use Piwik\Plugins\CustomDimensions\API as CustomDimensionsApi;
 
@@ -23,8 +25,15 @@ final class CustomDimensionsApiSource implements CustomDimensionSource
             return [];
         }
 
+        // asked once per request, website and user: every catalog of a request (a flat report builds one per row) needs
+        // the same list
+        $cache = Cache::getTransientCache();
+        $key = 'FeinwerkDataExploration_customDimensions_' . $idSite . '_' . md5((string) Piwik::getCurrentUserLogin());
         try {
-            $configured = CustomDimensionsApi::getInstance()->getConfiguredCustomDimensions($idSite);
+            if (!$cache->contains($key)) {
+                $cache->save($key, CustomDimensionsApi::getInstance()->getConfiguredCustomDimensions($idSite));
+            }
+            $configured = (array) $cache->fetch($key);
         } catch (\Throwable $e) {
             // a failing CustomDimensions costs only its dimensions, not the exploration page
             return [];

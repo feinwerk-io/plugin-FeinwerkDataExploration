@@ -1,5 +1,117 @@
 # Changelog
 
+## 6.12.0
+
+- Every table calculated on the Explorations page has a total row above its rows, also for rates and averages: the exact
+  figure of all visits the table covers, rows cut off or hidden by a number filter included, with a visit in several
+  rows counted once. The table does not wait for it. After a table that took over ten seconds the row offers "Calculate"
+  instead. API clients get it with `getTotals`.
+- The Explorations page starts with channel type and device type together, and until the first exploration is saved it
+  offers example questions as links: channels by device, entry pages by channel, events per page and campaigns by goals
+  (those your website has the dimensions and goals for). Links and saved explorations open as before.
+- The setup has a **Compare** block: two buttons open Matomo's own segment list and calendar, and what you compare is
+  listed there, each with a × to take it out again. When you compare more than fits, the note above the table names the
+  columns left out.
+- Rates and percent changes with fewer than 30 visits behind them show in grey in the tables of the Explorations page;
+  pointing at one names its visits. A bounce rate of 100 % from two visits no longer looks as solid as one from two
+  thousand. A fall from thousands of visits to a handful is no chance and stays in the normal text colour, as shares and
+  changes now do in comparisons. API clients get the number of visits behind the rows, comparison columns and pivot values.
+- The recommendation below the result first names the Feinwerk plugins that carry an analysis on, such as Email Reports
+  Pro and Channel Grouping, and shows nothing when the store has none for this Matomo.
+- Recommendations of paid Feinwerk plugins and the tip on one now say when you can try the plugin free of charge, for how
+  many days and that no payment details are needed, with the price beside it. This needs Feinwerk Marketplace Connector
+  5.16.0 or later.
+- Saved explorations store a condition on a translated value (weekday, hour, visitor type, converted, channel type,
+  continent, country, device type) as the values it means: "Wochentag ist Freitag" saved in German reads "Weekday is
+  Friday" for an English colleague, on the page as in reports, and gives both the same rows. The explorations saved
+  before are converted once within the first hour after the update, each in the language of the user who saved it
+  (where that user never chose a language, only what reads the same in every language); archived ones keep their
+  history. Where the archive had read such a user's text in another language and stored wrong rows, the history is built
+  again instead.
+- A saved exploration opened for a long period while its history was still being prepared shows the days as soon as they
+  are archived. Before, it could go on saying that the report holds 0 days. Where the sum of a period is still behind, the
+  report now says so.
+- Pointing at a value in a saved report shows its share of the total for every metric whose rows add up, also next to
+  unique visitors. A report that leaves rows out, by its row limit or a condition on a metric, shows no share: it would be
+  one of the listed rows only. Before, reports said 0 % for every value or a share that was too high. In e-mails the
+  "Others" row holds every metric that adds up.
+- The tooltip of a line chart over dates, hours or weekdays names the metric instead of its internal name.
+- In a narrow dashboard column the feedback question of a KPI card and of a saved exploration takes a second line. Before,
+  the thumbs ran out of the card.
+- The donut chart draws "All other rows" in a neutral grey, and on phones the last date below a trend chart is no longer
+  cut.
+- A condition on a translated value, such as "Weekday is Friday" or a device type, gives the same rows in every
+  language. A saved exploration's conditions are read in the language of the user who saved it, also in its report,
+  dashboard widget, KPI card and e-mails. Before, a user with another language could get the result cached for the
+  first language, or an empty report.
+- Changing the dimensions on the page keeps each condition with its dimension. Before, a condition could end up on the
+  dimension that took its place.
+- A link that opens a saved exploration shows it at once, without first calculating the default setup, and an answer
+  for a setup you have just changed is never shown any more.
+- The row limit offers the highest number of rows the settings allow, and a table with exactly as many rows as its limit
+  no longer offers a remaining "Others" row.
+- The save panel's note that the archive history is built again appears only when the archived setup really changes.
+  Older links of an exploration no longer trigger it.
+- "Manage explorations" shows the day of the last change in your own time zone, and a click on an exploration's name
+  opens it.
+- While comparing, the hint about a slow exploration measures the longest single request, not all columns together.
+- Building the history of a saved exploration no longer makes Matomo forget that a past day has to be calculated again,
+  after a late visit or a deleted visitor. Before, Matomo's own reports of that day could stay without the visit.
+- A saved exploration's history survives deactivating the plugin: once it is active again, the days in between and older
+  ones Matomo has built again meanwhile are built, and a history that was not finished starts again. Before, these days
+  stayed missing.
+- The donut chart is available for a metric whose rows add up, also when other metrics of the table do not (for example
+  visits next to unique visitors), as long as the table shows all its rows.
+- Switching archiving off (`archive_reports = 0`) and on again, or an exploration that was out of the list for a while,
+  no longer builds its whole history again: only the days since are archived. The weekly cleanup removes every outdated
+  archive record in one run, and a pre-processed segment Matomo can no longer read no longer stops the history of other
+  explorations. A private exploration whose owner can no longer use explorations is not archived any more.
+- A period longer than allowed tells a super user which two settings decide it. The help texts of the settings for the
+  archive threshold, the minimum role and the read database say more exactly what they do, and the help of the
+  Explorations page describes today's plugin (three dimensions, a pivot, archived reports).
+- German, French, Spanish and Italian texts use the quotation marks of their language („…“, « … », «…»), also around
+  the values in the summary of the filters.
+- The recommendation of a paid Feinwerk plugin and the connector installer follow the current Feinwerk kit: they watch
+  the page more lightly, the installer shows the real state after a failed activation, and the list of recommended
+  plugins includes Uptime Monitor Pro and Tracking Advisor Pro.
+- Where Matomo archives in the browser, one viewer's request builds the other saved explorations for at most the time
+  limit of one exploration (30 seconds by default) instead of making that viewer wait for all of them; the exploration
+  being opened is always built. Where core:archive runs it builds the rest; without it, past days are built in the
+  request as before.
+- The history of saved explorations is also queued where Matomo runs its scheduled tasks outside the command line and
+  core:archive runs (web cron, Matomo for WordPress), with a time budget of ten seconds per task, so their reports no
+  longer say "being prepared" for good there. Without core:archive no history is queued, and no report says it is being
+  prepared.
+- Archived saved reports keep the same rows as the exploration page and flat reports when a group of conditions with
+  "any" mixes a condition on an upper dimension with a number condition: every level reads the labels above it.
+- A new KPI card shows a line of the last 7 days by default (before: 30), which large websites can calculate; so does a
+  card saved through the API without a line setting. When a line cannot be calculated, the card names its setting
+  "Line" and what to choose there.
+- The save panel is narrower and shows four fields: name, save as, menu place and who sees it. The description and the
+  choice to archive for segments sit under "More options", which is open when one of them is set; the segment choice
+  is left out on websites without pre-processed segments.
+- The metric list shows the chosen metrics first, as chips in the order of the table's columns, each with a button
+  that removes it. At ten metrics the limit is said once above the list instead of under every other metric.
+- "Open in exploration" under the report of an archived saved exploration keeps the report's period, also a long one:
+  the page shows the archived result. The page also falls back to the archived result when a live calculation stops at
+  the time limit or the server is busy, as the report does.
+- When a user is deleted, the explorations that user shared go to a super user instead of being deleted, as Matomo does
+  with shared segments: their menu entries, dashboard widgets, e-mails and history stay, and conditions on translated
+  values (such as a weekday) are still read in the language they were written in. Private ones are deleted as before.
+- The System Check shows whether saved explorations are archived, with their history and segments, and warns about
+  websites that have more explorations than are archived per website (the five with the most by number, the others
+  counted).
+- Clearer names: the setting "Longest period in days" is now "Period every website gets, in days" (longer periods have
+  their own setting), the KPI card's comparisons say what they mean for weeks and months, and the donut calls its rest
+  "All other rows", so it is never confused with the table's "Others" row. The plugin's description names today's
+  features.
+- Less load on busy Matomo instances: every Matomo page carries only the translations the plugin's screens use (about
+  30 KB less per page and language); menus and dashboards no longer ask for the website's segments for each saved
+  exploration (new API method `getSegmentChoice` for the save panel); sorting a complete table or changing its row limit
+  needs no new query; totals, pivot values and trend totals are reused across sort and row limit; the exploration page
+  asks for its dimensions and metrics once per website and language; archiving a day reads the visit count and the
+  values of conditions once for all levels; a daily task deletes the plugin's expired files from Matomo's file cache.
+
 ## 6.11.0
 
 - The trend chart also shows long periods of a saved exploration read from the archive, for example the first five pages

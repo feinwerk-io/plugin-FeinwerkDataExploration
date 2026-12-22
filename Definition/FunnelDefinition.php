@@ -20,7 +20,7 @@ use Piwik\Plugins\FeinwerkDataExploration\Engine\Limits;
  */
 final class FunnelDefinition
 {
-    /** Pro may raise the free limit of 3 through the event FeinwerkDataExploration.getLimits, up to this many. */
+    /** the most steps a funnel may have (Limits::$maxFunnelSteps, 3 by default, is clamped to it) */
     public const MAX_STEPS = 10;
     public const MIN_STEPS = 2;
 

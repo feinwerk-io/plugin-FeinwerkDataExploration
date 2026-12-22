@@ -31,13 +31,18 @@
           :data-id="item.id"
         >
           <div class="fwde-manage__main">
-            <span class="fwde-manage__name">{{ item.name }}</span>
+            <!-- the name opens the exploration (the panel closes) -->
+            <button
+              type="button"
+              class="fwde-manage__name"
+              @click="$emit('open', item.id)"
+            >{{ item.name }}</button>
             <span class="fwde-manage__meta">
               <span class="fwde-manage__kind">{{ kindText(item, group.key) }}</span>
               <span
                 v-if="group.key === 'others'"
                 class="fwde-manage__owner"
-              >{{ translate('FeinwerkDataExploration_ManageBy', item.owner) }}</span>
+              >{{ translate('FeinwerkDataExploration_ManageBy', ownerName(item.owner)) }}</span>
               <span
                 v-if="historyText(item)"
                 :class="['fwde-manage__history',
@@ -124,8 +129,9 @@
 import { defineComponent, PropType } from 'vue';
 import { Matomo, translate } from 'CoreHome';
 import { MenuSection, SavedExploration } from './api';
-import { formatLongDate } from './format';
+import { formatLongDate, localDay } from './format';
 import { manageGroups, savedDescription } from './saved';
+import ownerName from './ownerName';
 
 interface ManageGroup {
   key: 'mine'|'others';
@@ -147,7 +153,7 @@ export default defineComponent({
     /** the user's login: their own explorations come first, under "My explorations" */
     login: { type: String, default: '' },
   },
-  emits: ['deleted', 'placed'],
+  emits: ['deleted', 'placed', 'open'],
   data() {
     return {
       confirming: null as number|null,
@@ -168,6 +174,7 @@ export default defineComponent({
   },
   methods: {
     translate,
+    ownerName,
     savedDescription,
     /** the kind; among my own ones also whether it is shared (all of the others' ones are) */
     kindText(item: SavedExploration, group: string): string {
@@ -209,7 +216,8 @@ export default defineComponent({
     changedText(item: SavedExploration): string {
       return translate(
         'FeinwerkDataExploration_ManageChanged',
-        formatLongDate(item.updated.slice(0, 10), Matomo.language),
+        // the API's time is UTC: the user's own day (a change at 00:30 in Berlin is that day)
+        formatLongDate(localDay(item.updated), Matomo.language),
       );
     },
     kindKey(item: SavedExploration): string {

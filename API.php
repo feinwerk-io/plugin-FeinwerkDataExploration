@@ -10,6 +10,9 @@
 namespace Piwik\Plugins\FeinwerkDataExploration;
 
 use Piwik\Date;
+use Piwik\Plugins\FeinwerkDataExploration\Catalog\CodedDomain;
+use Piwik\Plugins\FeinwerkDataExploration\Saved\ConditionCodes;
+use Piwik\Plugins\FeinwerkDataExploration\Saved\ConditionLanguage;
 use Piwik\Site;
 use Piwik\DataTable;
 use Piwik\Period;
@@ -17,6 +20,7 @@ use Piwik\Piwik;
 use Piwik\Plugins\FeinwerkDataExploration\Archive\ArchivedExplorations;
 use Piwik\Plugins\FeinwerkDataExploration\Archive\HistoryQueue;
 use Piwik\Plugins\FeinwerkDataExploration\Archive\ArchiveSettings;
+use Piwik\Plugins\FeinwerkDataExploration\Archive\SegmentChoice;
 use Piwik\Plugins\FeinwerkDataExploration\Catalog\DimensionCatalog;
 use Piwik\Plugins\FeinwerkDataExploration\Catalog\MetricCatalog;
 use Piwik\Plugins\FeinwerkDataExploration\Definition\ComparisonList;
@@ -29,6 +33,7 @@ use Piwik\Plugins\FeinwerkDataExploration\Engine\Explorer;
 use Piwik\Plugins\FeinwerkDataExploration\Engine\AccessPolicy;
 use Piwik\Plugins\FeinwerkDataExploration\Engine\CostGuard;
 use Piwik\Plugins\FeinwerkDataExploration\Engine\ExplorationWindow;
+use Piwik\Plugins\FeinwerkDataExploration\Engine\FilterLanguage;
 use Piwik\Plugins\FeinwerkDataExploration\Engine\PeriodSuggestion;
 use Piwik\Plugins\FeinwerkDataExploration\Engine\RawDataCoverage;
 use Piwik\Plugins\FeinwerkDataExploration\Engine\PivotExplorer;
@@ -92,6 +97,12 @@ class API extends \Piwik\Plugin\API
      *   ICU, MariaDB: PCRE, MySQL 5.7: POSIX; the common syntax works everywhere), checked with PHP's PCRE first; on
      *   page titles, event names, keywords and custom dimensions, which Matomo stores HTML-escaped, the characters & ' "
      *   < > outside a character class match their plain and their escaped form.
+     * - A condition on codes: operator in ("is one of") or notIn ("is none of"), only on the label column of weekday,
+     *   hour, visitorType, visitConverted, channelType, continent, country or deviceType (getAvailableDimensions:
+     *   the dimensions with codes); value the stored codes joined by "," (for example "5" for Friday, "de,at" for
+     *   Germany and Austria), the same rows in every language; codes the dimension does not have are left out, none
+     *   left is an error. notIn keeps rows without a value. Saved explorations store text conditions on these
+     *   dimensions in this form (addSavedExploration).
      * - A number condition: target one of the definition's metric ids; operator gt, gte, lt or lte; value a number in
      *   the metric's raw unit (rates such as bounce_rate and conversion_rate as fractions: 0.25 for 25 %, durations in
      *   seconds). Number conditions decide which rows are shown. Totals, shares, "Others" and trend lines cover what
@@ -122,7 +133,8 @@ class API extends \Piwik\Plugin\API
      *        when the period has at most longPeriodVisits visits (200,000 by default; see the plugin settings)
      * @param string $date a day (YYYY-MM-DD, today, yesterday) or for period=range "YYYY-MM-DD,YYYY-MM-DD", lastN or previousN
      * @param string $definition JSON: dimensions (1 to 3), metrics (1 to 10), optional idGoal, sort, sortOrder, limit
-     *                           (1 to 1,000), filterGroups (row filters) and pivot (both described above)
+     *                           (1 to the setting maxRows, 1,000 by default), filterGroups (row filters) and pivot (both
+     *                           described above)
      * @param string $segment a Matomo segment definition
      * @param int $readableColumns 1 names the columns in the user's language
      * @param string $comparisons JSON, optional: comparison columns after the own one (Matomo's comparison of segments and
@@ -136,7 +148,12 @@ class API extends \Piwik\Plugin\API
      *                   have one. To repeat "filter to this value" a client takes per label column the stored value
      *                   fwde_value, fwde_value2, fwde_value3 (sent where it differs from the label) with "equals", or
      *                   the label; a row whose dimension has no value carries fwde_no_value true and fwde_empty_labels
-     *                   (the label columns without a value), which take the condition "empty" instead
+     *                   (the label columns without a value), which take the condition "empty" instead. fwde_visits is the
+     *                   number of visits behind a row, fwde_visits__c{n} and fwde_visits__p{n} those behind a comparison
+     *                   column and a pivot value, fwde_visits__c{n}__change the fewer of the two sides of a change. A
+     *                   rate of fewer than 30 visits says little, so does the change of a rate or an average with fewer
+     *                   on either side, and the change of a count or sum from fewer (fwde_visits__c{n}); the page shows
+     *                   these in grey
      * @unsanitized the definition and the comparisons are JSON and segments are parsed by Matomo's Segment class
      */
     public function getExploration(int $idSite, string $period, string $date, string $definition, string $segment = '', int $readableColumns = 0, string $comparisons = ''): DataTable
@@ -172,7 +189,9 @@ class API extends \Piwik\Plugin\API
      *                           the text conditions let through before the grouping (see getExploration()), rows hidden
      *                           by a number condition included; a pivot is ignored (the rest of the rows, no columns)
      * @param string $segment a Matomo segment definition: only its visits count
-     * @return array{others: array<string, int|float|null>|null} by metric id
+     * @return array{others: array<string, int|float|null>|null, visits?: int|null} by metric id, and the number of
+     *                           visits behind them (absent when others is null; null with a dimension of actions such as
+     *                           page URLs or events, where a visit can stand in several of the hidden rows)
      * @unsanitized the definition is JSON and the segment is parsed by Matomo's Segment class
      */
     public function getOthers(int $idSite, string $period, string $date, string $definition, string $segment = ''): array
@@ -184,7 +203,40 @@ class API extends \Piwik\Plugin\API
         $limits = self::withBudget((new LimitsProvider())->get());
         $parsed = ExplorationDefinition::fromJson($definition, $idSite, $dimensions, $metrics, $limits);
 
-        return ['others' => (new Explorer($dimensions, $metrics, $limits))->others($idSite, trim($period), trim($date), $parsed, trim($segment))];
+        return (new Explorer($dimensions, $metrics, $limits))->others($idSite, trim($period), trim($date), $parsed, trim($segment))
+            ?? ['others' => null];
+    }
+
+    /**
+     * The total row of a table: every metric of the definition over everything the table covers, whatever rows it shows.
+     * Rates and averages are those of all these visits, not the average of the rows, and a visit that counts in several
+     * rows counts once. The same figures as the first row of getExploration() with comparisons.
+     *
+     * @param int $idSite one website
+     * @param string $period as for getExploration()
+     * @param string $date as for getExploration()
+     * @param string $definition JSON as for getExploration(): the total covers what the text conditions (filterGroups)
+     *                           let through before the grouping (see getExploration()), rows hidden by a number
+     *                           condition included; sorting, the row limit and a pivot play no part in it
+     * @param string $segment a Matomo segment definition: only its visits count
+     * @param int $unlessSlow 1: no calculation (totals null) after a table of this definition that took longer than 10
+     *                        seconds, unless its total is still in the cache; 0 (default): always calculated
+     * @return array{totals: array<string, int|float|null>|null, visits?: int} by metric id, raw values as in
+     *                           getExploration() (rates as fractions from 0 to 1, times in seconds), and the number of
+     *                           visits behind them (absent when totals is null)
+     * @unsanitized the definition is JSON and the segment is parsed by Matomo's Segment class
+     */
+    public function getTotals(int $idSite, string $period, string $date, string $definition, string $segment = '', int $unlessSlow = 0): array
+    {
+        self::checkAccess($idSite);
+
+        $dimensions = new DimensionCatalog();
+        $metrics = new MetricCatalog();
+        $limits = self::withBudget((new LimitsProvider())->get());
+        $parsed = ExplorationDefinition::fromJson($definition, $idSite, $dimensions, $metrics, $limits);
+
+        return (new Explorer($dimensions, $metrics, $limits))->totals($idSite, trim($period), trim($date), $parsed, trim($segment), $unlessSlow === 1)
+            ?? ['totals' => null];
     }
 
     /**
@@ -225,11 +277,10 @@ class API extends \Piwik\Plugin\API
 
     /**
      * A funnel straight from the raw data of one site: how many visits reached each step, in this order (other actions
-     *
-     * Off by default: the method answers "Funnels are not available in this version." (HTTP 400) unless
-     * `[FeinwerkDataExploration] funnel = 1` is set in config.ini.php.
      * in between are allowed, one action counts for one step only, a goal step may be met by the conversion of the
      * previous step's action, entry only through step 1).
+     *
+     * Not available in this version: the method answers "Funnels are not available in this version." (HTTP 400).
      *
      * The definition is JSON, e.g. {"steps": [{"type": "pageUrl", "operator": "contains", "value": "/shop"},
      * {"type": "eventAction", "operator": "equals", "value": "Add to cart"}, {"type": "goal", "idGoal": 2}]}.
@@ -242,7 +293,7 @@ class API extends \Piwik\Plugin\API
      * @param 'day'|'week'|'month'|'year'|'range' $period one period: at most 31 days (setting maxDays), or up to 366 days
      *        when the period has at most longPeriodVisits visits (200,000 by default; see the plugin settings)
      * @param string $date as for getExploration()
-     * @param string $definition JSON: 2 to 3 steps (another plugin may allow more through FeinwerkDataExploration.getLimits)
+     * @param string $definition JSON: 2 to 3 steps
      * @param string $segment a Matomo segment definition: only its visits count
      * @param int $readableColumns 1 names the columns in the user's language
      * @return DataTable one row per step: step, label, nb_visits, share_of_start and share_of_previous (percent),
@@ -269,7 +320,9 @@ class API extends \Piwik\Plugin\API
      * @param 'day'|'week'|'month'|'year'|'range' $period one period: at most 31 days (setting maxDays), or up to 366 days
      *        when the period has at most longPeriodVisits visits (200,000 by default; see the plugin settings)
      * @param string $date as for getExploration()
-     * @return array{visits: int, maxVisits: int, timeoutSeconds: int}
+     * @return array{visits: int, maxVisits: int, timeoutSeconds: int} visits: the period's visits (counted at most up
+     *         to the threshold); maxVisits: the threshold of this period, the setting maxVisits up to maxDays days and
+     *         the lower of longPeriodVisits and maxVisits for a longer one; timeoutSeconds: the setting
      * @internal for the exploration page
      */
     public function getPeriodVisits(int $idSite, string $period, string $date): array
@@ -345,9 +398,13 @@ class API extends \Piwik\Plugin\API
      * The dimensions an exploration can use for this site, in display order and grouped.
      *
      * @param int $idSite one website
-     * @return array<int, array{id: string, name: string, group: string, scope: string, kinds: string[]}> scope "visit" or
-     *         "action"; kinds are the action rows an action dimension has values for (pageview, event, download, outlink,
-     *         search)
+     * @return array<int, array{id: string, name: string, group: string, scope: string, kinds: string[], codes?: array<string, string>}>
+     *         scope "visit" or "action"; kinds are the action rows an action dimension has values for (pageview, event,
+     *         download, outlink, search); codes (only for weekday, hour, visitorType, visitConverted, channelType,
+     *         continent, country and deviceType: translated labels, every code known) each stored code with its label
+     *         in the user's language, keyed by the code (in JSON a list indexed by the code where the codes run from
+     *         0 without gaps: hour, visitorType, visitConverted, deviceType): conditions on such a dimension are saved
+     *         as codes (operators "in" and "notIn" of getExploration's definition)
      */
     public function getAvailableDimensions(int $idSite): array
     {
@@ -355,13 +412,21 @@ class API extends \Piwik\Plugin\API
 
         $dimensions = [];
         foreach ((new DimensionCatalog())->availableFor($idSite) as $dimension) {
-            $dimensions[] = [
+            $entry = [
                 'id' => $dimension->id,
                 'name' => $dimension->name,
                 'group' => $dimension->group,
                 'scope' => $dimension->scope,
                 'kinds' => $dimension->actionKinds,
             ];
+            $codes = CodedDomain::of($dimension);
+            if ($codes !== null) {
+                $entry['codes'] = [];
+                foreach ($codes as $code) {
+                    $entry['codes'][$code] = $dimension->formatLabel($code, $idSite);
+                }
+            }
+            $dimensions[] = $entry;
         }
         return $dimensions;
     }
@@ -393,9 +458,11 @@ class API extends \Piwik\Plugin\API
             throw new ExplorationException('FeinwerkDataExploration_ErrorUnknownDimension', [trim($dimension)]);
         }
         $text = mb_substr(trim($text), 0, FilterSuggestions::MAX_TEXT);
-        // a pause in typing asks again for the same text: Matomo's report is read once in five minutes
+        // a pause in typing asks again for the same text: Matomo's report is read once in five minutes; suggestions
+        // are labels in the user's language
         $key = 'fwde_suggest_' . sha1((string) json_encode([PluginManager::getInstance()->getLoadedPlugin('FeinwerkDataExploration')
-            ->getVersion(), Piwik::getCurrentUserLogin(), $idSite, trim($period), trim($date), $definition->id, mb_strtolower($text)]));
+            ->getVersion(), Piwik::getCurrentUserLogin(), $idSite, trim($period), trim($date), $definition->id, mb_strtolower($text),
+            FilterLanguage::current()]));
         return (new Remember())->get($key, 300, fn (): array => (new FilterSuggestions())
             ->suggest($definition, $idSite, trim($period), trim($date), $text));
     }
@@ -439,6 +506,26 @@ class API extends \Piwik\Plugin\API
             ];
         }
         return $metrics;
+    }
+
+    /**
+     * The choice of the save panel to archive a saved exploration for the website's pre-processed segments as well
+     * (state key fwdeArchiveSegments): whether the instance leaves it to each exploration, whether the current user (an
+     * admin of the website) may make it, how many pre-processed segments the website has and the first names the user
+     * can see.
+     *
+     * @param int $idSite the website
+     * @return array{offered: bool, canChoose: bool, count: int, names: list<string>} offered: archiving is on and the
+     *         config key archive_segments is "chosen"; canChoose: the user has admin access to the website; count: the
+     *         website's pre-processed segments (0 while the choice is not offered to the user); names: at most three
+     *         names of them the user can see
+     * @throws \Piwik\NoAccessException for an anonymous user or one below the role that may use explorations (setting
+     *         minimumRole, view access by default) on the website
+     */
+    public function getSegmentChoice(int $idSite): array
+    {
+        self::checkAccess($idSite);
+        return SegmentChoice::forWebsite($idSite);
     }
 
     /**
@@ -573,13 +660,15 @@ class API extends \Piwik\Plugin\API
      * @param string $state JSON of the page's parameters (fwdeDims, fwdeMetrics, ...). A KPI card adds
      *                      "fwdeKind": "kpi" and its settings: fwdeKpiMetric (one of fwdeMetrics, default the first),
      *                      fwdeKpiCompare (none, previous, weekday or average4; default average4), fwdeKpiLine (0, 7 or
-     *                      30 days; default 30), fwdeKpiChange (percent or absolute; default percent); a value outside
+     *                      30 days; default 7), fwdeKpiChange (percent or absolute; default percent); a value outside
      *                      its choices answers HTTP 400 naming the key and the choices. A card has no menu place
      *                      (fwdeMenu is ignored); getKpiCard returns its numbers. fwdeDescription: what the
      *                      exploration is for, plain text of at most 500 characters (longer answers HTTP 400 naming
      *                      it), shown as its report's help text. fwdeArchiveSegments: "1" archives it for the
      *                      website's pre-processed segments too, which needs admin access to the website (HTTP 403
-     *                      naming it otherwise)
+     *                      naming it otherwise). Text conditions in fwdeFilters on a dimension with codes
+     *                      (getAvailableDimensions) are stored as the codes they match in the user's language
+     *                      ("label~equals~Friday" becomes "label~in~5"); one that matches no code stays as written
      * @param string $segmentDefinition Matomo segment the exploration opens with (not "segment": Matomo fills that
      *                                  parameter with the page's segment)
      * @param int $shared 1 shows it to everyone who may use explorations on the site
@@ -596,6 +685,8 @@ class API extends \Piwik\Plugin\API
         if (self::isFunnel($parsed)) {
             FunnelSwitch::check();
         }
+        // conditions on translated values as the codes they mean in the saver's language (same rows for every viewer)
+        $parsed = ConditionCodes::toCodes($parsed, $idSite, ConditionCodes::saverLanguage());
         $segmentDefinition = trim($segmentDefinition);
         self::checkSegment($segmentDefinition, $idSite);
 
@@ -632,6 +723,11 @@ class API extends \Piwik\Plugin\API
         $parsed = self::withAllowedSegmentChoice(SavedExplorationRules::state($state), $saved['state'], $idSite);
         if (self::isFunnel($parsed)) {
             FunnelSwitch::check();
+        }
+        // only conditions changed in this save: unchanged ones stay as stored, so the archived history keeps its
+        // version (the hourly task converts them and carries the history over)
+        if (($parsed['fwdeFilters'] ?? '') !== ($saved['state']['fwdeFilters'] ?? '')) {
+            $parsed = ConditionCodes::toCodes($parsed, $idSite, ConditionCodes::saverLanguage());
         }
         $segmentDefinition = trim($segmentDefinition);
         self::checkSegment($segmentDefinition, $idSite);
@@ -764,8 +860,11 @@ class API extends \Piwik\Plugin\API
             if ($card === null && $archived === null && $beyond) {
                 throw new SavedReportUnavailable('FeinwerkDataExploration_ArchiveNotArchived', [$limits->allowedDays()]);
             }
-            $table = (new SavedReportTable(new Explorer($dimensions, $metrics, $limits), new ReportLevels($dimensions, $metrics, $limits), $dimensions, $metrics, $limits))
-                ->build($idSite, trim($period), trim($date), $definition, (string) $row['segment'], $segment, $idSubtable, $card, $archived, null, $flat === 1);
+            // the saved conditions on translated values are the owner's words: read them in the owner's language, as the
+            // archive does, so every viewer gets what the owner saved
+            $table = FilterLanguage::in(ConditionLanguage::ofRow($row), fn () => (new SavedReportTable(new Explorer($dimensions, $metrics, $limits),
+                new ReportLevels($dimensions, $metrics, $limits), $dimensions, $metrics, $limits))
+                ->build($idSite, trim($period), trim($date), $definition, (string) $row['segment'], $segment, $idSubtable, $card, $archived, null, $flat === 1));
             if ($notHeld) {
                 $table->filter(static function (DataTable $one): void {
                     $one->setMetadata(SavedReportTable::SEGMENT_NOT_ARCHIVED, true);
@@ -783,9 +882,11 @@ class API extends \Piwik\Plugin\API
     }
 
     /**
-     * A saved exploration's archived result in the rows of the exploration page's table, for a period longer than the
-     * page explores (getExploration refuses it): Matomo's archived report of the exploration (getSavedReport), flat,
-     * with one row per combination of its dimensions. The exploration as saved, with its own segment; a segment of the
+     * A saved exploration's archived result in the rows of the exploration page's table, for a period the page does not
+     * calculate (getExploration refuses it as too long, or stopped at its time limit or found the server busy): Matomo's
+     * archived report of the exploration (getSavedReport), read from the archive alone and never from the raw data,
+     * flat, with one row per combination of its dimensions; a period the archive holds only partly answers with the
+     * days it holds (the notes say which are missing). The exploration as saved, with its own segment; a segment of the
      * request is not applied (the exploration page sends the exploration's own one). Only for a saved table that Matomo
      * archives (getSavedExplorations: archived true) and that has no pivot. Rows of a level the archive cut short
      * ("Others") are left out; the rows are sorted by the saved sort or the one given (by the first answered metric
@@ -798,8 +899,8 @@ class API extends \Piwik\Plugin\API
      * @param string $sort the column to sort by: one of the exploration's metric ids, or label, secondary_label,
      *                     tertiary_label (one per dimension); '' (default) the saved sort
      * @param string $sortOrder 'asc' or 'desc'; '' (default) the saved order
-     * @param int $limit the number of rows, 1 to the instance's row maximum (getAvailableMetrics: limits.maxRows);
-     *                   0 (default) the saved row limit
+     * @param int $limit the number of rows, 1 to the setting maxRows (1,000 by default); 0 (default) the saved row
+     *                   limit
      * @return array{source: string, rows: list<array<string, mixed>>, leftOut: list<string>, notes: list<array<string, mixed>>}
      *     source: "archive"; rows: label, secondary_label and tertiary_label (one per dimension), segment (the segment
      *     of all its dimensions, absent when one of them has none), fwde_value, fwde_value2 and fwde_value3 (the stored
@@ -811,12 +912,15 @@ class API extends \Piwik\Plugin\API
      * @throws ExplorationException 404 when the exploration does not exist or the user may not see it; 400
      *                              (ErrorNoArchivedResult, naming idSaved) for a KPI card, a funnel, a pivot or an
      *                              exploration Matomo does not archive, (ErrorSort) for a sort column or order not
-     *                              allowed, (ErrorLimit) for a row limit out of range, (ErrorArchivedResultLive, naming
-     *                              period) when the report calculates the period from the raw data (several periods, or
-     *                              a period the archive does not answer: getSavedReport gives it); 503 when the database
-     *                              is busy
-     * @throws SavedReportUnavailable the report's own refusals, unchanged (ArchiveNotReady 503 while the history is
-     *                                built, ArchiveNotArchived, a period refused, a dimension gone)
+     *                              allowed, (ErrorLimit) for a row limit out of range, (ErrorPeriodNotSupported) for several
+     *                              periods, (ErrorArchivedResultLive, naming period) for a period of up to the days
+     *                              every website gets (setting maxDays) the archive holds no day of and its history will
+     *                              not reach (getSavedReport gives it from the raw data; a longer period answers with no
+     *                              rows and the archive's notes);
+     *                              503 when the database is busy
+     * @throws SavedReportUnavailable ArchiveNotReady (503) for such a period the archive holds no day of yet while its
+     *                                history will reach it; the report's own refusals, unchanged (ArchiveNotArchived, a period
+     *                                refused, a dimension gone)
      */
     public function getArchivedExploration(
         int $idSite,
@@ -975,10 +1079,11 @@ class API extends \Piwik\Plugin\API
         $local = Date::factory('now', Site::getTimezoneFor($idSite))->getTimestamp();
         $now = gmdate('Y-m-d H:i:s', $local - $local % 300);
         try {
-            return ['title' => (string) $row['name']] + (new KpiExplorer($dimensions, $metrics, $limits))
-                ->card($idSite, trim($period), trim($date), $definition, SavedReportTable::segment((string) $row['segment'], $segment), $settings, $now);
+            // the card's saved conditions are read in its owner's language, as a saved report's
+            return ['title' => (string) $row['name']] + FilterLanguage::in(ConditionLanguage::ofRow($row), fn () => (new KpiExplorer($dimensions, $metrics, $limits))
+                ->card($idSite, trim($period), trim($date), $definition, SavedReportTable::segment((string) $row['segment'], $segment), $settings, $now));
         } catch (ExplorationException $e) {
-            if (in_array($e->getTranslationKey(), ['FeinwerkDataExploration_ErrorPeriodNotSupported', 'FeinwerkDataExploration_ErrorPeriodTooLong'], true)) {
+            if (in_array((string) preg_replace('/SuperUser$/', '', $e->getTranslationKey()), ['FeinwerkDataExploration_ErrorPeriodNotSupported', 'FeinwerkDataExploration_ErrorPeriodTooLong'], true)) {
                 throw new SavedReportUnavailable($e->getTranslationKey(), $e->getParams());
             }
             throw $e;
@@ -1022,7 +1127,7 @@ class API extends \Piwik\Plugin\API
     }
 
     /**
-     * Deletes a saved exploration (its owner or a super user).
+     * Deletes a saved exploration: its owner or a super user, and a shared one also an admin of the website.
      *
      * @param int $idSite the website the exploration belongs to
      * @param int $idSaved the saved exploration (getSavedExplorations: id)

@@ -3,20 +3,6 @@
  * @license https://www.gnu.org/licenses/gpl-3.0.html GPL v3 or later
  */
 
-/** Static props of the exploration page (Widgets/GetExploration.php). */
-export interface PageConfig {
-  idSite: number;
-  maxRows: number;
-  defaultRows: number;
-  maxDays: number;
-  rawDataFrom: string|null;
-  /** the first day a changed archived exploration's history reaches again, null: nothing lost */
-  archiveHistoryFrom: string|null;
-  currencySymbol: string;
-  /** the 24 hour labels as the API writes them */
-  hourLabels: string[];
-}
-
 export interface DimensionInfo {
   id: string;
   name: string;
@@ -24,6 +10,11 @@ export interface DimensionInfo {
   scope: 'visit'|'action';
   /** Kinds of action rows that can have a value (pageview, event, download, outlink, search). */
   kinds: string[];
+  /**
+   * every code of a dimension whose labels are translated, with its label in the viewer's
+   * language: conditions on it are stored as codes ("in", "notIn")
+   */
+  codes?: Record<string, string>;
 }
 
 export interface MetricInfo {
@@ -49,7 +40,7 @@ export interface Catalog {
 }
 
 export type FilterOperator = 'contains'|'equals'|'notContains'|'notEquals'|'startsWith'|'endsWith'
-  |'notStartsWith'|'notEndsWith'|'matches'|'empty'|'notEmpty'|'gt'|'gte'|'lt'|'lte';
+  |'notStartsWith'|'notEndsWith'|'matches'|'empty'|'notEmpty'|'gt'|'gte'|'lt'|'lte'|'in'|'notIn';
 
 export interface RowFilter {
   /** 'label', 'secondary_label', 'tertiary_label' or a selected metric id */

@@ -1,7 +1,7 @@
 # Feinwerk Data Exploration
 
-Explore your raw data on the spot: a free-form table with a secondary dimension, without creating a report and
-without waiting for archiving.
+Explore your raw data on the spot: free tables with up to three dimensions and a pivot, ten metrics, filters and
+comparisons, without creating a report first. Saved explorations become reports that Matomo archives.
 
 ## Description
 
@@ -37,11 +37,15 @@ Feinwerk Data Exploration answers them directly from the raw data of your websit
 - **Trend:** switch the chart from "Bars" to "Trend" and the first 5 rows of the table become lines over the days of
   the period (over the hours for a single day). While comparing, the trend shows one line per comparison column, a
   compared period dashed and lined up day by day.
-- **Donut:** a third chart type for counts and sums shows the largest rows and "Others" as shares of the whole, with the
-  total in the middle.
-- **Honest totals:** below a table whose rows were cut, "Others" calculates the exact rest on request, rates included.
-  Where one visit counts in several rows (for example visits per page URL), a hint says why the rows can add up to
-  more than the total.
+- **Donut:** a third chart type for counts and sums shows the largest rows and "All other rows" as shares of the whole,
+  with the total in the middle.
+- **Honest totals:** on the Explorations page a total row above the rows shows the exact figures of everything the table
+  covers, rates and averages included, however many rows it shows. After a slow table the row offers **Calculate**
+  instead of asking the database a second time by itself. Below a table whose rows were cut, "Others" calculates the
+  exact rest on request. Where one visit counts in several rows (for example visits per page URL), a hint says why the rows can add
+  up to more than the total.
+- **Honest rates:** a bounce or conversion rate and a change against another period show in grey when fewer than 30
+  visits are behind them, since chance can move such a value a lot; pointing at it names the visits.
 - **Save and share:** save an exploration with its segment, for yourself or (with write access) for everyone who may
   use explorations on the website, open it again from the list at the top of the page, and copy it to your other
   websites (Matomo 5.14 or newer). Administrators of a website manage its shared explorations and can delete them.
@@ -53,17 +57,22 @@ Feinwerk Data Exploration answers them directly from the raw data of your websit
   with Matomo's scheduled email reports or Feinwerk Email Reports Pro, and give it its own menu entry under Visitors,
   Behaviour, Acquisition, Ecommerce, Goals or Explorations. Matomo archives them like its own reports, so they cover
   weeks, months and years too; short periods not archived yet are calculated from the raw data when they are shown.
-  "Open in exploration" below a report opens it on the exploration page; a period longer than an exploration covers
-  there opens with its last days, and the page says so.
+  "Open in exploration" below a report opens it on the exploration page with the same period: an archived exploration
+  without columns (pivot) shows its archived result there for any period. Otherwise a period longer than an exploration
+  covers opens with its last days, and the page says so.
 - **Filters:** every Matomo segment, plus row filters: a dimension contains, does not contain, is, is not, starts
   with, does not start with, ends with or does not end with a text, matches a regular expression, is empty or is not
   empty (empty is what the table shows as "not defined" or "Unknown"); a metric is greater than, at least, less than
   or at most a number. Conditions combine in groups, each group meeting all or any of its conditions and the rows all
   or any of the groups, for example (A and B) or C: up to 10 conditions in up to 5 groups. A number filter picks rows:
-  the total row and the shares (while comparing or with a pivot) and, in a saved report, the rows above the last level
+  the total row, the shares while comparing and, in a saved report, the rows above the last level
   count every row, also the hidden ones; a line under the table says so. The filters are edited in
   a panel at the side and run once with "Apply"; the left column lists the applied ones. While you type a value, the
-  panel suggests values from Matomo's reports of the period, the most visited first.
+  panel suggests values from Matomo's reports of the period, the most visited first. A saved exploration stores a
+  condition on a translated value (weekday, hour, visitor type, converted, channel type, continent, country, device
+  type) as the values it means, so "Wochentag ist Freitag" saved in German reads "Weekday is Friday" for an English
+  colleague and gives both the same rows. A text that also means "Unknown", and conditions on language, region and
+  city, stay as written.
 - **Open from your reports:** "Open in exploration" under the standard reports (channels, referrers, keywords,
   continents, countries, devices, browsers and their versions, page URLs, events, campaigns and more) opens the exploration with that report's dimension, period and segment, and "Explore
   this row" on a report row opens it on that row's visits, ready to break them down by another dimension.
@@ -128,7 +137,8 @@ have no raw data of their own, so explorations are not offered there.
 1. Open **Explorations → Free-form table** in the reporting menu, or click **Open in exploration** under a standard
    report (Matomo 6: in the report's menu).
 2. Choose up to three dimensions and the metrics on the left, and if you like a dimension under **Columns (pivot)**
-   with the number of its values; the table updates on every change. On narrow screens the result comes first,
+   with the number of its values; the table updates on every change. The page starts with channel type and device type
+   together, and until an exploration is saved it offers example questions above the result. On narrow screens the result comes first,
    **Setup** above it opens these choices, and a chip such as "2 filters" next to the period shows that row filters
    apply. On wide screens **Setup** at the start of the result's header folds the choices away, so the table gets the
    whole width; the page keeps it so for your next visit, and a second click shows them again. On small laptops and
@@ -143,12 +153,13 @@ have no raw data of their own, so explorations are not offered there.
    the exploration with colleagues who can see the site. The number of rows is chosen at the foot of the table, next to the row count.
 6. Click **Save** at the top of the result to keep the exploration (a panel opens at the side): for yourself only,
    or, with write access to the website, for everyone who may use explorations on it. **Show in menu** chooses where it
-   gets its own menu entry as a report (or "Not in the menu"). An optional **Description** (up to 500 characters) says
-   what the report shows or which campaign it belongs to: it appears under the result's title, in **Manage
+   gets its own menu entry as a report (or "Not in the menu"). Under **More options**, an optional **Description** (up to
+   500 characters) says what the report shows or which campaign it belongs to: it appears under the result's title, in **Manage
    explorations** and as the report's help text. Saved explorations open from the list at the top of the left column.
 
 **Comparing:** on **Explorations → Free-form table**, compare a saved segment with the compare icon in the segment
-list, or a period with "Compare to" in the date picker. The table then shows, for each metric, one column for your own
+list, or a period with "Compare to" in the date picker. The block **Compare** at the end of the setup opens both for you
+and lists what you compare, each with a × to take it out again. The table then shows, for each metric, one column for your own
 view and one per comparison (up to 4 columns per metric), a total row at the top, the share of each count in its column,
 a bar behind each count (against the largest value of that metric in all its columns), and in period columns the change of your period against that period (for example "+12 %" in the September
 column when October has 12 % more visits). With "Date" as dimension, days line up by position: the first day of your
@@ -225,7 +236,9 @@ line under the result gives way to it. "×" hides the recommendation for 30 days
 and the one you closed stays away for 90 days. With a connected Feinwerk Marketplace Connector 5.5.0 or later the
 recommendation uses the connector's current list, and for super users "Learn more" opens the plugin on its Feinwerk
 Plugins screen, with price and picture. Everyone else gets the plugin's page in the Feinwerk Plugins store in a new
-tab, and administrators read that their Matomo super user can install it.
+tab, and administrators read that their Matomo super user can install it. With the connector 5.16.0 or later the
+recommendation, like the tip on a paid plugin, also says when this Matomo can try the plugin free of charge, for how many
+days and that no payment details are needed, with the price beside it; a super user starts the trial inside Matomo.
 Without a connected connector the plugin uses its own list of paid Feinwerk plugins (names and one-liners, no prices);
 plugins already present in Matomo's `plugins` folder and plugins without a version for this Matomo are left out.
 
@@ -262,7 +275,9 @@ The same line in the section `[FeinwerkMarketplaceConnector]` hides it for all F
   your Matomo access rights. Nothing is tracked in addition, and visitor data never leaves your Matomo.
 - Results, visit counts and filter values are kept in Matomo's cache for a short time (one hour for past periods, five
   minutes when today is included). Saved explorations (name, description, settings, segment) are stored in the table
-  `fw_dataexploration_saved` of your Matomo database and are deleted with their user or website and on uninstall.
+  `fw_dataexploration_saved` of your Matomo database. They are deleted with their website and on uninstall. When a user
+  is deleted, the user's private explorations are deleted and the shared ones go to a super user, as Matomo does with
+  shared segments, so menu entries, widgets and e-mails built on them keep working.
 - If Matomo deletes old raw data (Administration, Privacy, Anonymize data), explorations cover only the days that are
   left.
 - The feedback question sends only what is described under "Feedback and support", and only when you click a thumb.
@@ -271,12 +286,12 @@ The same line in the section `[FeinwerkMarketplaceConnector]` hides it for all F
 ## Known limitations
 
 - Saved reports: a condition on a metric is applied after the archive's rows per day are cut (1,000 on the first level,
-  100 below it), so a row cut on every day cannot come back; a text condition combined with a metric condition under
-  "any" sees only the value of its own level.
+  100 below it), so a row cut on every day cannot come back.
 
 - The sum and the average of event values can be too high when a segment combines a goal condition and an action
   condition with OR (for example "converted goal 1 OR event category is Video").
-- Copying the link needs a browser that allows access to the clipboard (Matomo over HTTPS).
+- Where the browser does not let a page copy (for example Matomo without HTTPS), "Copy link" shows the link in a field
+  to copy by hand.
 - A text filter you type matches the value as Matomo stores it: page URLs keep characters like "ü" percent-encoded
   ("%C3%BC"), and page titles keep "&" as "&amp;". "Filter to this value" in the row menu always matches. A regular
   expression ("matches regular expression") uses the syntax of your database (MySQL or MariaDB); the common one

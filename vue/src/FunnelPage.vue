@@ -243,7 +243,6 @@ export default defineComponent({
   props: {
     idSite: { type: Number, required: true },
     maxSteps: { type: Number, required: true },
-    maxDays: { type: Number, required: true },
     rawDataFrom: { type: String, default: null },
     canShare: { type: Boolean, default: false },
     canCopy: { type: Boolean, default: false },

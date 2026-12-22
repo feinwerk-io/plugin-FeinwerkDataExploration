@@ -6,6 +6,7 @@ import { Catalog, ExplorationState } from './types';
 import { groupsOf } from './filterGroups';
 import { isRate, isSeconds } from './metricMeta';
 import { LABEL_COLUMNS } from './labels';
+import { quoteText } from './format';
 
 /** the condition's text per operator (the filter editor's choices and the summary) */
 export const OPERATOR_KEYS: Record<string, string> = {
@@ -24,7 +25,26 @@ export const OPERATOR_KEYS: Record<string, string> = {
   gte: 'FeinwerkDataExploration_OperatorGte',
   lt: 'FeinwerkDataExploration_OperatorLt',
   lte: 'FeinwerkDataExploration_OperatorLte',
+  in: 'FeinwerkDataExploration_OperatorIn',
+  notIn: 'FeinwerkDataExploration_OperatorNotIn',
 };
+
+/** the codes a summary line names before "and N more" */
+const CODES_NAMED = 5;
+
+/**
+ * The labels of a condition stored as codes, in the viewer's language (the catalog's codes of its
+ * dimension); a code the catalog does not name shows as itself.
+ */
+export function codeLabels(
+  filter: { target: string, value: string },
+  state: ExplorationState,
+  catalog: Catalog,
+): string[] {
+  const id = state.dimensions[LABEL_COLUMNS.indexOf(filter.target)];
+  const codes = catalog.dimensions.find((d) => d.id === id)?.codes || {};
+  return filter.value.split(',').filter((code) => code !== '').map((code) => codes[code] || code);
+}
 
 /**
  * The columns a filter can test, by the names the table shows: the dimensions ("label",
@@ -53,24 +73,40 @@ export function filterTargets(
 
 /**
  * One line per applied filter for the left column: column, condition and value, a text
- * in quotes, a rate with "%" and the visit duration with "s" as they are entered.
+ * in the quotation marks of the user's language, a rate with "%" and the visit duration with
+ * "s" as they are entered.
  */
 export function filterSummary(
   state: ExplorationState,
   catalog: Catalog,
   actionScope: boolean,
-  translate: (key: string) => string,
+  translate: (key: string, ...params: string[]) => string,
+  language = 'en',
 ): string[] {
   const labels = Object.fromEntries(
     filterTargets(state, catalog, actionScope).map((t) => [t.key, t.label]),
   );
   return state.filters.map((filter) => {
-    const condition = translate(OPERATOR_KEYS[filter.operator] || filter.operator);
+    const named = filter.operator === 'in' || filter.operator === 'notIn'
+      ? codeLabels(filter, state, catalog).map((label) => quoteText(label, language))
+      : [];
+    // one code reads as the condition it came from ("is", "is not")
+    const single = named.length === 1 && { in: 'equals', notIn: 'notEquals' }[filter.operator as string];
+    const condition = translate(OPERATOR_KEYS[single || filter.operator] || filter.operator);
     if (filter.operator === 'empty' || filter.operator === 'notEmpty') {
       return `${labels[filter.target] || filter.target} ${condition}`;
     }
+    if (filter.operator === 'in' || filter.operator === 'notIn') {
+      // a long list names the first five and how many more
+      const first = named.slice(0, CODES_NAMED).join(', ');
+      const more = String(named.length - CODES_NAMED);
+      const shown = named.length > CODES_NAMED
+        ? translate('FeinwerkDataExploration_FilterCodesMore', first, more)
+        : named.join(', ');
+      return `${labels[filter.target] || filter.target} ${condition} ${shown}`;
+    }
     const isMetric = state.metrics.includes(filter.target);
-    let value = isMetric ? String(filter.value) : `"${filter.value}"`;
+    let value = isMetric ? String(filter.value) : quoteText(filter.value, language);
     if (isRate(filter.target)) {
       value += ' %';
     } else if (isSeconds(filter.target)) {
@@ -95,9 +131,10 @@ export function filterSummaryLines(
   state: ExplorationState,
   catalog: Catalog,
   actionScope: boolean,
-  translate: (key: string) => string,
+  translate: (key: string, ...params: string[]) => string,
+  language = 'en',
 ): SummaryLine[] {
-  const texts = filterSummary(state, catalog, actionScope, translate);
+  const texts = filterSummary(state, catalog, actionScope, translate, language);
   const groups = groupsOf(state.filters, state.groupMatch);
   const join = (match: string) => translate(match === 'any'
     ? 'FeinwerkDataExploration_FilterJoinOr'
@@ -130,8 +167,9 @@ export function filterChip(
   catalog: Catalog,
   actionScope: boolean,
   translate: (key: string, ...args: string[]) => string,
+  language = 'en',
 ): { text: string, title: string } | null {
-  const count = filterSummary(state, catalog, actionScope, translate).length;
+  const count = filterSummary(state, catalog, actionScope, translate, language).length;
   if (!count) {
     return null;
   }
@@ -139,6 +177,7 @@ export function filterChip(
     text: count === 1
       ? translate('FeinwerkDataExploration_FilterChipOne')
       : translate('FeinwerkDataExploration_FilterChipMany', String(count)),
-    title: filterSummaryLines(state, catalog, actionScope, translate).map((line) => line.text).join('\n'),
+    title: filterSummaryLines(state, catalog, actionScope, translate, language)
+      .map((line) => line.text).join('\n'),
   };
 }

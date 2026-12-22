@@ -14,6 +14,9 @@ use Piwik\Common;
 use Piwik\Date;
 use Piwik\Period;
 use Piwik\Period\Factory as PeriodFactory;
+use Piwik\Plugins\FeinwerkDataExploration\Archive\ArchiveSettings;
+use Piwik\Plugins\FeinwerkDataExploration\Archive\ArchivedExplorations;
+use Piwik\Plugins\FeinwerkDataExploration\Archive\HistoryQueue;
 use Piwik\Plugins\FeinwerkDataExploration\Engine\CostGuard;
 use Piwik\Plugins\FeinwerkDataExploration\Engine\ExplorationWindow;
 use Piwik\Plugins\FeinwerkDataExploration\Engine\Limits;
@@ -28,6 +31,7 @@ use Piwik\Plugins\FeinwerkDataExploration\ConnectorInstaller\ConnectorInstaller;
 use Piwik\Plugins\FeinwerkDataExploration\Engine\AccessPolicy;
 use Piwik\Plugins\FeinwerkDataExploration\Feedback\PluginFeedback;
 use Piwik\Plugins\FeinwerkDataExploration\Saved\ReportVisibility;
+use Piwik\Plugins\FeinwerkDataExploration\Saved\SavedExplorationStore;
 use Piwik\Plugins\FeinwerkDataExploration\Promo\PromoLine;
 use Piwik\Plugins\FeinwerkDataExploration\Widgets\WidgetProps;
 use Piwik\Translation\Translator;
@@ -53,15 +57,14 @@ class Controller extends \Piwik\Plugin\Controller
         if ($idSite < 1 || !AccessPolicy::canUse($idSite)) {
             return '';
         }
-        $visible = array_map('intval', array_column((new ReportVisibility())->rows($idSite), 'idsaved'));
-        if (!in_array($idSaved, $visible, true)) {
+        if (!self::canFetchSaved($idSite, $idSaved)) {
             return '';
         }
         if (WidgetProps::isEmbedded()) {
             // the website's own viewers see an embed: no feedback line, no link into Matomo
             return '';
         }
-        [$period, $date, $shortened] = self::explorablePeriod($idSite, Common::getRequestVar('period', 'day', 'string'),
+        [$period, $date, $shortened] = self::explorablePeriod($idSite, $idSaved, Common::getRequestVar('period', 'day', 'string'),
             Common::getRequestVar('date', 'yesterday', 'string'));
         $params = ['idSite' => $idSite, 'period' => $period, 'date' => $date];
         $hash = $params + ['category' => 'FeinwerkDataExploration_Explorations', 'subcategory' => 'FeinwerkDataExploration_FreeFormTable',
@@ -87,6 +90,13 @@ class Controller extends \Piwik\Plugin\Controller
         return $view->render();
     }
 
+    /** Whether the current user may see saved exploration $idSaved of website $idSite as a report: its row alone. */
+    private static function canFetchSaved(int $idSite, int $idSaved): bool
+    {
+        $row = (new SavedExplorationStore())->get($idSaved);
+        return $row !== null && (int) $row['idsite'] === $idSite && (new ReportVisibility())->canFetch($row, $idSite);
+    }
+
     /**
      * A KPI card's dashboard widget: the card for the dashboard's period and segment, asked by the page
      * through getKpiCard, with the footer (Open in exploration, the feedback thumbs; no support link in a dashboard
@@ -99,12 +109,12 @@ class Controller extends \Piwik\Plugin\Controller
         if ($idSite < 1 || !AccessPolicy::canUse($idSite)) {
             return '';
         }
-        $visible = array_map('intval', array_column((new ReportVisibility())->rows($idSite), 'idsaved'));
-        if (!in_array($idSaved, $visible, true)) {
+        if (!self::canFetchSaved($idSite, $idSaved)) {
             return '';
         }
-        [$period, $date, $shortened] = self::explorablePeriod($idSite, Common::getRequestVar('period', 'day', 'string'),
-            Common::getRequestVar('date', 'yesterday', 'string'));
+        // a card is never archived: no lookup of the website's archived explorations
+        [$period, $date, $shortened] = self::explorablePeriod($idSite, $idSaved, Common::getRequestVar('period', 'day', 'string'),
+            Common::getRequestVar('date', 'yesterday', 'string'), false);
         $params = ['idSite' => $idSite, 'period' => $period, 'date' => $date];
         $hash = $params + ['category' => 'FeinwerkDataExploration_Explorations', 'subcategory' => 'FeinwerkDataExploration_FreeFormTable',
             'fwdeSaved' => $idSaved] + ($shortened ? ['fwdeShortened' => $date] : []);
@@ -129,12 +139,15 @@ class Controller extends \Piwik\Plugin\Controller
      * The period "Open in exploration" opens: a report's period, or for one longer than an
      * exploration covers (archived reports answer any period) its last days as a range, ending with the period or today;
      * several periods (a KPI card's line) and anything Matomo cannot read stay as they are. A period over maxDays that an
-     * exploration covers as a longer period (up to longPeriodDays and within its visit threshold) stays too.
+     * exploration covers as a longer period (up to longPeriodDays and within its visit threshold) stays too, and so does
+     * a period of an archived saved table without a pivot that ends within the archive's reach: the page shows its
+     * archived result for it.
      *
+     * @param bool $mayBeArchived false for a KPI card, which is never archived
      * @return array{0: string, 1: string, 2: bool} period, date and whether the period was shortened (the page then says
      *         so while it shows that range: hash key fwdeShortened)
      */
-    private static function explorablePeriod(int $idSite, string $period, string $date): array
+    private static function explorablePeriod(int $idSite, int $idSaved, string $period, string $date, bool $mayBeArchived = true): array
     {
         try {
             if (Period::isMultiplePeriod($date, $period)) {
@@ -144,6 +157,9 @@ class Controller extends \Piwik\Plugin\Controller
             $maxDays = $limits->maxDays;
             $days = SavedReportTable::periodDays($idSite, $period, $date);
             if ($days <= $maxDays || ($days <= $limits->allowedDays() && self::fitsAsLongPeriod($idSite, $period, $date, $limits))) {
+                return [$period, $date, false];
+            }
+            if ($mayBeArchived && self::showsArchivedResult($idSite, $idSaved, $period, $date)) {
                 return [$period, $date, false];
             }
             $timezone = Site::getTimezoneFor($idSite);
@@ -160,6 +176,25 @@ class Controller extends \Piwik\Plugin\Controller
             return ['range', $start->toString() . ',' . $end->toString(), true];
         } catch (\Throwable $e) {
             return [$period, $date, false];
+        }
+    }
+
+    /**
+     * Whether the page shows the saved exploration's archived result for the period: an archived table without a pivot,
+     * and a period that ends within the archive's reach (before it, the archive holds none of its days).
+     */
+    private static function showsArchivedResult(int $idSite, int $idSaved, string $period, string $date): bool
+    {
+        try {
+            $settings = ArchiveSettings::fromConfig();
+            $archived = ArchivedExplorations::cachedFind($idSite, $idSaved, $settings);
+            if ($archived === null || !empty($archived->definition->pivot)) {
+                return false;
+            }
+            $end = PeriodFactory::makePeriodFromQueryParams(Site::getTimezoneFor($idSite), $period, $date)->getDateEnd()->toString();
+            return $end >= HistoryQueue::reachOf($archived, $settings);
+        } catch (\Throwable $e) {
+            return false;
         }
     }
 
@@ -249,6 +284,9 @@ class Controller extends \Piwik\Plugin\Controller
         if ($result['ok']) {
             Url::redirectToUrl(ConnectorInstaller::CONNECTOR_URL);
         }
+
+        // the snapshot is from before the click: read the situation the attempt left (downloaded but not activated)
+        ConnectorInstaller::forgetEnvironment();
 
         return $this->renderConnectorInstaller(ConnectorInstaller::environment(), $result);
     }

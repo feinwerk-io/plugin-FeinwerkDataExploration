@@ -3,13 +3,15 @@
 
 .fwde-page {
   --fwde-accent: #1976d2;
-  --fwde-selected: ~"color-mix(in srgb, var(--fwde-accent) 14%, transparent)";
+  // the accent at 14 % over the background
+  --fwde-selected: rgba(25, 118, 210, 0.14);
   --fwde-shadow: rgba(0, 0, 0, 0.15);
   color: @theme-color-text;
   font-size: 14px;
 
   .inDarkMode({
     --fwde-accent: #6aa9f0;
+    --fwde-selected: rgba(106, 169, 240, 0.14);
     --fwde-shadow: rgba(0, 0, 0, 0.5);
   });
 
@@ -233,10 +235,6 @@
 .fwde-page .fwde-picker__none.btn {
   margin-bottom: 6px;
   text-transform: none;
-}
-
-.fwde-picker__goal {
-  margin-top: 12px;
 }
 
 // Searchable lists of dimensions and metrics: the entries scroll inside a framed box
@@ -512,10 +510,127 @@
   min-width: 0;
 }
 
-.fwde-manage__name {
-  display: block;
+// the save panel's rarer choices (description, segments), folded under "More options"
+.fwde-page .fwde-savedialog__more {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 14px 0 6px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: @theme-color-link;
+  font: inherit;
   font-weight: 600;
+  cursor: pointer;
+
+  &:hover,
+  &:focus-visible {
+    text-decoration: underline;
+  }
+
+  &:focus-visible {
+    outline: 2px solid @theme-color-focus-ring;
+    outline-offset: 2px;
+  }
+}
+
+.fwde-savedialog__more-mark {
+  display: inline-block;
+  width: 1em;
+}
+
+.fwde-savedialog__morebody {
+  padding-left: 1em;
+}
+
+// the chosen metrics as chips above the metric list, in the table's column order
+.fwde-chosen {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 0 0 8px;
+  padding: 0;
+  list-style: none;
+}
+
+.fwde-page .fwde-chip--metric {
+  padding-right: 4px;
+  color: @theme-color-text;
+}
+
+.fwde-chosen__label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.fwde-page .fwde-chosen__remove {
+  flex: none;
+  // a target of at least 24 px
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: @theme-color-text-light;
+  font: inherit;
+  font-size: 14px;
+  line-height: 24px;
+  cursor: pointer;
+
+  &:hover,
+  &:focus {
+    background: @theme-color-background-base;
+    color: @theme-color-text;
+  }
+
+  &:focus-visible {
+    outline: 2px solid @theme-color-focus-ring;
+    outline-offset: 1px;
+  }
+}
+
+.fwde-chosen__limit {
+  margin: 0 0 8px;
+  color: @theme-color-text-light;
+  font-size: 12px;
+
+  &:empty {
+    margin: 0;
+  }
+}
+
+.fwde-comparesetup__adds {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.fwde-comparesetup__how {
+  margin: 8px 0 0;
+  color: @theme-color-text-light;
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.fwde-manage__name {
+  // a button that reads as a link: it opens the exploration
+  display: block;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: @theme-color-link;
+  font: inherit;
+  font-weight: 600;
+  text-align: left;
   overflow-wrap: anywhere;
+  cursor: pointer;
+
+  &:hover,
+  &:focus-visible {
+    text-decoration: underline;
+  }
 }
 
 .fwde-manage__meta {
@@ -586,6 +701,17 @@
   });
 }
 
+// the total row: above the rows, bold and tinted as in a comparison
+.fwde-table .fwde-table__total td {
+  border-bottom: 1px solid var(--fwde-cell-line);
+  background-color: var(--fwde-total) !important;
+  font-weight: bold;
+}
+
+.fwde-table .fwde-table__total .fwde-table__others-action {
+  font-weight: normal;
+}
+
 // the exact rest of a cut table ("Others", on demand): after the rows, tinted like the total row
 .fwde-table .fwde-table__others td {
   border-top: 1px solid var(--fwde-cell-line);
@@ -593,8 +719,9 @@
   font-style: italic;
 }
 
+// starts beside the row's name: in view also where the table is wider than a phone
 .fwde-table .fwde-table__others-action {
-  text-align: right;
+  text-align: left;
 }
 
 .fwde-table__others-failed {
@@ -602,6 +729,39 @@
   color: @theme-color-text-light;
 }
 
+@media (max-width: 600px) {
+  // the way on below the message, both in view
+  .fwde-table__others-failed {
+    display: block;
+    margin: 0 0 4px;
+  }
+}
+
+// a rate or a change with few visits behind it
+.fwde-table .fwde-few {
+  // Matomo colours every table cell by a longer selector
+  color: var(--fwde-few) !important;
+  cursor: help;
+}
+
+// on the tint of these rows the dark mode's grey would fall below 4.5:1
+.fwde-table .fwde-table__total,
+.fwde-table .fwde-table__others,
+.fwde-table .fwde-compare__total {
+  .inDarkMode({
+    --fwde-few: #a9b3b8;
+  });
+}
+
+// the row takes the focus of its button once it is calculated: a frame for the keyboard only
+.fwde-table table.fwde-table__table tbody tr:focus {
+  outline: 0;
+}
+
+.fwde-table table.fwde-table__table tbody tr:focus-visible {
+  outline: 2px solid @theme-color-focus-ring;
+  outline-offset: -2px;
+}
 
 // why the rows of a table can add up to more than its total
 .fwde-table__overcount {
@@ -788,7 +948,7 @@
   flex: 1 1 200px;
   flex-wrap: wrap;
   align-items: baseline;
-  gap: 2px 10px;
+  gap: 8px 10px;
   min-width: 0;
 
   .fwde-page & h2.fwde-card__title {
@@ -954,7 +1114,6 @@
   });
 }
 
-.fwde-savedialog__buttons,
 .fwde-savedialog__delete {
   display: flex;
   flex-wrap: wrap;
@@ -1329,6 +1488,7 @@
   --fwde-head-1: #dfe4ea;
   --fwde-head-2: #eceff3;
   --fwde-head-second: @theme-color-text-lighter;
+  --fwde-few: @theme-color-text-lighter;
   --fwde-total: #e9f2fb;
   --fwde-divider: #8c97a3;
   --fwde-cell-line: #d5dde4;
@@ -1339,6 +1499,7 @@
     --fwde-head-1: #34505b;
     --fwde-head-2: #223b44;
     --fwde-head-second: #bcc4c8;
+    --fwde-few: #8f999e;
     --fwde-total: #1d4256;
     --fwde-divider: #7f949d;
     --fwde-cell-line: #33464d;
@@ -1596,9 +1757,14 @@
   background: currentColor;
 }
 
+.fwde-chart__legend .fwde-chart__swatch,
+.fwde-chart__donut-legend .fwde-chart__swatch {
+  // keeps its size beside a long name, which the row shortens instead
+  flex: none;
+}
+
 .fwde-chart__legend .fwde-chart__swatch {
   // round also beside a name that wraps
-  flex: none;
   width: 10px;
   height: 10px;
   border-radius: 50%;
@@ -1637,6 +1803,11 @@
 .fwde-chart__series(8);
 .fwde-chart__series(9);
 .fwde-chart__series(10);
+
+// all other rows of the donut: no row of its own, so a neutral grey (3:1 and more on the light and the dark card)
+.fwde-chart__rest {
+  color: #8c8c8c;
+}
 
 // the donut: ring and legend side by side, under each other on narrow screens
 .fwde-chart__donut {
@@ -1751,6 +1922,11 @@
 }
 
 // Row menu: the last table column, the list placed over the page
+
+// Matomo draws a line under the last heading alone, which ended the header with a step beside the total row
+.fwde-table table.fwde-table__table thead th.fwde-table__menu {
+  border-bottom: 0;
+}
 
 .fwde-table__table th.fwde-table__menu,
 .fwde-table__table td.fwde-table__menu {
@@ -2111,9 +2287,9 @@
   z-index: 0;
 }
 
+// the second line of a compared value, a share or a change: smaller, not greyer, since grey says "few visits"
 .fwde-compare__extra {
   display: block;
-  color: @theme-color-text-light;
   font-size: 12px;
 }
 
@@ -2168,6 +2344,8 @@
 
 .fwde-table__sort:focus,
 .fwde-saved__manage:focus,
+.fwde-manage__name:focus,
+.fwde-savedialog__more:focus,
 .fwde-alert-link:focus:not(:hover),
 .fwde-step__remove:focus:not(:hover),
 .fwde-filters__remove:focus:not(:hover),
@@ -2235,6 +2413,39 @@
 
   [class^="icon-"] {
     font-size: 12px;
+  }
+}
+
+// example questions above the result, until something is saved
+.fwde-examples {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  align-items: baseline;
+  margin: 0;
+  padding: 10px 16px 0;
+  color: @theme-color-text-light;
+  font-size: 13px;
+}
+
+.fwde-page .fwde-examples__link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: @theme-color-text;
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+
+  // the shown one is no way to somewhere else
+  &[aria-current] {
+    font-weight: bold;
+    text-decoration: none;
+  }
+
+  &:focus-visible {
+    outline: 2px solid @theme-color-focus-ring;
+    outline-offset: 2px;
   }
 }
 
@@ -2409,9 +2620,18 @@
 // a footer that draws its own line: the feedback row sits next to the link, without a line of its own
 .fwde-kpi__footer .fwde-feedback,
 .fwde-saved-footer .fwde-feedback {
+  min-width: 0;
   margin-top: 0;
   padding-top: 0;
   border-top: 0;
+}
+
+// in a narrow dashboard column the question takes a second line, so both thumbs stay inside the widget; the thanks too
+.fwde-kpi__footer .fwde-feedback__question,
+.fwde-kpi__footer .fwde-feedback__thanks,
+.fwde-saved-footer .fwde-feedback__question,
+.fwde-saved-footer .fwde-feedback__thanks {
+  white-space: normal;
 }
 
 // the tip line takes a row of its own below "Open in exploration" and the feedback line (footer variant A); without
@@ -2476,9 +2696,15 @@
   // a tinted label: the change reads at a glance, also in a narrow column
   padding: 1px 8px;
   border-radius: 10px;
-  background: ~"color-mix(in srgb, currentColor 12%, transparent)";
   font-weight: bold;
   white-space: nowrap;
+}
+
+// the tint in its own colour; a browser that cannot mix colours shows the label without it
+@supports (color: color-mix(in srgb, #000 50%, #fff)) {
+  .fwde-kpi__change {
+    background: ~"color-mix(in srgb, currentColor 12%, transparent)";
+  }
 }
 
 .fwde-kpi__change--good {

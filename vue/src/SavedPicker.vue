@@ -82,6 +82,7 @@
         :login="login"
         @deleted="$emit('deleted', $event)"
         @placed="$emit('changed', $event)"
+        @open="openFromManage"
       />
     </SidePanel>
   </div>
@@ -95,6 +96,7 @@ import {
 } from './api';
 import ManageSavedDialog from './ManageSavedDialog.vue';
 import SidePanel from './SidePanel.vue';
+import ownerName from './ownerName';
 import {
   CopySupport, copySupport, groupSaved, manageGroups, savedKind,
 } from './saved';
@@ -151,7 +153,7 @@ export default defineComponent({
     },
     translate,
     ownedBy(saved: SavedExploration): string {
-      return translate('FeinwerkDataExploration_SavedBy', this.displayName(saved), saved.owner);
+      return translate('FeinwerkDataExploration_SavedBy', this.displayName(saved), ownerName(saved.owner));
     },
     /** funnels and KPI cards are named as such; tables by their name */
     displayName(saved: SavedExploration): string {
@@ -164,6 +166,11 @@ export default defineComponent({
     onChange(event: Event) {
       const id = (event.target as HTMLSelectElement).value;
       this.$emit('open', this.saved.find((s) => String(s.id) === id) || null);
+    },
+    /** a name in the manage panel: the panel closes and the exploration opens as from the list */
+    openFromManage(id: number) {
+      this.managing = false;
+      this.$emit('open', this.saved.find((s) => s.id === id) || null);
     },
   },
 });

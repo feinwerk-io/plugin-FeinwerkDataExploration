@@ -15,6 +15,7 @@ use Piwik\Plugins\FeinwerkDataExploration\Catalog\DimensionCatalog;
 use Piwik\Plugins\FeinwerkDataExploration\Catalog\DimensionDefinition;
 use Piwik\Plugins\FeinwerkDataExploration\Catalog\MetricCatalog;
 use Piwik\Plugins\FeinwerkDataExploration\Definition\ExplorationDefinition;
+use Piwik\Plugins\FeinwerkDataExploration\Query\ExplorationQueryBuilder;
 
 /**
  * An exploration with a pivot dimension (rows and pivot): the rows as the exploration without the pivot
@@ -144,7 +145,7 @@ final class PivotExplorer
                     ], $pivotKeys),
                     'others' => $withOthers,
                 ],
-            ],
+            ] + self::visits($totals, $values),
         ]));
 
         $own = $explorer->toDataTable($rows, $plain, $dimensions, $idSite, !$readableColumns);
@@ -156,6 +157,11 @@ final class PivotExplorer
                 $rowCells[$n] = $cells[$index][$n] ?? [];
             }
             $row->setColumns($this->columns($labels, $definition, $rowCells, $withOthers ? ($others[$index] ?? []) : null, $othersMetrics, $values));
+            if (!$readableColumns) {
+                foreach (self::visits($rows[$index], $rowCells) as $name => $visits) {
+                    $row->setMetadata($name, $visits);
+                }
+            }
             $table->addRow($row);
         }
         $table->setMetadata(DataTable::GENERIC_FILTERS_TO_DISABLE_METADATA_NAME, ['Sort', 'Limit', 'Truncate']);
@@ -190,6 +196,21 @@ final class PivotExplorer
             $columns[$metricId] = Explorer::metricValue($metricId, $total[$metricId] ?? null);
         }
         return $columns;
+    }
+
+    /**
+     * The visits behind a row and behind each of its cells (…__p{n}).
+     *
+     * @param list<array> $cells raw values per pivot value
+     * @return array<string, int>
+     */
+    private static function visits(array $total, array $cells): array
+    {
+        $visits = [ExplorationQueryBuilder::VISITS => Explorer::visitsOf($total)];
+        foreach ($cells as $n => $cell) {
+            $visits[ExplorationQueryBuilder::VISITS . '__p' . ($n + 1)] = Explorer::visitsOf($cell);
+        }
+        return $visits;
     }
 
     /** The seven days in weekday order (keys 1 to 7, Monday first), each with its values or none. */

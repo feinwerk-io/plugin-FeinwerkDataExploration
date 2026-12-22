@@ -101,7 +101,7 @@ const WIDTH = 300;
 const HEIGHT = 44;
 const PAD = 3;
 
-/** a day of the card (YYYY-MM-DD) in words in Matomo's language, e.g. "Wed, Nov 4" (UI W7) */
+/** a day of the card (YYYY-MM-DD) in words in Matomo's language, e.g. "Wed, Nov 4" */
 function dayText(day: string): string {
   try {
     return new Intl.DateTimeFormat(Matomo.language || 'en', {

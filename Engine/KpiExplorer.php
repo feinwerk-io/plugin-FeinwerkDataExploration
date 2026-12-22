@@ -82,7 +82,12 @@ final class KpiExplorer
                 try {
                     $line = $this->line($explorer, $idSite, $value, $settings->line, $plain, $dimensions, $segment, $slot, $metric, $earliest, $withoutRaw, $period === 'day' ? $spans : []);
                 } catch (ExplorationException $e) {
-                    $lineNote = $e->getMessage();
+                    // the viewer chose no period: the way out is the card's own line setting (a busy server: try later)
+                    $lineNote = $e->getTranslationKey() === 'FeinwerkDataExploration_ErrorBusy'
+                        ? $e->getMessage()
+                        : Piwik::translate($settings->line > min(array_filter(KpiCardSettings::LINES))
+                            ? 'FeinwerkDataExploration_KpiLineRefused' : 'FeinwerkDataExploration_KpiLineRefusedShortest',
+                            [(string) $settings->line, Piwik::translate('FeinwerkDataExploration_KpiLine')]);
                 }
             }
         } finally {

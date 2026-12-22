@@ -82,10 +82,24 @@ final class ReportVisibility
         return ($this->context)();
     }
 
-    /** Whether the current request may fetch the report of this saved exploration. */
+    /**
+     * Whether the current request may fetch the report of this saved exploration of website $idSite: the rules of
+     * rows(), decided from the row alone. A flat report asks every row's next level with a call of its own, so this
+     * runs once per row and must not read the website's other explorations.
+     */
     public function canFetch(array $row, int $idSite): bool
     {
-        return in_array((int) $row['idsaved'], array_map('intval', array_column($this->rows($idSite), 'idsaved')), true);
+        if (($row['state']['fwdeKind'] ?? '') === SavedExplorationRules::KIND_FUNNEL) {
+            return false;
+        }
+        $context = ($this->context)();
+        if ($context['superUser'] && $context['owner'] !== '') {
+            return ($this->canUseAs)($context['owner'], $idSite) && ($row['shared'] || $row['login'] === $context['owner']);
+        }
+        if ($context['runningTask']) {
+            return true;
+        }
+        return ($this->canUse)($idSite) && ($row['shared'] || $row['login'] === $context['login']);
     }
 
     /** @return array{login: string, superUser: bool, runningTask: bool, owner: string} */

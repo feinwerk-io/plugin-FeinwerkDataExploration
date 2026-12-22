@@ -13,8 +13,8 @@ use Piwik\Piwik;
 use Piwik\Plugins\FeinwerkDataExploration\SystemSettings;
 
 /**
- * The limits in force: the super user's settings (free defaults when they cannot be read), which another plugin may
- * replace through the event "FeinwerkDataExploration.getLimits".
+ * The limits in force: the super user's settings (the defaults when they cannot be read), which a listener of the
+ * event "FeinwerkDataExploration.getLimits" may replace.
  */
 final class LimitsProvider
 {

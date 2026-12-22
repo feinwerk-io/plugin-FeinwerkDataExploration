@@ -9,6 +9,7 @@
 
 namespace Piwik\Plugins\FeinwerkDataExploration\Archive;
 
+use Piwik\Plugins\FeinwerkDataExploration\Engine\AccessPolicy;
 use Piwik\Cache;
 use Piwik\Plugins\FeinwerkDataExploration\Catalog\DimensionCatalog;
 use Piwik\Plugins\FeinwerkDataExploration\Catalog\MetricCatalog;
@@ -19,7 +20,8 @@ use Piwik\Plugins\FeinwerkDataExploration\Saved\SavedStateDefinition;
 
 /**
  * The saved explorations Matomo archives: every saved table of a website,
- * private and shared, at most `archive_max_explorations_per_site` of them (shared ones first, then private ones, each by
+ * shared ones and private ones whose owner may still use explorations there (a private one nobody can see is not
+ * archived), at most `archive_max_explorations_per_site` of them (shared ones first, then private ones, each by
  * most recent change); none while `archive_reports` is off. The rest stay live reports. One query per call.
  */
 final class ArchivedExplorations
@@ -33,16 +35,22 @@ final class ArchivedExplorations
     /** @var callable(array, int): ExplorationDefinition */
     private $definitionOf;
 
+    /** @var callable(string, int): bool whether a user may use explorations on a website */
+    private $ownerCanUse;
+
     /**
      * @param callable(int): array|null $rowsOfSite a website's saved rows (default: SavedExplorationStore::listAll)
      * @param callable(): array|null $rowsOfEverySite every website's saved rows (default: listEverySite)
      * @param callable(array, int): ExplorationDefinition|null $definitionOf a saved state as a definition
+     * @param callable(string, int): bool|null $ownerCanUse whether a private exploration's owner may still use
+     *        explorations on its website (default: AccessPolicy::canUseAs, once per owner, website and request)
      */
     public function __construct(
         private readonly ArchiveSettings $settings,
         ?callable $rowsOfSite = null,
         ?callable $rowsOfEverySite = null,
-        ?callable $definitionOf = null
+        ?callable $definitionOf = null,
+        ?callable $ownerCanUse = null
     ) {
         $store = null;
         $this->rowsOfSite = $rowsOfSite ?? static function (int $idSite) use (&$store): array {
@@ -54,6 +62,14 @@ final class ArchivedExplorations
             return $store->listEverySite();
         };
         $this->definitionOf = $definitionOf ?? self::definitions();
+        $this->ownerCanUse = $ownerCanUse ?? static function (string $login, int $idSite): bool {
+            $cache = Cache::getTransientCache();
+            $key = 'FeinwerkDataExploration_owner_' . md5($login) . '_' . $idSite;
+            if (!$cache->contains($key)) {
+                $cache->save($key, AccessPolicy::canUseAs($login, $idSite));
+            }
+            return (bool) $cache->fetch($key);
+        };
     }
 
     /** @return list<ArchivedExploration> */
@@ -135,6 +151,31 @@ final class ArchivedExplorations
         return [$archived, $over];
     }
 
+    /**
+     * Per website with saved explorations: how many are archived and how many more could be but are over the limit
+     * per website (archive_max_explorations_per_site), from one read of every website's rows; empty while archiving is
+     * off.
+     *
+     * @return array<int, array{archived: int, over: int}>
+     */
+    public function countsPerSite(): array
+    {
+        if (!$this->settings->reports) {
+            return [];
+        }
+        $bySite = [];
+        foreach (($this->rowsOfEverySite)() as $row) {
+            $bySite[(int) $row['idsite']][] = $row;
+        }
+        $counts = [];
+        foreach ($bySite as $idSite => $rows) {
+            $all = $this->archivable($rows);
+            $archived = count($this->capped($all));
+            $counts[$idSite] = ['archived' => $archived, 'over' => count($all) - $archived];
+        }
+        return $counts;
+    }
+
     /** @return list<ArchivedExploration> */
     private function select(array $rows): array
     {
@@ -146,6 +187,11 @@ final class ArchivedExplorations
     {
         $archived = [];
         foreach ($rows as $row) {
+            // a private exploration of an owner who lost access to the website (or a role that may use explorations)
+            // is seen by nobody; its records stay (the weekly cleanup keeps those of existing explorations)
+            if (empty($row['shared']) && !($this->ownerCanUse)((string) $row['login'], (int) $row['idsite'])) {
+                continue;
+            }
             $exploration = ArchivedExploration::fromSavedRow($row, $this->definitionOf);
             if ($exploration !== null) {
                 $archived[] = $exploration;
@@ -166,8 +212,8 @@ final class ArchivedExplorations
         return $cap > 0 ? array_slice($archivable, 0, $cap) : $archivable;
     }
 
-    /** @return callable(array, int): ExplorationDefinition as getSavedReport builds it */
-    private static function definitions(): callable
+    /** @return callable(array, int): ExplorationDefinition a saved state as getSavedReport builds it (catalogs once per call) */
+    public static function definitions(): callable
     {
         $dimensions = null;
         $metrics = null;

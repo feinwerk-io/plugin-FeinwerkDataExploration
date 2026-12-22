@@ -65,7 +65,7 @@
             @change="setOperator(index, $event)"
           >
             <option
-              v-for="operator in operatorsFor(row.target)"
+              v-for="operator in operatorsOf(row)"
               :key="operator"
               :value="operator"
             >{{ translate(OPERATOR_KEYS[operator]) }}</option>
@@ -83,7 +83,8 @@
             :type="isNumberTarget(row.target) ? 'number' : 'text'"
             :step="isNumberTarget(row.target) ? 'any' : undefined"
             :maxlength="row.operator === 'matches' ? MAX_PATTERN : MAX_FILTER_TEXT"
-            :value="row.value"
+            :value="isCoded(row) ? codeText(row) : row.value"
+            :readonly="isCoded(row)"
             :aria-invalid="row.problem ? 'true' : undefined"
             :aria-describedby="describedBy(row)"
             :list="listId(row)"
@@ -192,15 +193,15 @@ import { defineComponent, markRaw, PropType } from 'vue';
 import { translate } from 'CoreHome';
 import { isRate, isSeconds } from './metricMeta';
 import SegmentedSwitch from './SegmentedSwitch.vue';
-import { filterTargets, OPERATOR_KEYS } from './filterSummary';
+import { codeLabels, filterTargets, OPERATOR_KEYS } from './filterSummary';
 import { SuggestionSource, suggestsFor } from './suggestions';
 import { labelColumns } from './labels';
 import {
   Catalog, ExplorationState, FilterMatch, FilterOperator, RowFilter,
 } from './types';
 import {
-  isValidFilter, MAX_FILTERS, MAX_FILTER_TEXT, MAX_GROUPS, MAX_PATTERN, NUMBER_OPERATORS,
-  TEXT_OPERATORS, VALUELESS_OPERATORS,
+  CODE_OPERATORS, isValidFilter, MAX_FILTERS, MAX_FILTER_TEXT, MAX_GROUPS, MAX_PATTERN,
+  NUMBER_OPERATORS, TEXT_OPERATORS, VALUELESS_OPERATORS,
 } from './filterGroups';
 
 export interface Row extends RowFilter {
@@ -260,6 +261,10 @@ export default defineComponent({
   },
   beforeUnmount() {
     window.clearTimeout(this.timer);
+    // a value typed just before the panel closed asks nothing any more
+    if (this.source) {
+      this.source.cancel();
+    }
   },
   computed: {
     matchOptions(): { value: FilterMatch, label: string }[] {
@@ -327,6 +332,21 @@ export default defineComponent({
     },
     operatorsFor(target: string): FilterOperator[] {
       return this.isNumberTarget(target) ? NUMBER_OPERATORS : TEXT_OPERATORS;
+    },
+    /**
+     * a row's choices: a condition stored as codes keeps its own first (it is offered for no new
+     * condition: saving turns text conditions on such a dimension into codes)
+     */
+    operatorsOf(row: Row): FilterOperator[] {
+      const choices = this.operatorsFor(row.target);
+      return this.isCoded(row) ? [row.operator, ...choices] : choices;
+    },
+    isCoded(row: Row): boolean {
+      return CODE_OPERATORS.includes(row.operator);
+    },
+    /** the codes' labels in the viewer's language, read only */
+    codeText(row: Row): string {
+      return codeLabels(row, this.state, this.catalog).join(', ');
     },
     problemText(row: Row): string {
       return row.problem === 'FeinwerkDataExploration_FilterPatternTooLong'
@@ -424,7 +444,12 @@ export default defineComponent({
       this.emitNow();
     },
     setOperator(index: number, event: Event) {
+      const wasCoded = this.isCoded(this.rows[index]);
       this.rows[index].operator = (event.target as HTMLSelectElement).value as FilterOperator;
+      if (wasCoded && !this.isCoded(this.rows[index])) {
+        // the codes are no text: a text condition starts empty
+        this.rows[index].value = '';
+      }
       if (VALUELESS_OPERATORS.includes(this.rows[index].operator)) {
         // "is empty" and "is not empty" have no value field
         this.rows[index].value = '';

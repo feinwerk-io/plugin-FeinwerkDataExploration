@@ -19,6 +19,7 @@
       :open="open"
       :title="translate('FeinwerkDataExploration_SaveExploration')"
       :close-label="translate('General_Close')"
+      size="narrow"
       scope-class="fwde-page fwde-savepanel"
       @update:open="onPanel"
     >
@@ -30,7 +31,7 @@
         <p
           v-if="current && !current.canEdit"
           class="fwde-savedialog__note"
-        >{{ translate('FeinwerkDataExploration_SavedNotYours', current.owner) }}</p>
+        >{{ translate('FeinwerkDataExploration_SavedNotYours', ownerName(current.owner)) }}</p>
         <label
           class="fwde-field__label"
           for="fwde-savedialog-name"
@@ -44,24 +45,6 @@
           maxlength="100"
           required
         >
-        <!-- what the report says, which campaign it belongs to: shown with the exploration, in
-             Manage explorations and as the report's help text -->
-        <label
-          class="fwde-field__label"
-          for="fwde-savedialog-description"
-        >{{ translate('FeinwerkDataExploration_SavedDescription') }}</label>
-        <textarea
-          id="fwde-savedialog-description"
-          v-model="description"
-          class="browser-default fwde-input fwde-savedialog__description"
-          rows="3"
-          :maxlength="maxDescription"
-          aria-describedby="fwde-savedialog-description-help"
-        />
-        <p
-          id="fwde-savedialog-description-help"
-          class="fwde-savedialog__help"
-        >{{ translate('FeinwerkDataExploration_SavedDescriptionHelp', String(maxDescription)) }}</p>
         <div
           v-if="metrics.length"
           class="fwde-savedialog__kind"
@@ -193,36 +176,75 @@
             class="fwde-savedialog__note"
           >{{ translate('FeinwerkDataExploration_SavedShareNeedsWrite') }}</p>
         </fieldset>
-        <!-- archived for the website's pre-processed segments too: an admin's choice -->
-        <div
-          v-if="segmentChoice && segmentChoice.offered && saveAs !== 'kpi'
-            && (segmentChoice.canChoose || (archiveSegments && archivable))"
-          class="fwde-savedialog__segments"
+        <!-- two rarer choices, folded: open when one of them is set -->
+        <button
+          type="button"
+          class="fwde-savedialog__more"
+          aria-controls="fwde-savedialog-more"
+          :aria-expanded="moreOpen ? 'true' : 'false'"
+          @click="moreOpen = !moreOpen"
         >
-          <template v-if="segmentChoice.canChoose">
-            <label
-              class="fwde-savedialog__option"
-              :class="{ 'fwde-savedialog__option--disabled': segmentsOff }"
-            >
-              <input
-                id="fwde-savedialog-segments"
-                v-model="archiveSegments"
-                type="checkbox"
-                :disabled="segmentsOff"
-                aria-describedby="fwde-savedialog-segments-help"
-              >
-              <span class="fwde-list__label">{{
-                translate('FeinwerkDataExploration_ArchiveSegments') }}</span>
-            </label>
-            <p
-              id="fwde-savedialog-segments-help"
-              class="fwde-savedialog__help fwde-savedialog__segments-help"
-            >{{ segmentsHelp }}</p>
-          </template>
+          <span
+            class="fwde-savedialog__more-mark"
+            aria-hidden="true"
+          >{{ moreOpen ? '▾' : '▸' }}</span>
+          {{ translate('FeinwerkDataExploration_SaveMoreOptions') }}
+        </button>
+        <div
+          v-show="moreOpen"
+          id="fwde-savedialog-more"
+          class="fwde-savedialog__morebody"
+        >
+          <!-- what the report says, which campaign it belongs to: shown with the exploration, in
+               Manage explorations and as the report's help text -->
+          <label
+            class="fwde-field__label"
+            for="fwde-savedialog-description"
+          >{{ translate('FeinwerkDataExploration_SavedDescription') }}</label>
+          <textarea
+            id="fwde-savedialog-description"
+            v-model="description"
+            class="browser-default fwde-input fwde-savedialog__description"
+            rows="3"
+            :maxlength="maxDescription"
+            aria-describedby="fwde-savedialog-description-help"
+          />
           <p
-            v-else
+            id="fwde-savedialog-description-help"
             class="fwde-savedialog__help"
-          >{{ translate('FeinwerkDataExploration_ArchiveSegmentsChosen') }}</p>
+          >{{
+            translate('FeinwerkDataExploration_SavedDescriptionHelp', String(maxDescription))
+          }}</p>
+          <!-- archived for the website's pre-processed segments too: an admin's choice -->
+          <div
+            v-if="showSegments"
+            class="fwde-savedialog__segments"
+          >
+            <template v-if="segmentChoice && segmentChoice.canChoose">
+              <label
+                class="fwde-savedialog__option"
+                :class="{ 'fwde-savedialog__option--disabled': segmentsOff }"
+              >
+                <input
+                  id="fwde-savedialog-segments"
+                  v-model="archiveSegments"
+                  type="checkbox"
+                  :disabled="segmentsOff"
+                  aria-describedby="fwde-savedialog-segments-help"
+                >
+                <span class="fwde-list__label">{{
+                  translate('FeinwerkDataExploration_ArchiveSegments') }}</span>
+              </label>
+              <p
+                id="fwde-savedialog-segments-help"
+                class="fwde-savedialog__help fwde-savedialog__segments-help"
+              >{{ segmentsHelp }}</p>
+            </template>
+            <p
+              v-else
+              class="fwde-savedialog__help"
+            >{{ translate('FeinwerkDataExploration_ArchiveSegmentsChosen') }}</p>
+          </div>
         </div>
         <p
           v-if="error"
@@ -279,7 +301,7 @@
           <button
             :type="historyLostFrom ? 'submit' : 'button'"
             :form="historyLostFrom ? 'fwde-savedialog-form' : undefined"
-            :class="historyLostFrom ? 'btn fwde-primary' : 'btn btn-outline'"
+            :class="historyLostFrom ? 'btn fwci-primary' : 'btn btn-outline'"
             class="fwde-savedialog__asnew"
             :disabled="busy"
             @click="historyLostFrom ? undefined : save(true)"
@@ -287,7 +309,7 @@
           <button
             :type="historyLostFrom ? 'button' : 'submit'"
             :form="historyLostFrom ? undefined : 'fwde-savedialog-form'"
-            :class="historyLostFrom ? 'btn btn-outline' : 'btn fwde-primary'"
+            :class="historyLostFrom ? 'btn btn-outline' : 'btn fwci-primary'"
             class="fwde-savedialog__changes"
             :disabled="busy"
             @click="historyLostFrom ? save(false) : undefined"
@@ -297,7 +319,7 @@
           v-else
           type="submit"
           form="fwde-savedialog-form"
-          class="btn fwde-primary fwde-savedialog__new"
+          class="btn fwci-primary fwde-savedialog__new"
           :disabled="busy"
         >{{ translate('General_Save') }}</button>
       </template>
@@ -314,6 +336,7 @@ import {
   cardDefaults, CardSettings, dialogDefaults, MAX_DESCRIPTION, savedKind,
 } from './saved';
 import SidePanel from './SidePanel.vue';
+import ownerName from './ownerName';
 import SegmentedSwitch, { SegmentedOption } from './SegmentedSwitch.vue';
 
 export default defineComponent({
@@ -357,11 +380,13 @@ export default defineComponent({
       hadSegments: false,
       description: '',
       maxDescription: MAX_DESCRIPTION,
+      /** Description and the segment choice, folded under "More options" */
+      moreOpen: false,
       confirmDelete: false,
       /** an exploration or a KPI card */
       saveAs: 'table' as 'table'|'kpi',
       card: {
-        metric: '', compare: 'average4', line: 30, change: 'percent',
+        metric: '', compare: 'average4', line: 7, change: 'percent',
       } as CardSettings,
       /**
        * the name the panel suggested last; while the name is still it, it follows the kind and
@@ -371,6 +396,21 @@ export default defineComponent({
     };
   },
   computed: {
+    /**
+     * the choice to archive for the website's pre-processed segments: an admin's choice, which
+     * others see when it is set; left out where the website has no such segments, unless the
+     * exploration has it (so it can be taken back)
+     */
+    showSegments(): boolean {
+      const choice = this.segmentChoice;
+      if (!choice || !choice.offered || this.saveAs === 'kpi') {
+        return false;
+      }
+      if (choice.canChoose) {
+        return choice.count > 0 || this.hadSegments;
+      }
+      return this.archiveSegments && this.archivable;
+    },
     currentName(): string {
       return this.current ? this.current.name : '';
     },
@@ -444,6 +484,7 @@ export default defineComponent({
   },
   methods: {
     translate,
+    ownerName,
     toggle() {
       if (this.open) {
         this.close();
@@ -466,6 +507,7 @@ export default defineComponent({
       ));
       // a saved exploration keeps its name; a new one starts with the suggestion
       this.autoName = this.current ? '' : this.name;
+      this.moreOpen = this.description.trim() !== '' || this.archiveSegments;
       this.confirmDelete = false;
       this.open = true;
       this.$emit('open');

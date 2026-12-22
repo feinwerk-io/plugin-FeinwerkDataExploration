@@ -17,9 +17,25 @@ export {
   TEXT_OPERATORS,
 } from './filterGroups';
 
-export const DEFAULT_DIMENSIONS = ['channelType'];
+/** the start: two dimensions together, which Matomo's own reports do not show */
+export const DEFAULT_DIMENSIONS = ['channelType', 'deviceType'];
 export const DEFAULT_METRICS = ['nb_visits', 'bounce_rate', 'nb_conversions'];
 export const LIMIT_OPTIONS = [10, 25, 50, 100, 250, 500, 1000];
+
+/**
+ * The row limits one can choose: the fixed ones up to the instance's maximum (the setting maxRows,
+ * any whole number from 10 to 1,000), that maximum itself and the given extra ones (the default,
+ * the limit set now).
+ */
+export function limitOptions(maxRows: number, ...extra: number[]): number[] {
+  const options = LIMIT_OPTIONS.filter((option) => option <= maxRows);
+  [maxRows, ...extra].forEach((limit) => {
+    if (limit > 0 && limit <= maxRows && !options.includes(limit)) {
+      options.push(limit);
+    }
+  });
+  return options.sort((a, b) => a - b);
+}
 /** ExplorationDefinition::MAX_METRICS */
 export const MAX_METRICS = 10;
 /** row dimensions (ExplorationDefinition::MAX_DIMENSIONS; three since rows and pivot) */
@@ -102,6 +118,15 @@ export function defaultMetricsFor(dimensionId: string, catalog: Catalog): string
 }
 
 /**
+ * Every key toHashParams writes: the page reloads when one of them changes (a key missing here
+ * would change the link and nothing else).
+ */
+export const STATE_HASH_KEYS = [
+  'fwdeDims', 'fwdeMetrics', 'fwdeGoal', 'fwdeSort', 'fwdeOrder', 'fwdeLimit', 'fwdeFilters',
+  'fwdeView', 'fwdeChart', 'fwdeChartType', 'fwdeMatch', 'fwdePivot', 'fwdePivotLimit', 'fwdeFull',
+];
+
+/**
  * The exploration state from the hash parameters; invalid parts fall back to valid values.
  */
 export function parseState(
@@ -115,7 +140,14 @@ export function parseState(
 
   let dimensions = knownIds(hash.fwdeDims, dimensionIds, MAX_DIMENSIONS);
   if (!dimensions.length) {
-    dimensions = knownIds(DEFAULT_DIMENSIONS.join(','), dimensionIds, 2);
+    // the pair is what the bare page starts with; a link that sets something else but no dimension
+    // opens with the first one, as it always did
+    const bare = !STATE_HASH_KEYS.some((key) => rawHash[key]);
+    dimensions = knownIds(
+      (bare ? DEFAULT_DIMENSIONS : DEFAULT_DIMENSIONS.slice(0, 1)).join(','),
+      dimensionIds,
+      MAX_DIMENSIONS,
+    );
     if (!dimensions.length && dimensionIds.length) {
       dimensions = [dimensionIds[0]];
     }
@@ -135,7 +167,9 @@ export function parseState(
     metrics,
     sort: sortColumns.includes(sort) ? sort : metrics[0],
     sortOrder: hash.fwdeOrder === 'asc' ? 'asc' : 'desc',
-    limit: LIMIT_OPTIONS.includes(limit) && limit <= limits.maxRows ? limit : limits.defaultRows,
+    limit: limitOptions(limits.maxRows, limits.defaultRows).includes(limit)
+      ? limit
+      : limits.defaultRows,
     ...parseFilterParam(hash.fwdeFilters, hash.fwdeMatch, dimensions.length, metrics),
     view: VIEWS.includes(view) ? view : null,
     chartMetric: metrics.includes(String(hash.fwdeChart)) ? String(hash.fwdeChart) : null,
@@ -146,15 +180,6 @@ export function parseState(
     fullValues: hash.fwdeFull === '1',
   };
 }
-
-/**
- * Every key toHashParams writes: the page reloads when one of them changes (a key missing here
- * would change the link and nothing else).
- */
-export const STATE_HASH_KEYS = [
-  'fwdeDims', 'fwdeMetrics', 'fwdeGoal', 'fwdeSort', 'fwdeOrder', 'fwdeLimit', 'fwdeFilters',
-  'fwdeView', 'fwdeChart', 'fwdeChartType', 'fwdeMatch', 'fwdePivot', 'fwdePivotLimit', 'fwdeFull',
-];
 
 /**
  * All parameters, empty ones too: the hash is merged, so an omitted parameter would keep its old

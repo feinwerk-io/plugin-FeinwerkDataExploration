@@ -17,27 +17,40 @@ const DISTINCT_UNIT: Record<string, 'visit'|'visitor'> = {
   nb_uniq_pageviews: 'visit',
 };
 
+/** whether a visit can fall into several rows: a dimension is about its single actions */
+function visitsRepeat(state: ExplorationState, catalog: Catalog): boolean {
+  const dimensions = state.dimensions.map((id) => catalog.dimensions.find((d) => d.id === id));
+  const metrics = state.metrics.map((id) => catalog.metrics.find((m) => m.id === id));
+  const actionTable = dimensions.some((d) => d?.scope === 'action')
+    || metrics.some((m) => m?.scope === 'action');
+  // the time dimensions read the action time in an action table, so a visit can span several
+  return dimensions.some((d) => d?.scope === 'action' || (actionTable && d?.group === 'time'));
+}
+
 /** The unit that can count in several rows, null when the rows add up. */
 export function overcountUnit(state: ExplorationState, catalog: Catalog): 'visit'|'visitor'|null {
   const distinct = state.metrics.find((id) => metricMeta(id)?.aggregation === 'distinct');
   if (distinct) {
     return DISTINCT_UNIT[distinct] || 'visit';
   }
-  const dimensions = state.dimensions.map((id) => catalog.dimensions.find((d) => d.id === id));
-  const metrics = state.metrics.map((id) => catalog.metrics.find((m) => m.id === id));
-  const actionTable = dimensions.some((d) => d?.scope === 'action')
-    || metrics.some((m) => m?.scope === 'action');
-  // the time dimensions read the action time in an action table, so a visit can span several
-  const actionDimension = dimensions.some((d) => d?.scope === 'action'
-    || (actionTable && d?.group === 'time'));
-  if (!actionDimension) {
+  if (!visitsRepeat(state, catalog)) {
     return null;
   }
+  const metrics = state.metrics.map((id) => catalog.metrics.find((m) => m.id === id));
   return metrics.some((m) => m && m.scope !== 'action') ? 'visit' : null;
 }
 
 export function addsUp(state: ExplorationState, catalog: Catalog): boolean {
   return overcountUnit(state, catalog) === null;
+}
+
+/** Whether one count or sum of the table adds up over its rows, whatever its other metrics do. */
+export function metricAddsUp(state: ExplorationState, catalog: Catalog, metric: string): boolean {
+  if (metricMeta(metric)?.aggregation === 'distinct') {
+    return false;
+  }
+  return !visitsRepeat(state, catalog)
+    || catalog.metrics.find((m) => m.id === metric)?.scope === 'action';
 }
 
 /**

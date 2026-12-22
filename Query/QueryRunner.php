@@ -50,7 +50,16 @@ class QueryRunner
      */
     public function serverVersion(): string
     {
-        return (string) ($this->limits->useReader ? Db::getReader() : Db::get())->getServerVersion();
+        return self::versionOf($this->limits->useReader ? Db::getReader() : Db::get());
+    }
+
+    /** @var array<int, string> the version per database connection: Matomo asks the server on every call */
+    private static array $versions = [];
+
+    /** The version string of a connection, asked once per connection and process. */
+    private static function versionOf(object $db): string
+    {
+        return self::$versions[spl_object_id($db)] ??= (string) $db->getServerVersion();
     }
 
     /**
@@ -61,7 +70,7 @@ class QueryRunner
     {
         $seconds = self::statementSeconds($this->limits, ($this->clock)());
         $db = $this->limits->useReader ? Db::getReader() : Db::get();
-        $sql = StatementTimeLimit::apply(StatementTimeLimit::tag($query['sql']), $seconds, (string) $db->getServerVersion());
+        $sql = StatementTimeLimit::apply(StatementTimeLimit::tag($query['sql']), $seconds, self::versionOf($db));
 
         try {
             return $db->fetchAll($sql, $query['bind']);
