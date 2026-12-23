@@ -19,6 +19,8 @@ use Piwik\DataTable;
 use Piwik\DataTable\DataTableInterface;
 use Piwik\DataTable\Manager;
 use Piwik\DataTable\Row;
+use Piwik\Date;
+use Piwik\Period;
 
 /**
  * Weeks, months, years and ranges add up the NEWEST archive of each sub-period (the workaround
@@ -33,6 +35,11 @@ use Piwik\DataTable\Row;
  * adds nothing (a read without launching would add up its invalidated archive). Builds whose sub-periods are looked up
  * under this plugin's own done flag (browser-only segments) keep Matomo's aggregation, which reads this plugin's
  * archives there.
+ *
+ * In a period built for all plugins the sub-period that is still running is only read, never archived here: Matomo has
+ * just prepared it for the same week, month or year. Once that archive is older than its time to live, asking for it
+ * would build it again and delete the one the plugins that come later have already looked up, so today would be missing
+ * in their reports.
  */
 trait NewestSubperiodAggregation
 {
@@ -47,7 +54,7 @@ trait NewestSubperiodAggregation
     }
 
     /**
-     * Adds up the records from one launching archive of all sub-periods, stored like Matomo stores them (truncated
+     * Adds up the records from an archive query of its own, stored like Matomo stores them (truncated
      * tables, sub tables, numeric sums). With a $budget the sum is checked after each stored table added, and a sum that
      * passes it throws ArchiveMemoryLimit before anything is stored: the records are written all together at the end.
      *
@@ -57,7 +64,7 @@ trait NewestSubperiodAggregation
     private function aggregateNewestSubperiods(ArchiveProcessor $archiveProcessor, array $records, ?MemoryBudget $budget = null): void
     {
         $params = $archiveProcessor->getParams();
-        $archive = Archive::factory($params->getSegment(), $params->getSubPeriods(), $params->getIdSites());
+        $archives = self::subperiodArchives($params);
         $check = $budget === null ? null : $budget->checkSum(...);
         $blobs = [];
         $numerics = [];
@@ -70,8 +77,8 @@ trait NewestSubperiodAggregation
             $ops = (array) ($record->getBlobColumnAggregationOps() ?? $this->columnAggregationOps ?? []);
             $latestUsedTableId = Manager::getInstance()->getMostRecentTableId();
             try {
-                $table = method_exists($archive, 'querySingleBlob')
-                    ? self::sumStoredTables($archive->querySingleBlob($name), $name, $ops, $check)
+                $table = method_exists(Archive::class, 'querySingleBlob')
+                    ? self::sumStoredTables(self::storedTables($archives, $name), $name, $ops, $check)
                     : $this->sumSubperiodBySubperiod($params, $name, $ops, $check);
                 $blobs[$name] = $table->getSerialized(
                     $record->getMaxRowsInTable() ?? $this->maxRowsInTable,
@@ -85,7 +92,9 @@ trait NewestSubperiodAggregation
         }
         if ($numerics !== []) {
             $latestUsedTableId = Manager::getInstance()->getMostRecentTableId();
-            self::addSubperiodNumerics($numerics, $archive->getDataTableFromNumeric(array_keys($numerics)));
+            foreach ($archives as $archive) {
+                self::addSubperiodNumerics($numerics, $archive->getDataTableFromNumeric(array_keys($numerics)));
+            }
             Manager::getInstance()->deleteAll($latestUsedTableId);
         }
         foreach ($blobs as $name => $serialized) {
@@ -93,6 +102,54 @@ trait NewestSubperiodAggregation
         }
         foreach ($numerics as $name => $value) {
             $archiveProcessor->insertNumericRecord($name, $value == (int) $value ? (int) $value : $value);
+        }
+    }
+
+    /**
+     * The finished sub-periods in one archive, which also builds what is missing or invalidated, then those that are
+     * still running (or lie ahead) in another. That one only reads while the period is built for all plugins; a date
+     * range opened in the browser is built for this plugin alone, and nothing has prepared today for it.
+     *
+     * @param Period[]|null $periods some of the sub-periods, all without it
+     * @return Archive[]
+     */
+    private static function subperiodArchives(Parameters $params, ?array $periods = null): array
+    {
+        $today = Date::factoryInTimezone('today', $params->getSite()->getTimezone())->toString();
+        $finished = [];
+        $running = [];
+        foreach ($periods ?? $params->getSubPeriods() as $period) {
+            if ($period->getDateEnd()->toString() >= $today) {
+                $running[] = $period;
+            } else {
+                $finished[] = $period;
+            }
+        }
+        $archives = [];
+        if ($finished !== []) {
+            $archives[] = Archive::factory($params->getSegment(), $finished, $params->getIdSites());
+        }
+        if ($running !== []) {
+            /** @var Archive $archive */
+            $archive = Archive::factory($params->getSegment(), $running, $params->getIdSites());
+            if (Rules::shouldProcessReportsAllPlugins($params->getIdSites(), $params->getSegment(), $params->getPeriod()->getLabel())) {
+                $archive->forceFetchingWithoutLaunchingArchiving();
+            }
+            $archives[] = $archive;
+        }
+        return $archives;
+    }
+
+    /**
+     * @param Archive[] $archives
+     * @return iterable<array{idsite: int|string, name: string, date1: string, date2: string, value: string}>
+     */
+    private static function storedTables(array $archives, string $name): iterable
+    {
+        foreach ($archives as $archive) {
+            foreach ($archive->querySingleBlob($name) as $blob) {
+                yield $blob;
+            }
         }
     }
 
@@ -166,9 +223,11 @@ trait NewestSubperiodAggregation
         $sum = new DataTable();
         $sum->setMetadata(DataTable::COLUMN_AGGREGATION_OPS_METADATA_NAME, $ops);
         foreach ($params->getSubPeriods() as $period) {
-            $loaded = Archive::factory($params->getSegment(), [$period], $params->getIdSites())->getDataTableExpanded($name, null, null, false);
-            $this->addSubperiodTables($sum, $loaded, $ops);
-            self::destroyTables($loaded);
+            foreach (self::subperiodArchives($params, [$period]) as $archive) {
+                $loaded = $archive->getDataTableExpanded($name, null, null, false);
+                $this->addSubperiodTables($sum, $loaded, $ops);
+                self::destroyTables($loaded);
+            }
             if ($check !== null) {
                 $check();
             }

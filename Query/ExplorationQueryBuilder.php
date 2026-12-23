@@ -33,6 +33,8 @@ final class ExplorationQueryBuilder
     public const VISITS = 'fwde_visits';
     /** text operators that keep rows without a value and test the negation of their positive match */
     private const NEGATED_TEXT_OPERATORS = ['notContains', 'notEquals', 'notStartsWith', 'notEndsWith', 'notIn'];
+    /** dimensions with values that are no texts: a text condition reads them as text (MySQL 8 refuses to compare a date with another text) */
+    private const NO_TEXTS = ['visitCount', 'date'];
     private const NUMBER_SQL = ['gt' => '>', 'gte' => '>=', 'lt' => '<', 'lte' => '<='];
     private const ACTION = 'log_link_visit_action';
 
@@ -640,9 +642,13 @@ final class ExplorationQueryBuilder
             // codes are never matched as text
             throw new \LogicException('a condition on codes needs its stored values');
         }
-        return isset($resolvedFilters[$i])
-            ? self::resolvedFilterSql($key, $filter['operator'], $resolvedFilters[$i], $bind)
-            : self::textFilterSql($key, $filter['operator'], $value, $bind);
+        if (isset($resolvedFilters[$i])) {
+            return self::resolvedFilterSql($key, $filter['operator'], $resolvedFilters[$i], $bind);
+        }
+        if (in_array(array_values($dimensions)[$index]->id, self::NO_TEXTS, true)) {
+            $key = 'CAST((' . $key . ') AS CHAR)';
+        }
+        return self::textFilterSql($key, $filter['operator'], $value, $bind);
     }
 
     /**

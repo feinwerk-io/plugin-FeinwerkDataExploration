@@ -94,6 +94,8 @@ export default defineComponent({
     initialFocus: { type: String as PropType<'first'|'panel'>, default: 'first' },
     /** 'default' (about two thirds of the page) or 'narrow' (at most 560 px, short forms) */
     size: { type: String as PropType<'default'|'narrow'>, default: 'default' },
+    /** closes something open inside the panel first, e.g. a list: true when there was something */
+    beforeEscape: { type: Function as PropType<() => boolean>, default: undefined },
   },
   emits: ['update:open'],
   data() {
@@ -182,6 +184,15 @@ export default defineComponent({
       const body = all.filter((el) => el.closest('.fwde-sidepanel__body'));
       return body.length ? body : all;
     },
+    /** closes the panel, unless the key was for something open inside it */
+    onEscape(event: KeyboardEvent) {
+      const taken = event.defaultPrevented;
+      event.preventDefault();
+      event.stopPropagation();
+      if (!taken && !(this.beforeEscape && this.beforeEscape())) {
+        this.requestClose();
+      }
+    },
     /**
      * Keys while the focus is outside the panel, e.g. on <body> after the focused control was
      * removed (a filter row, a button swapped for its confirmation): Escape still closes, Tab comes
@@ -193,9 +204,7 @@ export default defineComponent({
         return;
       }
       if (event.key === 'Escape') {
-        event.preventDefault();
-        event.stopPropagation();
-        this.requestClose();
+        this.onEscape(event);
       } else if (event.key === 'Tab') {
         event.preventDefault();
         const items = this.focusables(false);
@@ -205,9 +214,7 @@ export default defineComponent({
     },
     onKeydown(event: KeyboardEvent) {
       if (event.key === 'Escape') {
-        event.preventDefault();
-        event.stopPropagation();
-        this.requestClose();
+        this.onEscape(event);
         return;
       }
       if (event.key !== 'Tab') {

@@ -1,6 +1,9 @@
 // Matomo >= 5.12 on both lines: theme variables (@theme-color-…) and .inDarkMode are always defined.
 // Colours without a theme variable get a dark value in .inDarkMode. No LESS colour functions on theme variables.
 
+// Matomo's focus colour has about 3:1 on dark surfaces; promo.css defines a lighter one for dark mode
+@fwde-focus-ring: ~"var(--fw-focus-ring, var(--theme-color-focus-ring, #0969da))";
+
 .fwde-page {
   --fwde-accent: #1976d2;
   // the accent at 14 % over the background
@@ -46,6 +49,8 @@
   .fwde-page .fwde-setup-toggle {
     display: inline-flex;
     justify-self: start;
+    // scrolled to, it keeps a little room above
+    scroll-margin-top: 8px;
   }
 
   .fwde-page .fwde-sidebar--closed {
@@ -219,7 +224,7 @@
   cursor: pointer;
 
   &:focus-visible {
-    outline: 2px solid @theme-color-focus-ring;
+    outline: 2px solid @fwde-focus-ring;
   }
 }
 
@@ -382,7 +387,7 @@
   }
 
   &:focus-visible {
-    outline: 2px solid @theme-color-focus-ring;
+    outline: 2px solid @fwde-focus-ring;
     outline-offset: 1px;
   }
 
@@ -530,7 +535,7 @@
   }
 
   &:focus-visible {
-    outline: 2px solid @theme-color-focus-ring;
+    outline: 2px solid @fwde-focus-ring;
     outline-offset: 2px;
   }
 }
@@ -562,6 +567,11 @@
 .fwde-chosen__label {
   overflow: hidden;
   text-overflow: ellipsis;
+
+  // the only metric has no ×: the same room on both sides
+  &:last-child {
+    padding-right: 4px;
+  }
 }
 
 .fwde-page .fwde-chosen__remove {
@@ -586,7 +596,7 @@
   }
 
   &:focus-visible {
-    outline: 2px solid @theme-color-focus-ring;
+    outline: 2px solid @fwde-focus-ring;
     outline-offset: 1px;
   }
 }
@@ -607,7 +617,9 @@
   gap: 8px;
 }
 
-.fwde-comparesetup__how {
+.fwde-comparesetup__how,
+.fwde-comparesetup__limit,
+.fwde-filters__unknown {
   margin: 8px 0 0;
   color: @theme-color-text-light;
   font-size: 12px;
@@ -759,7 +771,7 @@
 }
 
 .fwde-table table.fwde-table__table tbody tr:focus-visible {
-  outline: 2px solid @theme-color-focus-ring;
+  outline: 2px solid @fwde-focus-ring;
   outline-offset: -2px;
 }
 
@@ -768,6 +780,32 @@
   margin: 8px 0 0;
   color: @theme-color-text-light;
   font-size: 12px;
+}
+
+// a focus on it is put there by the page once its link is gone, for the keyboard to go on from
+.fwde-table__few-note:focus:not(:focus-visible) {
+  outline: none;
+}
+
+.fwde-table__few-note:focus-visible {
+  outline: 2px solid @fwde-focus-ring;
+  outline-offset: 2px;
+}
+
+.fwde-page .fwde-table__few-add {
+  padding: 4px 0;
+  border: 0;
+  background: none;
+  color: @theme-color-link;
+  font: inherit;
+  text-align: left;
+  text-decoration: underline;
+  cursor: pointer;
+
+  &:focus-visible {
+    outline: 2px solid @fwde-focus-ring;
+    outline-offset: 2px;
+  }
 }
 
 .fwde-filters__add {
@@ -818,6 +856,16 @@
   margin: 0;
   color: @theme-color-text-light;
   font-size: 13px;
+}
+
+// the values to tick, over the row's whole width
+.fwde-filters__valuelist {
+  grid-column: ~"1 / -1";
+  margin-top: 0;
+
+  .fwde-list__groups:first-child {
+    margin-top: 0;
+  }
 }
 
 // the help of "matches regular expression" below the row
@@ -1477,7 +1525,7 @@
 }
 
 .fwde-table__footer .fwde-table__full:focus-visible {
-  outline: 2px solid @theme-color-focus-ring;
+  outline: 2px solid @fwde-focus-ring;
   outline-offset: 2px;
 }
 
@@ -1628,7 +1676,7 @@
 }
 
 .fwde-chart__svg:focus-visible {
-  outline: 2px solid @theme-color-focus-ring;
+  outline: 2px solid @fwde-focus-ring;
   outline-offset: 2px;
 }
 
@@ -1885,7 +1933,7 @@
   cursor: pointer;
 
   &:focus-visible {
-    outline: 2px solid @theme-color-focus-ring;
+    outline: 2px solid @fwde-focus-ring;
   }
 }
 
@@ -2037,6 +2085,12 @@
   text-overflow: ellipsis;
   color: @theme-color-text-light;
 
+  // never cut: its last words are the link to the support
+  &--ask {
+    overflow: visible;
+    white-space: normal;
+  }
+
   // stays in the document while empty (so screen readers announce the thanks), but takes no room
   &:empty {
     position: absolute;
@@ -2044,6 +2098,16 @@
     height: 1px;
     overflow: hidden;
     clip: rect(0 0 0 0);
+  }
+}
+
+.fwde-feedback .fwde-feedback__write {
+  color: @theme-color-link;
+  text-decoration: underline;
+
+  &:focus-visible {
+    outline: 2px solid @fwde-focus-ring;
+    outline-offset: 1px;
   }
 }
 
@@ -2444,7 +2508,7 @@
   }
 
   &:focus-visible {
-    outline: 2px solid @theme-color-focus-ring;
+    outline: 2px solid @fwde-focus-ring;
     outline-offset: 2px;
   }
 }
@@ -2460,7 +2524,7 @@
   cursor: pointer;
 
   &:focus-visible {
-    outline: 2px solid @theme-color-focus-ring;
+    outline: 2px solid @fwde-focus-ring;
     outline-offset: -2px;
   }
 }

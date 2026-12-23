@@ -313,35 +313,32 @@ html.fwde-sidepanel-open body {
     border-radius: 2px;
 }
 
-/* "Open in exploration" under a saved report: on a menu page it stands on Matomo's grey page, where the link colour
-   reaches about 4.2:1. In light mode it is the link colour darkened to at least 4.5:1 (a fixed shade first, for
-   browsers without color-mix()); dark mode keeps Matomo's link colour, which passes on the dark page. */
-.fwde-saved-footer .fwde-saved-footer__open {
-    color: #1564b3;
-}
-
-[data-theme-mode="dark"] .fwde-saved-footer .fwde-saved-footer__open {
-    color: var(--theme-color-link, #778fd4);
-}
-
-@media (prefers-color-scheme: dark) {
-    [data-theme-mode="auto"] .fwde-saved-footer .fwde-saved-footer__open {
-        color: var(--theme-color-link, #778fd4);
-    }
+/* The links under a saved report ("Open in exploration", the tip line's, the one after a thumbs down): on a menu page they
+   stand on Matomo's grey page, where the link colour reaches about 4.2:1. In light mode it is the link colour darkened to
+   at least 4.5:1 (a fixed shade first, for browsers without color-mix()); dark mode keeps Matomo's link colour, which
+   passes on the dark page. */
+.fwde-saved-footer {
+    --fwde-footer-link: #1564b3;
 }
 
 @supports (color: color-mix(in srgb, #000 50%, #fff)) {
-    .fwde-saved-footer .fwde-saved-footer__open {
-        color: color-mix(in srgb, var(--theme-color-link, #1976d2) 85%, #000);
+    .fwde-saved-footer {
+        --fwde-footer-link: color-mix(in srgb, var(--theme-color-link, #1976d2) 85%, #000);
     }
+}
 
-    [data-theme-mode="dark"] .fwde-saved-footer .fwde-saved-footer__open {
-        color: var(--theme-color-link, #778fd4);
-    }
+[data-theme-mode="dark"] .fwde-saved-footer {
+    --fwde-footer-link: var(--theme-color-link, #778fd4);
+}
 
-    @media (prefers-color-scheme: dark) {
-        [data-theme-mode="auto"] .fwde-saved-footer .fwde-saved-footer__open {
-            color: var(--theme-color-link, #778fd4);
-        }
+@media (prefers-color-scheme: dark) {
+    [data-theme-mode="auto"] .fwde-saved-footer {
+        --fwde-footer-link: var(--theme-color-link, #778fd4);
     }
+}
+
+.fwde-saved-footer .fwde-saved-footer__open,
+.fwde-saved-footer .fwpromo-line .fwpromo-line__link,
+.fwde-saved-footer .fwde-feedback .fwde-feedback__write {
+    color: var(--fwde-footer-link);
 }

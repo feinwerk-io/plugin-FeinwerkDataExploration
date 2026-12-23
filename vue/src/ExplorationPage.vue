@@ -148,6 +148,7 @@
           :columns="comparison.columns.length"
           :max-columns="maxCompareColumns"
           :setup-open="setupOpen"
+          :settled="savedLoaded"
           @remove-period="removeComparedPeriod"
         />
         <!-- narrow screens: while the setup is open, a bar at the bottom of the screen
@@ -547,9 +548,11 @@
               :action-scope="actionScope"
               :currency-symbol="currencySymbol"
               :visits-log-enabled="visitsLogEnabled"
+              :visits-to-add="visitsToAdd"
               :class="{ 'fwde-main__stale': loading }"
               @sort="sortBy"
               @full-values="update({ fullValues: $event })"
+              @add-visits="addVisits"
               @row-filter="filterToRow"
               @row-breakdown="breakDownRow"
               @row-visits="showRowVisits"
@@ -570,9 +573,11 @@
               :action-scope="actionScope"
               :currency-symbol="currencySymbol"
               :visits-log-enabled="visitsLogEnabled"
+              :visits-to-add="visitsToAdd"
               :class="{ 'fwde-main__stale': loading }"
               @sort="sortBy"
               @full-values="update({ fullValues: $event })"
+              @add-visits="addVisits"
               @row-filter="filterToRow"
               @row-breakdown="breakDownRow"
               @row-visits="showRowVisits"
@@ -593,6 +598,7 @@
               :action-scope="actionScope"
               :currency-symbol="currencySymbol"
               :visits-log-enabled="visitsLogEnabled"
+              :visits-to-add="visitsToAdd"
               :cut="tableCut"
               :others="others"
               :others-state="othersState"
@@ -604,6 +610,7 @@
               :class="{ 'fwde-main__stale': loading }"
               @sort="sortBy"
               @full-values="update({ fullValues: $event })"
+              @add-visits="addVisits"
               @row-filter="filterToRow"
               @row-breakdown="breakDownRow"
               @row-visits="showRowVisits"
@@ -656,7 +663,7 @@ import {
 import {
   browserStorage, rememberSetupFolded, setupFolded as storedSetupFolded,
 } from './setupFold';
-import { MID_PAGE_QUERY } from './labels';
+import { MID_PAGE_QUERY, NARROW_PAGE_QUERY } from './labels';
 import { matchesMedia, watchMedia } from './mediaQuery';
 import {
   archiveAnswers, largePeriodHint, noSmallerPeriodKeyForUser, periodRefused, retryAllowed, slowHint,
@@ -741,6 +748,7 @@ import {
   SavedExploration, SegmentChoice, setSavedMenu, SuggestedPeriod, TrendRow, updateSaved,
 } from './api';
 
+const VISITS = 'nb_visits';
 /** no metric left out: one array for every render */
 const NONE_LEFT_OUT: string[] = [];
 
@@ -1343,6 +1351,19 @@ export default defineComponent({
       }
       return parts.join(' ');
     },
+    /**
+     * the number of visits as the table would name it, for the note of the grey values: '' while
+     * the table has it, takes no metric more, or comes from the archive (with the saved ones only)
+     */
+    visitsToAdd(): string {
+      const { catalog, state } = this;
+      const visits = catalog && catalog.metrics.find((metric) => metric.id === VISITS);
+      if (!catalog || !state || !visits || this.archived || state.metrics.includes(VISITS)
+        || metricReasons(state, catalog)[VISITS]) {
+        return '';
+      }
+      return (this.actionScope && visits.nameInActionScope) || visits.name;
+    },
     /** the metrics the archived result leaves out, for the metric list */
     leftOutMetrics(): string[] {
       return this.archived ? this.archived.leftOut : NONE_LEFT_OUT;
@@ -1660,6 +1681,11 @@ export default defineComponent({
         ...MatomoUrl.hashParsed.value, ...toHashParams(valid), fwdeBreakdown: '',
       });
     },
+    addVisits() {
+      if (this.visitsToAdd && this.state) {
+        this.update({ metrics: this.state.metrics.concat([VISITS]) });
+      }
+    },
     removeComparedPeriod(index: number) {
       MatomoUrl.updateHash(withoutPeriod(MatomoUrl.hashParsed.value, index));
     },
@@ -1865,6 +1891,10 @@ export default defineComponent({
       const hash = { ...MatomoUrl.hashParsed.value };
       if (saved) {
         MatomoUrl.updateHash({ ...hash, ...savedHashParams(saved) });
+        // phones show the setup or the result: now it is the result that was asked for
+        if (this.setupOpen && matchesMedia(NARROW_PAGE_QUERY)) {
+          this.showResult();
+        }
         return;
       }
       STATE_KEYS.forEach((key) => {

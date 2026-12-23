@@ -217,10 +217,11 @@
       v-if="totalsNote"
       class="fwde-table__overcount fwde-table__totals-note"
     >{{ translate('FeinwerkDataExploration_PivotTotalsNumberConditions') }}</p>
-    <p
+    <FewVisitsNote
       v-if="marksFewVisits"
-      class="fwde-table__overcount fwde-table__few-note"
-    >{{ translate('FeinwerkDataExploration_FewVisitsNote', String(FEW_VISITS)) }}</p>
+      :visits-to-add="visitsToAdd"
+      @add="$emit('add-visits')"
+    />
     <p class="fwde-table__footer">
       {{ translate(rowCountKey(pivot.rows.length), formatNumber(pivot.rows.length)) }}
       <!-- the row limit, put here by the page -->
@@ -244,7 +245,7 @@
 import { defineComponent, PropType } from 'vue';
 import { Matomo, NumberFormatter, translate } from 'CoreHome';
 import {
-  FEW_VISITS, fewVisitsMark, hasFewVisits, rateFewVisits,
+  fewVisitsMark, hasFewVisits, rateFewVisits,
 } from './fewVisits';
 import { hasShare } from './metricMeta';
 import { Catalog, ExplorationState } from './types';
@@ -255,6 +256,7 @@ import {
 import { shouldSortClientSide, sortByLabel } from './sorting';
 import DimensionHeading from './DimensionHeading.vue';
 import DimensionValues from './DimensionValues.vue';
+import FewVisitsNote from './FewVisitsNote.vue';
 import RowMenu from './RowMenu.vue';
 import TableScroller from './TableScroller.vue';
 import { canFilterTo } from './rows';
@@ -291,7 +293,7 @@ interface PivotGroup {
  */
 export default defineComponent({
   components: {
-    DimensionHeading, DimensionValues, RowMenu, TableScroller,
+    DimensionHeading, DimensionValues, FewVisitsNote, RowMenu, TableScroller,
   },
   props: {
     rows: { type: Array as PropType<ResultRow[]>, required: true },
@@ -301,12 +303,13 @@ export default defineComponent({
     currencySymbol: { type: String, required: true },
     /** Matomo's visits log is on for this site */
     visitsLogEnabled: { type: Boolean, default: false },
+    /** the metric the note of the grey values offers to add ('' = none) */
+    visitsToAdd: { type: String, default: '' },
   },
-  emits: ['sort', 'row-filter', 'row-breakdown', 'row-visits', 'full-values'],
+  emits: ['sort', 'row-filter', 'row-breakdown', 'row-visits', 'full-values', 'add-visits'],
   data() {
     return {
       MAX_DIMENSIONS,
-      FEW_VISITS,
       /** a shortened value or pivot heading is cut on screen (measureCut) */
       valuesCut: false,
       /** the link stays after shortening again (toggleFullValues) */

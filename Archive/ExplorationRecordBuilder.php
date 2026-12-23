@@ -196,7 +196,7 @@ final class ExplorationRecordBuilder extends RecordBuilder
             });
             $budget->checkBuild(array_sum(array_map('count', $levels)) + count($totals), $values);
             $records = [
-                $exploration->recordName() => DayTree::build($levels, $columns),
+                $exploration->recordName() => DayTree::build($levels, $columns, $run->maxCombinations),
                 $exploration->markerName() => 1,
             ];
             $rawData = self::rawDataMark($archiveProcessor);
@@ -208,7 +208,7 @@ final class ExplorationRecordBuilder extends RecordBuilder
                 $records[$exploration->pivotTotalsName()] = DayTree::build([array_map(
                     static fn (array $row): array => ['fwde_k1' => $row[$key] ?? null] + $row,
                     $totals
-                )], $columns);
+                )], $columns, $run->maxCombinations);
             }
             return $records;
         } catch (\Throwable $e) {
