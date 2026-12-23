@@ -27,8 +27,9 @@ export const TEXT_OPERATORS: FilterOperator[] = [
 export const VALUELESS_OPERATORS: FilterOperator[] = ['empty', 'notEmpty'];
 export const NUMBER_OPERATORS: FilterOperator[] = ['gt', 'gte', 'lt', 'lte'];
 /**
- * conditions stored as codes (the server writes them when saving a text condition on a dimension
- * whose labels are translated): "is one of" / "is none of" the codes joined by ","
+ * conditions on values ticked in a list, kept as their codes joined by ",": "is one of", "is none
+ * of", for a dimension the plugin knows every value of. The server turns a text condition on such a
+ * dimension into them when it is saved.
  */
 export const CODE_OPERATORS: FilterOperator[] = ['in', 'notIn'];
 

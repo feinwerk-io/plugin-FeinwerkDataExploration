@@ -1,5 +1,30 @@
 # Changelog
 
+## 5.17.0
+
+- A filter on the date with a text that is no date ("Date is yesterday") ended in a database error on MySQL 8. It now
+  finds no row, as on other databases. "Visit number is 1x" no longer finds the rows with 1.
+  A date or number written another way ("20260321", "01") no longer matches either: write them as the table does.
+- The thanks after a thumbs down is short enough for a phone, and its last words are the link to write to us. In dashboard
+  widgets it no longer asks for that. Whoever votes by keyboard or screen reader on the Explorations page or a saved
+  report's page goes on at that link instead of the top of the page.
+- The small texts in the recommendation below the result and the frame around the control in use are easier to see in dark
+  mode, as are the links below a saved report in light mode.
+- Filters on weekday, hour, visitor type, goal reached (yes or no), channel type, continent, country and device type
+  offer **is one of** and **is none of**: you tick the values in a list, with a search where the list is long. A new
+  filter on such a column starts with it. Until now these two showed only in saved explorations and could not be changed.
+- In the **Compare** block, "Period" opens the calendar with "Compare to" already ticked, so only the choice and "Apply"
+  are left, and "Segment" lists your saved segments right there: a tick compares one, another tick takes it out again.
+- The line that explains grey values ends with a link that adds the number of visits as a column, where the table lacks
+  it. On phones and tablets, which cannot point at a value, that shows how many visits are behind it.
+- On phones and tablets, opening a saved exploration closes the setup and shows its result.
+- Saved explorations with two or more dimensions as reports: where the database takes two spellings for one value, such
+  as "Fußball" and "FUSSBALL" or an event name with and without a space at its end, the report listed the second one again
+  with 0 visits, and the archived report left out what belongs to it. Days archived before the update keep their figures.
+- While Matomo adds up the current week, month and year of saved explorations, the current day is no longer archived a
+  second time. On large websites, where this takes longer than a quarter of an hour, reports of other plugins could lack
+  the current day until the next archiving run.
+
 ## 5.16.0
 
 - Every table calculated on the Explorations page has a total row above its rows, also for rates and averages: the exact

@@ -9,6 +9,7 @@
     @keydown="onKeydown"
   >
     <SearchInput
+      v-if="searchable"
       v-model="query"
       :placeholder="searchLabel"
       :show-clear="true"
@@ -19,7 +20,10 @@
         :key="group.name"
         class="fwde-list__group"
       >
-        <div class="fwde-list__group-name">{{ group.name }}</div>
+        <div
+          v-if="group.name"
+          class="fwde-list__group-name"
+        >{{ group.name }}</div>
         <ul>
           <li
             v-for="item in group.items"
@@ -92,6 +96,8 @@ export default defineComponent({
     items: { type: Array as PropType<ListItem[]>, required: true },
     selected: { type: Array as PropType<string[]>, required: true },
     multiple: { type: Boolean, default: false },
+    /** a short list needs no search */
+    searchable: { type: Boolean, default: true },
     searchLabel: { type: String, required: true },
   },
   emits: ['toggle', 'close'],
@@ -170,8 +176,11 @@ export default defineComponent({
           target = inputs.find((input) => !input.checked) || null;
         }
         const itemKey = target ? target.getAttribute('data-key') : null;
-        if (itemKey) {
+        if (itemKey !== null || (search && focused === search)) {
+          // in a form Enter would send it, also from a search without a match
           event.preventDefault();
+        }
+        if (itemKey !== null) {
           this.$emit('toggle', itemKey);
         }
       }

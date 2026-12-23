@@ -71,8 +71,33 @@
             >{{ translate(OPERATOR_KEYS[operator]) }}</option>
           </select>
         </label>
+        <!-- "is one of": the values are ticked in a list -->
+        <div
+          v-if="isCoded(row)"
+          class="fwde-filters__field fwde-filters__field--value"
+        >
+          <span
+            :id="`fwde-filter-value-${row.id}`"
+            class="fwde-field__label"
+          >{{ translate('FeinwerkDataExploration_FilterValue') }}</span>
+          <button
+            :id="`fwde-filter-values-${row.id}`"
+            type="button"
+            class="fwde-picker__current fwde-filters__values"
+            :aria-expanded="openValues === row.id ? 'true' : 'false'"
+            :aria-labelledby="`fwde-filter-value-${row.id} fwde-filter-values-${row.id}`"
+            :aria-describedby="describedBy(row)"
+            @click="openValues === row.id ? (openValues = 0) : openList(row)"
+          >
+            <span>{{ codeText(row) }}</span>
+            <span
+              class="icon-chevron-down"
+              aria-hidden="true"
+            />
+          </button>
+        </div>
         <label
-          v-if="!VALUELESS_OPERATORS.includes(row.operator)"
+          v-else-if="!VALUELESS_OPERATORS.includes(row.operator)"
           class="fwde-filters__field fwde-filters__field--value"
         >
           <span class="fwde-field__label">
@@ -83,8 +108,7 @@
             :type="isNumberTarget(row.target) ? 'number' : 'text'"
             :step="isNumberTarget(row.target) ? 'any' : undefined"
             :maxlength="row.operator === 'matches' ? MAX_PATTERN : MAX_FILTER_TEXT"
-            :value="isCoded(row) ? codeText(row) : row.value"
-            :readonly="isCoded(row)"
+            :value="row.value"
             :aria-invalid="row.problem ? 'true' : undefined"
             :aria-describedby="describedBy(row)"
             :list="listId(row)"
@@ -104,6 +128,29 @@
             />
           </datalist>
         </label>
+        <div
+          v-if="isCoded(row) && openValues === row.id"
+          ref="valueList"
+          class="fwde-picker__panel fwde-filters__valuelist"
+          role="group"
+          :aria-labelledby="`fwde-filter-value-${row.id}`"
+        >
+          <SearchableList
+            :items="values"
+            :selected="splitCodes(row.value)"
+            :multiple="true"
+            :searchable="values.length > SHORT_LIST"
+            :search-label="translate('FeinwerkDataExploration_SearchValues')"
+            @toggle="toggleValue(index, $event)"
+            @close="closeList"
+          />
+          <p
+            v-if="hasUnknownRow(row.target, state)"
+            class="fwde-filters__unknown"
+          >{{ translate(
+            'FeinwerkDataExploration_FilterUnknownHelp', translate(OPERATOR_KEYS.empty),
+          ) }}</p>
+        </div>
         <p
           v-if="row.operator === 'matches'"
           :id="`fwde-filter-help-${row.id}`"
@@ -192,8 +239,13 @@
 import { defineComponent, markRaw, PropType } from 'vue';
 import { translate } from 'CoreHome';
 import { isRate, isSeconds } from './metricMeta';
+import SearchableList, { ListItem } from './SearchableList.vue';
 import SegmentedSwitch from './SegmentedSwitch.vue';
-import { codeLabels, filterTargets, OPERATOR_KEYS } from './filterSummary';
+import {
+  codeChoices, codeLabels, codesOf, filterTargets, hasUnknownRow, namesInShort, OPERATOR_KEYS,
+  splitCodes, toggledCodes,
+} from './filterSummary';
+import { SHORT_LIST, showList } from './lists';
 import { SuggestionSource, suggestsFor } from './suggestions';
 import { labelColumns } from './labels';
 import {
@@ -221,7 +273,7 @@ function nextRowId(): number {
 }
 
 export default defineComponent({
-  components: { SegmentedSwitch },
+  components: { SearchableList, SegmentedSwitch },
   props: {
     catalog: { type: Object as PropType<Catalog>, required: true },
     state: { type: Object as PropType<ExplorationState>, required: true },
@@ -238,6 +290,11 @@ export default defineComponent({
       /** the switch between the groups */
       outer: 'all' as FilterMatch,
       timer: 0 as number,
+      /** the row whose list of values is open, by its id (0 = none) */
+      openValues: 0,
+      /** its values, in an order that stays while the list is open */
+      values: [] as ListItem[],
+      SHORT_LIST,
       OPERATOR_KEYS,
       VALUELESS_OPERATORS,
       /** suggestions for each row's value, by row id */
@@ -330,23 +387,67 @@ export default defineComponent({
       }
       return '';
     },
+    /** a column's conditions, the one a new row starts with first */
     operatorsFor(target: string): FilterOperator[] {
-      return this.isNumberTarget(target) ? NUMBER_OPERATORS : TEXT_OPERATORS;
+      if (this.isNumberTarget(target)) {
+        return NUMBER_OPERATORS;
+      }
+      return codesOf(target, this.state, this.catalog)
+        ? CODE_OPERATORS.concat(TEXT_OPERATORS)
+        : TEXT_OPERATORS;
     },
-    /**
-     * a row's choices: a condition stored as codes keeps its own first (it is offered for no new
-     * condition: saving turns text conditions on such a dimension into codes)
-     */
+    /** a row's choices: a condition of a link its column does not have stays until it is changed */
     operatorsOf(row: Row): FilterOperator[] {
       const choices = this.operatorsFor(row.target);
-      return this.isCoded(row) ? [row.operator, ...choices] : choices;
+      return choices.includes(row.operator) ? choices : [row.operator].concat(choices);
     },
     isCoded(row: Row): boolean {
       return CODE_OPERATORS.includes(row.operator);
     },
-    /** the codes' labels in the viewer's language, read only */
+    splitCodes,
+    hasUnknownRow,
+    /** the ticked values in the viewer's language */
     codeText(row: Row): string {
-      return codeLabels(row, this.state, this.catalog).join(', ');
+      const names = codeLabels(row, this.state, this.catalog, translate('General_Unknown'));
+      return names.length
+        ? namesInShort(names, translate)
+        : translate('FeinwerkDataExploration_FilterChooseValues');
+    },
+    /** the row's values to tick, the only list open then */
+    openList(row: Row) {
+      const choices = codeChoices(row, this.state, this.catalog, translate('General_Unknown'));
+      this.values = choices.map(({ key, label }) => ({
+        key, label, group: '', reason: null,
+      }));
+      this.openValues = row.id;
+      // one at a time, so the ref of the rows' loop has one entry
+      this.$nextTick(() => showList((this.$refs.valueList as HTMLElement[]|undefined)?.[0]));
+    },
+    toggleValue(index: number, code: string) {
+      const row = this.rows[index];
+      const domain = Object.keys(codesOf(row.target, this.state, this.catalog) || {});
+      const unknown = this.values.map((item) => item.key).filter((key) => !domain.includes(key));
+      row.value = toggledCodes(row.value, code, domain.concat(unknown));
+      row.touched = true;
+      row.problem = '';
+      this.emitNow();
+    },
+    /**
+     * Closes the open list of values, the focus back on its button; false when none is open. The
+     * panel asks for it on Escape: only after that the key closes the panel with its draft.
+     */
+    closeList(): boolean {
+      const id = this.openValues;
+      this.openValues = 0;
+      if (id) {
+        this.$nextTick(() => {
+          const button = document.getElementById(`fwde-filter-values-${id}`);
+          if (button) {
+            button.focus();
+          }
+        });
+      }
+      return id !== 0;
     },
     problemText(row: Row): string {
       return row.problem === 'FeinwerkDataExploration_FilterPatternTooLong'
@@ -377,12 +478,20 @@ export default defineComponent({
       this.rows.splice(at, 0, {
         id: nextRowId(),
         target: 'label',
-        operator: 'contains',
+        operator: this.operatorsFor('label')[0],
         value: '',
         group,
         touched: false,
         problem: '',
       });
+      this.openIfCoded(this.rows[at]);
+    },
+    /** a condition just chosen: its values are the next step */
+    openIfCoded(row: Row) {
+      this.openValues = 0;
+      if (this.isCoded(row)) {
+        this.openList(row);
+      }
     },
     addGroup() {
       if (this.atGroupLimit) {
@@ -402,7 +511,10 @@ export default defineComponent({
       });
     },
     remove(index: number) {
-      const { group } = this.rows[index];
+      const { group, id } = this.rows[index];
+      if (this.openValues === id) {
+        this.openValues = 0;
+      }
       this.rows.splice(index, 1);
       if (!this.rows.some((row) => row.group === group)) {
         // the group is gone: the later groups move up, their switches with them
@@ -433,10 +545,16 @@ export default defineComponent({
       row.target = (event.target as HTMLSelectElement).value;
       row.touched = true;
       row.problem = '';
-      if (!this.operatorsFor(row.target).includes(row.operator)) {
-        [row.operator] = this.operatorsFor(row.target);
+      const operators = this.operatorsFor(row.target);
+      const known = operators.includes(row.operator);
+      if (this.isCoded(row) || !known) {
+        // ticked values belong to the column left, a text to no number
         row.value = '';
       }
+      if (!known || (row.operator === 'contains' && row.value.trim() === '')) {
+        [row.operator] = operators;
+      }
+      this.openIfCoded(row);
       if (this.source) {
         this.source.cancel();
       }
@@ -446,9 +564,10 @@ export default defineComponent({
     setOperator(index: number, event: Event) {
       const wasCoded = this.isCoded(this.rows[index]);
       this.rows[index].operator = (event.target as HTMLSelectElement).value as FilterOperator;
-      if (wasCoded && !this.isCoded(this.rows[index])) {
-        // the codes are no text: a text condition starts empty
+      if (wasCoded !== this.isCoded(this.rows[index])) {
+        // codes are no text, and a text is no code
         this.rows[index].value = '';
+        this.openIfCoded(this.rows[index]);
       }
       if (VALUELESS_OPERATORS.includes(this.rows[index].operator)) {
         // "is empty" and "is not empty" have no value field
@@ -513,6 +632,8 @@ export default defineComponent({
         let problem = '';
         if (row.operator === 'matches' && filter.value.length > MAX_PATTERN) {
           problem = 'FeinwerkDataExploration_FilterPatternTooLong';
+        } else if (!usable && meant && this.isCoded(row)) {
+          problem = 'FeinwerkDataExploration_FilterNeedsChoice';
         } else if (!usable && meant) {
           problem = this.isNumberTarget(row.target)
             ? 'FeinwerkDataExploration_FilterNeedsNumber'
@@ -525,9 +646,12 @@ export default defineComponent({
         return true;
       }
       this.$nextTick(() => {
-        const inputs = (this.$el as HTMLElement).querySelectorAll<HTMLElement>('.fwde-filters__field--value input');
-        if (inputs[first]) {
-          inputs[first].focus();
+        const row = (this.$el as HTMLElement).querySelectorAll('.fwde-filters__row')[first];
+        const field = row && row.querySelector<HTMLElement>(
+          '.fwde-filters__field--value input, .fwde-filters__values',
+        );
+        if (field) {
+          field.focus();
         }
       });
       return false;

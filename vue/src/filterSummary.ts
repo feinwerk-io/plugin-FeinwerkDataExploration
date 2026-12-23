@@ -7,6 +7,7 @@ import { groupsOf } from './filterGroups';
 import { isRate, isSeconds } from './metricMeta';
 import { LABEL_COLUMNS } from './labels';
 import { quoteText } from './format';
+import { SHORT_LIST } from './lists';
 
 /** the condition's text per operator (the filter editor's choices and the summary) */
 export const OPERATOR_KEYS: Record<string, string> = {
@@ -32,18 +33,105 @@ export const OPERATOR_KEYS: Record<string, string> = {
 /** the codes a summary line names before "and N more" */
 const CODES_NAMED = 5;
 
+type Translate = (key: string, ...params: string[]) => string;
+
+/** The first five names and how many more; a short list in full. */
+export function namesInShort(names: string[], translate: Translate): string {
+  return names.length > CODES_NAMED
+    ? translate(
+      'FeinwerkDataExploration_FilterCodesMore',
+      names.slice(0, CODES_NAMED).join(', '),
+      String(names.length - CODES_NAMED),
+    )
+    : names.join(', ');
+}
+
+/** Every value of a column's dimension by its code; null where the plugin does not know them all */
+export function codesOf(
+  target: string,
+  state: ExplorationState,
+  catalog: Catalog,
+): Record<string, string>|null {
+  const id = state.dimensions[LABEL_COLUMNS.indexOf(target)];
+  const codes = catalog.dimensions.find((d) => d.id === id)?.codes;
+  return codes && Object.keys(codes).length ? codes : null;
+}
+
+export function splitCodes(value: string): string[] {
+  return value.split(',').filter((code) => code !== '');
+}
+
+/** weekdays, hours, channels: codes with an order of their own; the others go by name */
+function isNumbered(codes: string[]): boolean {
+  return codes.every((code) => /^\d+$/.test(code));
+}
+
+/**
+ * Matomo calls a code without a name "Unknown", like a row without a value: the code tells them
+ * apart.
+ */
+function codeName(codes: Record<string, string>, code: string, unknownName: string): string {
+  return codes[code] === unknownName ? `${unknownName} (${code})` : codes[code] || code;
+}
+
 /**
  * The labels of a condition stored as codes, in the viewer's language (the catalog's codes of its
- * dimension); a code the catalog does not name shows as itself.
+ * dimension) and in the order of the list they are ticked in; a code the catalog does not name
+ * shows as itself.
  */
 export function codeLabels(
   filter: { target: string, value: string },
   state: ExplorationState,
   catalog: Catalog,
+  unknownName: string,
 ): string[] {
-  const id = state.dimensions[LABEL_COLUMNS.indexOf(filter.target)];
-  const codes = catalog.dimensions.find((d) => d.id === id)?.codes || {};
-  return filter.value.split(',').filter((code) => code !== '').map((code) => codes[code] || code);
+  const codes = codesOf(filter.target, state, catalog) || {};
+  const chosen = splitCodes(filter.value);
+  const labels = chosen.map((code) => codeName(codes, code, unknownName));
+  return isNumbered(chosen) ? labels : labels.sort((a, b) => a.localeCompare(b));
+}
+
+/** dimensions where a row can have no value: the table calls it "Unknown" */
+const OFTEN_EMPTY = ['country', 'continent', 'deviceType'];
+
+export function hasUnknownRow(target: string, state: ExplorationState): boolean {
+  return OFTEN_EMPTY.includes(state.dimensions[LABEL_COLUMNS.indexOf(target)]);
+}
+
+/**
+ * The values to tick for a condition on codes: numbered ones in their own order, the others by
+ * name, in a long list the ticked ones first. Codes without a name (Matomo calls them "Unknown",
+ * like a row without a value, which they are not) are left out unless ticked. A chosen code the
+ * dimension does not have stands at the end, so it can be taken out.
+ */
+export function codeChoices(
+  filter: { target: string, value: string },
+  state: ExplorationState,
+  catalog: Catalog,
+  unknownName: string,
+): { key: string, label: string }[] {
+  const codes = codesOf(filter.target, state, catalog) || {};
+  const ticked = splitCodes(filter.value);
+  const nameless = (key: string) => codes[key] === unknownName;
+  const choices = Object.keys(codes)
+    .filter((key) => !nameless(key) || ticked.includes(key))
+    .map((key) => ({ key, label: codeName(codes, key, unknownName) }));
+  if (!isNumbered(Object.keys(codes))) {
+    choices.sort((a, b) => a.label.localeCompare(b.label));
+  }
+  if (choices.length > SHORT_LIST) {
+    const first = (choice: { key: string }) => (ticked.includes(choice.key) ? 0 : 1);
+    choices.sort((a, b) => first(a) - first(b));
+  }
+  const unknown = ticked.filter((code) => !codes[code]);
+  return choices.concat(unknown.map((code) => ({ key: code, label: code })));
+}
+
+/** The codes with one ticked or taken out, in the order of the dimension's own list. */
+export function toggledCodes(value: string, code: string, domain: string[]): string {
+  const chosen = splitCodes(value);
+  const next = chosen.includes(code) ? chosen.filter((c) => c !== code) : chosen.concat([code]);
+  return domain.filter((c) => next.includes(c)).join(',');
 }
 
 /**
@@ -80,7 +168,7 @@ export function filterSummary(
   state: ExplorationState,
   catalog: Catalog,
   actionScope: boolean,
-  translate: (key: string, ...params: string[]) => string,
+  translate: Translate,
   language = 'en',
 ): string[] {
   const labels = Object.fromEntries(
@@ -88,7 +176,8 @@ export function filterSummary(
   );
   return state.filters.map((filter) => {
     const named = filter.operator === 'in' || filter.operator === 'notIn'
-      ? codeLabels(filter, state, catalog).map((label) => quoteText(label, language))
+      ? codeLabels(filter, state, catalog, translate('General_Unknown'))
+        .map((label) => quoteText(label, language))
       : [];
     // one code reads as the condition it came from ("is", "is not")
     const single = named.length === 1 && { in: 'equals', notIn: 'notEquals' }[filter.operator as string];
@@ -97,12 +186,7 @@ export function filterSummary(
       return `${labels[filter.target] || filter.target} ${condition}`;
     }
     if (filter.operator === 'in' || filter.operator === 'notIn') {
-      // a long list names the first five and how many more
-      const first = named.slice(0, CODES_NAMED).join(', ');
-      const more = String(named.length - CODES_NAMED);
-      const shown = named.length > CODES_NAMED
-        ? translate('FeinwerkDataExploration_FilterCodesMore', first, more)
-        : named.join(', ');
+      const shown = namesInShort(named, translate);
       return `${labels[filter.target] || filter.target} ${condition} ${shown}`;
     }
     const isMetric = state.metrics.includes(filter.target);
@@ -131,7 +215,7 @@ export function filterSummaryLines(
   state: ExplorationState,
   catalog: Catalog,
   actionScope: boolean,
-  translate: (key: string, ...params: string[]) => string,
+  translate: Translate,
   language = 'en',
 ): SummaryLine[] {
   const texts = filterSummary(state, catalog, actionScope, translate, language);

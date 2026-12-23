@@ -13,6 +13,7 @@
     :title="translate('FeinwerkDataExploration_Filters')"
     :close-label="translate('General_Close')"
     scope-class="fwde-page fwde-filterpanel"
+    :before-escape="closeList"
     @update:open="onPanel"
   >
     <!-- the editor checks the filters itself (decimals included): no browser validation -->
@@ -102,6 +103,11 @@ export default defineComponent({
   },
   methods: {
     translate,
+    /** Escape closes an open list of values first, the panel with its draft only after that */
+    closeList(): boolean {
+      const editor = this.$refs.editor as { closeList?: () => boolean } | undefined;
+      return !!editor && !!editor.closeList && editor.closeList();
+    },
     reset() {
       this.draft = {
         filters: this.state.filters.map((filter) => ({ ...filter })),

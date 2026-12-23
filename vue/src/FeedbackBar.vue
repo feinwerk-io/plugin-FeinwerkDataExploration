@@ -5,7 +5,7 @@
   Feinwerk feedback kit, one compact line: the question with thumbs up and
   down, sent through the plugin's API method sendFeedback (the Matomo server talks to Feinwerk,
   never the browser), and a support link in a new tab. After a vote the thanks takes the place
-  of question and thumbs.
+  of question and thumbs; after a thumb down its last words are the support link.
 -->
 <template>
   <div
@@ -24,7 +24,7 @@
         class="fwde-feedback__thumb"
         :title="label(choice)"
         :aria-label="label(choice)"
-        @click="send(choice)"
+        @click="send(choice, $event)"
       >
         <svg
           viewBox="0 0 24 24"
@@ -40,11 +40,19 @@
     <span
       v-if="feedback.enabled"
       class="fwde-feedback__thanks"
+      :class="{ 'fwde-feedback__thanks--ask': asks }"
       role="status"
-      :title="thanks || undefined"
-    >{{ thanks }}</span>
+      :title="wholeThanks || undefined"
+    >{{ thanks }}<template v-if="asks">{{ ' ' }}<a
+      ref="write"
+      class="fwde-feedback__write"
+      :href="feedback.supportUrl"
+      target="_blank"
+      rel="noopener noreferrer"
+    >{{ tr('FeedbackThanksDownLink') }}</a></template></span>
     <a
-      v-if="feedback.supportUrl"
+      v-if="feedback.supportUrl && !asks"
+      ref="support"
       class="fwde-feedback__support"
       :href="feedback.supportUrl"
       target="_blank"
@@ -114,12 +122,19 @@ export default defineComponent({
     helpPath(): string {
       return HELP_PATH;
     },
+    /** a thumbs down is asked what is missing, only where there is a support link to answer with */
+    asks(): boolean {
+      return this.feedback.enabled && this.vote === 'down' && !!this.feedback.supportUrl;
+    },
     /** after a vote the thanks takes the place of question and thumbs (one line); empty before */
     thanks(): string {
       if (!this.vote) {
         return '';
       }
-      return this.vote === 'up' ? this.tr('FeedbackThanks') : this.tr('FeedbackThanksDown');
+      return this.tr(this.asks ? 'FeedbackThanksDown' : 'FeedbackThanks');
+    },
+    wholeThanks(): string {
+      return this.asks ? `${this.thanks} ${this.tr('FeedbackThanksDownLink')}` : this.thanks;
     },
   },
   methods: {
@@ -129,8 +144,19 @@ export default defineComponent({
     label(choice: Vote): string {
       return choice === 'up' ? this.tr('FeedbackYes') : this.tr('FeedbackNo');
     },
-    send(vote: Vote) {
+    send(vote: Vote, click: MouseEvent) {
       this.vote = vote;
+      // the thumb goes: whoever voted by keyboard (counts no mouse clicks) or screen reader (names
+      // no pointer) goes on at the link to the support, not at the top of the page
+      const byKeyboard = click.detail === 0 || (click as PointerEvent).pointerType === '';
+      if (byKeyboard) {
+        this.$nextTick(() => {
+          const support = (this.$refs.write || this.$refs.support) as HTMLElement | undefined;
+          if (support) {
+            support.focus({ preventScroll: true });
+          }
+        });
+      }
       const storage = browserStorage();
       if (storage) {
         rememberVote(this.topic, this.feedback.version, vote, storage);

@@ -45,7 +45,8 @@ Feinwerk Data Exploration answers them directly from the raw data of your websit
   exact rest on request. Where one visit counts in several rows (for example visits per page URL), a hint says why the rows can add
   up to more than the total.
 - **Honest rates:** a bounce or conversion rate and a change against another period show in grey when fewer than 30
-  visits are behind them, since chance can move such a value a lot; pointing at it names the visits.
+  visits are behind them, since chance can move such a value a lot; pointing at it names the visits, and a link below
+  the table adds them as a column.
 - **Save and share:** save an exploration with its segment, for yourself or (with write access) for everyone who may
   use explorations on the website, open it again from the list at the top of the page, and copy it to your other
   websites (Matomo 5.14 or newer). Administrators of a website manage its shared explorations and can delete them.
@@ -68,7 +69,9 @@ Feinwerk Data Exploration answers them directly from the raw data of your websit
   the total row, the shares while comparing and, in a saved report, the rows above the last level
   count every row, also the hidden ones; a line under the table says so. The filters are edited in
   a panel at the side and run once with "Apply"; the left column lists the applied ones. While you type a value, the
-  panel suggests values from Matomo's reports of the period, the most visited first. A saved exploration stores a
+  panel suggests values from Matomo's reports of the period, the most visited first. Weekday, hour, visitor type,
+  converted, channel type, continent, country and device type also have the conditions "is one of" and "is none of",
+  whose values you tick in a list. A saved exploration stores a
   condition on a translated value (weekday, hour, visitor type, converted, channel type, continent, country, device
   type) as the values it means, so "Wochentag ist Freitag" saved in German reads "Weekday is Friday" for an English
   colleague and gives both the same rows. A text that also means "Unknown", and conditions on language, region and
@@ -158,8 +161,9 @@ have no raw data of their own, so explorations are not offered there.
    explorations** and as the report's help text. Saved explorations open from the list at the top of the left column.
 
 **Comparing:** on **Explorations → Free-form table**, compare a saved segment with the compare icon in the segment
-list, or a period with "Compare to" in the date picker. The block **Compare** at the end of the setup opens both for you
-and lists what you compare, each with a × to take it out again. The table then shows, for each metric, one column for your own
+list, or a period with "Compare to" in the date picker. The block **Compare** at the end of the setup does both: tick a
+saved segment in its list, or open the calendar with "Compare to" already ticked. It lists what you compare, each with
+a × to take it out again. The table then shows, for each metric, one column for your own
 view and one per comparison (up to 4 columns per metric), a total row at the top, the share of each count in its column,
 a bar behind each count (against the largest value of that metric in all its columns), and in period columns the change of your period against that period (for example "+12 %" in the September
 column when October has 12 % more visits). With "Date" as dimension, days line up by position: the first day of your

@@ -12,6 +12,7 @@ namespace Piwik\Plugins\FeinwerkDataExploration\Archive;
 use Piwik\DataTable;
 use Piwik\DataTable\Row;
 use Piwik\Plugins\FeinwerkDataExploration\Engine\ReportLevels;
+use Piwik\Plugins\FeinwerkDataExploration\Engine\Spellings;
 
 /**
  * An archived day as Matomo stores it: first-level rows per value of the first dimension, a sub
@@ -28,20 +29,28 @@ final class DayTree
     /** a row's stored value as the database returned it (the label is its folded form) */
     public const RAW = 'fwde_raw';
 
+    /** between the labels of a path */
+    private const SEPARATOR = "\x1f";
+
     /** each row's level (1: the first dimension), so reading knows which dimension formats a sub table's labels */
     public const LEVEL = 'fwde_level';
 
     /**
      * @param list<list<array<string, mixed>>> $levels the rows of level 1, 2, ... (keys fwde_k1 .. fwde_k{level})
      * @param list<string> $columns the stored columns
+     * @param int $maxRows the row limit of each level's query
      */
-    public static function build(array $levels, array $columns): DataTable
+    public static function build(array $levels, array $columns, int $maxRows): DataTable
     {
         $root = new DataTable();
         $parents = ['' => $root];
+        // whether every row of the levels above is there: only then a row without its upper row is another spelling
+        $complete = true;
         foreach ($levels as $index => $rows) {
             $depth = $index + 1;
             $next = [];
+            $spellings = null;
+            $leftOut = false;
             foreach ($rows as $row) {
                 $path = [];
                 for ($k = 1; $k <= $depth; $k++) {
@@ -49,9 +58,16 @@ final class DayTree
                 }
                 $raw = isset($row['fwde_k' . $depth]) ? (string) $row['fwde_k' . $depth] : null;
                 $label = array_pop($path);
-                $parentKey = implode("\x1f", $path);
-                if (!isset($parents[$parentKey])) {
-                    // a deeper combination whose upper row was cut by the day query's limit
+                $upper = implode(self::SEPARATOR, $path);
+                if (!isset($parents[$upper]) && $complete) {
+                    // the query of the level above may name the same group by a spelling only the database takes for this one
+                    $spellings ??= self::spellings(array_keys($parents));
+                    $upper = (string) ($spellings->find($path) ?? $upper);
+                }
+                $parent = $parents[$upper] ?? null;
+                if ($parent === null) {
+                    // a deeper combination whose upper row was cut by the day query's limit, or fits two of them
+                    $leftOut = true;
                     continue;
                 }
                 $values = ['label' => $label, self::LEVEL => $depth];
@@ -63,7 +79,6 @@ final class DayTree
                     // the spelling shown: the first one Matomo keeps when it adds up days
                     $tableRow->setMetadata(self::RAW, $raw);
                 }
-                $parent = $parents[$parentKey];
                 if ($parent instanceof Row) {
                     $sub = $parent->getSubtable();
                     if (!$sub) {
@@ -74,11 +89,23 @@ final class DayTree
                 } else {
                     $parent->addRow($tableRow);
                 }
-                $next[implode("\x1f", array_merge($path, [$label]))] = $tableRow;
+                $path[] = $label;
+                $next[implode(self::SEPARATOR, $path)] = $tableRow;
             }
             $parents = $next;
+            $complete = $complete && !$leftOut && count($rows) < $maxRows;
         }
         return $root;
+    }
+
+    /** @param list<int|string> $paths the labels of the rows above, joined */
+    private static function spellings(array $paths): Spellings
+    {
+        $spellings = new Spellings();
+        foreach ($paths as $path) {
+            $spellings->add($path, explode(self::SEPARATOR, (string) $path));
+        }
+        return $spellings;
     }
 
     public static function label(mixed $raw): string

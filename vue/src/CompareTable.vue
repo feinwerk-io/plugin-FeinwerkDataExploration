@@ -222,10 +222,11 @@
       v-if="totalsNote"
       class="fwde-table__overcount fwde-table__totals-note"
     >{{ translate('FeinwerkDataExploration_TotalsNumberConditions') }}</p>
-    <p
-      v-if="marksFewVisits"
-      class="fwde-table__overcount fwde-table__few-note"
-    >{{ translate('FeinwerkDataExploration_FewVisitsNote', String(FEW_VISITS)) }}</p>
+    <FewVisitsNote
+      v-if="showsFewNote"
+      :visits-to-add="visitsToAdd"
+      @add="$emit('add-visits')"
+    />
     <p class="fwde-table__footer">
       {{ translate(rowCountKey(dataRows.length), formatNumber(dataRows.length)) }}
       <!-- the row limit, put here by the page -->
@@ -251,7 +252,7 @@ import {
   ComparisonsStoreInstance, Matomo, NumberFormatter, translate,
 } from 'CoreHome';
 import {
-  changeFewVisits, FEW_VISITS, fewVisitsMark, hasFewVisits, rateFewVisits,
+  changeFewVisits, fewVisitsMark, hasFewVisits, rateFewVisits,
 } from './fewVisits';
 import { hasShare } from './metricMeta';
 import { Catalog, ComparisonColumn, ExplorationState } from './types';
@@ -262,6 +263,7 @@ import {
 import { shouldSortClientSide, sortByLabel } from './sorting';
 import DimensionHeading from './DimensionHeading.vue';
 import DimensionValues from './DimensionValues.vue';
+import FewVisitsNote from './FewVisitsNote.vue';
 import RowMenu from './RowMenu.vue';
 import TableScroller from './TableScroller.vue';
 import { roomyAfter, TableLayout } from './scrollEdges';
@@ -305,7 +307,7 @@ export interface HeaderColumn {
  */
 export default defineComponent({
   components: {
-    DimensionHeading, DimensionValues, RowMenu, TableScroller,
+    DimensionHeading, DimensionValues, FewVisitsNote, RowMenu, TableScroller,
   },
   props: {
     /** the total row (fwde_total) first, then the own rows */
@@ -320,12 +322,13 @@ export default defineComponent({
     actionScope: { type: Boolean, required: true },
     currencySymbol: { type: String, required: true },
     visitsLogEnabled: { type: Boolean, default: false },
+    /** the metric the note of the grey values offers to add ('' = none) */
+    visitsToAdd: { type: String, default: '' },
   },
-  emits: ['sort', 'row-filter', 'row-breakdown', 'row-visits', 'full-values'],
+  emits: ['sort', 'row-filter', 'row-breakdown', 'row-visits', 'full-values', 'add-visits'],
   data() {
     return {
       MAX_DIMENSIONS,
-      FEW_VISITS,
       /** two dimensions: the first at its natural width while the table fits */
       roomy: true,
       /** the scroller's last width; a shrunk table tries again only when it widens */
@@ -336,6 +339,8 @@ export default defineComponent({
       holdCut: false,
       /** values opened by a click or tap, by valueCellKey (toggleValue) */
       openValues: {} as Record<string, boolean>,
+      /** the line on grey values stood there last */
+      fewNoted: false,
     };
   },
   mounted() {
@@ -461,6 +466,15 @@ export default defineComponent({
           rateFewVisits(this.total as ResultRow, metric, suffix) !== null
         ))));
     },
+    /** a compared column is still to come (they load one after another, after the own one) */
+    columnsLoading(): boolean {
+      return this.columns.some((column, n) => n > 0 && !this.columnErrors[n]
+        && !this.rows.some((row) => this.state.metrics.some((id) => valueKey(id, n) in row)));
+    },
+    /** the line, which stays while the columns load again: it holds the focus of its own link */
+    showsFewNote(): boolean {
+      return this.marksFewVisits || (this.fewNoted && this.columnsLoading);
+    },
     /** the total row and the shares count the rows a number condition hides: say so */
     totalsNote(): boolean {
       return this.total !== null && hasNumberCondition(this.state.filters);
@@ -493,6 +507,12 @@ export default defineComponent({
     // full values on or off: values opened one by one follow (shortened again)
     'state.fullValues': function fullValuesChanged() {
       this.openValues = {};
+    },
+    showsFewNote: {
+      immediate: true,
+      handler(shown: boolean) {
+        this.fewNoted = shown;
+      },
     },
   },
   methods: {

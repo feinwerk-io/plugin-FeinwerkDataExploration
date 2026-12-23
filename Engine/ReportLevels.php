@@ -24,7 +24,7 @@ use Piwik\Plugins\FeinwerkDataExploration\Definition\ExplorationDefinition;
  *   filters let through (number filters, sorting and the row limit apply to the combinations only). The database
  *   decides which prefixes are one: "Shoes" and "shoes" of one collation group are one value even when two
  *   combinations carry different spellings (a spelling the database matched to an earlier one joins that one; among
- *   earlier spellings the one equal without case and accents is taken).
+ *   earlier spellings the one equal without case and accents is taken, else the only one that fits, Spellings).
  * - With a pivot, every combination holds the exploration's top pivot values (the same for every row, as the page's
  *   columns, a value without data with 0 for counts) and an "Others" row when values were cut and every metric adds
  *   up across them (Matomo's reports show a missing number as 0, so a rest that is not exact gets no row).
@@ -121,24 +121,35 @@ final class ReportLevels
     }
 
     /**
-     * Each prefix's group: its own, or the earlier one the database put it with (it then has no totals of its own).
+     * Each prefix's group: its own, or the earlier one the database put it with (it then has no totals of its own). Where
+     * two earlier ones fit it stays on its own.
      *
      * @param list<list<?string>> $prefixes
      * @return array<int, int> prefix index => index of the prefix that names the group
      */
-    private static function groups(array $prefixes, array $totals): array
+    public static function groups(array $prefixes, array $totals): array
     {
         $groupOf = [];
+        $spelled = [];
+        $open = [];
         foreach ($prefixes as $i => $prefix) {
-            $groupOf[$i] = $i;
+            $folded = serialize(array_map([self::class, 'fold'], $prefix));
             if (isset($totals[$i])) {
-                continue;
+                $spelled[$folded] ??= $i;
+            } elseif (!isset($spelled[$folded])) {
+                $open[$i] = true;
             }
-            foreach ($prefixes as $j => $earlier) {
-                if ($j < $i && isset($totals[$j]) && array_map([self::class, 'fold'], $earlier) === array_map([self::class, 'fold'], $prefix)) {
-                    $groupOf[$i] = $groupOf[$j];
-                    break;
-                }
+            $groupOf[$i] = isset($totals[$i]) ? $i : ($spelled[$folded] ?? $i);
+        }
+        if ($open === []) {
+            return $groupOf;
+        }
+        $spellings = new Spellings();
+        foreach ($prefixes as $i => $prefix) {
+            if (isset($totals[$i])) {
+                $spellings->add($i, $prefix);
+            } elseif (isset($open[$i])) {
+                $groupOf[$i] = (int) ($spellings->find($prefix) ?? $i);
             }
         }
         return $groupOf;

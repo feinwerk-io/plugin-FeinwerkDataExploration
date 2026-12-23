@@ -147,10 +147,11 @@
       v-if="totalsNote"
       class="fwde-table__overcount fwde-table__totals-note"
     >{{ translate('FeinwerkDataExploration_PivotTotalsNumberConditions') }}</p>
-    <p
+    <FewVisitsNote
       v-if="marksFewVisits"
-      class="fwde-table__overcount fwde-table__few-note"
-    >{{ translate('FeinwerkDataExploration_FewVisitsNote', String(FEW_VISITS)) }}</p>
+      :visits-to-add="visitsToAdd"
+      @add="$emit('add-visits')"
+    />
     <p class="fwde-table__footer">
       {{ translate(rowCountKey(dataRows.length), formatNumber(dataRows.length)) }}
       <!-- the row limit, put here by the page -->
@@ -174,7 +175,7 @@
 import { defineComponent, PropType } from 'vue';
 import { Matomo, NumberFormatter, translate } from 'CoreHome';
 import {
-  FEW_VISITS, fewVisitsMark, hasFewVisits, rateFewVisits,
+  fewVisitsMark, hasFewVisits, rateFewVisits,
 } from './fewVisits';
 import { hasShare } from './metricMeta';
 import { Catalog, ExplorationState, OthersState } from './types';
@@ -185,6 +186,7 @@ import {
 import { shouldSortClientSide, sortByLabel } from './sorting';
 import DimensionHeading from './DimensionHeading.vue';
 import DimensionValues from './DimensionValues.vue';
+import FewVisitsNote from './FewVisitsNote.vue';
 import RowMenu from './RowMenu.vue';
 import SummaryRow, { SummaryLayout } from './SummaryRow.vue';
 import TableScroller from './TableScroller.vue';
@@ -219,7 +221,7 @@ export interface Column {
 
 export default defineComponent({
   components: {
-    DimensionHeading, DimensionValues, RowMenu, SummaryRow, TableScroller,
+    DimensionHeading, DimensionValues, FewVisitsNote, RowMenu, SummaryRow, TableScroller,
   },
   props: {
     rows: { type: Array as PropType<ResultRow[]>, required: true },
@@ -229,6 +231,8 @@ export default defineComponent({
     currencySymbol: { type: String, required: true },
     /** Matomo's visits log is on for this site */
     visitsLogEnabled: { type: Boolean, default: false },
+    /** the metric the note of the grey values offers to add ('' = none) */
+    visitsToAdd: { type: String, default: '' },
     /** why no row can be filtered or broken down here (an archived result); '' when rows can */
     filterBlocked: { type: String, default: '' },
     /** rows were cut (row limit reached or a number filter): the exact rest can be asked for */
@@ -244,12 +248,11 @@ export default defineComponent({
   },
   emits: [
     'sort', 'row-filter', 'row-breakdown', 'row-visits', 'others-calculate', 'total-calculate',
-    'full-values',
+    'full-values', 'add-visits',
   ],
   data() {
     return {
       MAX_DIMENSIONS,
-      FEW_VISITS,
       /** two dimensions: the first at its natural width while the table fits */
       roomy: true,
       /** the scroller's last width; a shrunk table tries again only when it widens */
