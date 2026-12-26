@@ -9385,31 +9385,32 @@ function errorText(error) {
   const message = error instanceof Error ? error.message : String(error);
   return external_CoreHome_["Matomo"].helper.htmlDecode(message);
 }
-/** the catalog per website and language, for the life of the browser page */
+/** the answered catalogs per website and language, for the life of the browser page */
 const catalogs = {};
 /**
  * The dimensions and metrics of the website. Matomo creates the page anew for every period,
  * segment or comparison change, while the catalog depends only on website and language: asked
- * once per browser page (a failed answer is asked again next time).
+ * once per browser page. Only an answer is kept, never the request itself: Matomo aborts the
+ * running requests when the page changes, and an aborted request never settles.
  */
 function loadCatalog() {
   const key = `${String(external_CoreHome_["MatomoUrl"].parsed.value.idSite || '')}|${external_CoreHome_["Matomo"].language}`;
-  if (!catalogs[key]) {
-    catalogs[key] = Promise.all([external_CoreHome_["AjaxHelper"].fetch({
-      method: 'FeinwerkDataExploration.getAvailableDimensions',
-      filter_limit: -1
-    }, OPTIONS), external_CoreHome_["AjaxHelper"].fetch({
-      method: 'FeinwerkDataExploration.getAvailableMetrics',
-      filter_limit: -1
-    }, OPTIONS)]).then(([dimensions, metrics]) => ({
+  if (catalogs[key]) {
+    return Promise.resolve(catalogs[key]);
+  }
+  return Promise.all([external_CoreHome_["AjaxHelper"].fetch({
+    method: 'FeinwerkDataExploration.getAvailableDimensions',
+    filter_limit: -1
+  }, OPTIONS), external_CoreHome_["AjaxHelper"].fetch({
+    method: 'FeinwerkDataExploration.getAvailableMetrics',
+    filter_limit: -1
+  }, OPTIONS)]).then(([dimensions, metrics]) => {
+    catalogs[key] = {
       dimensions,
       metrics
-    })).catch(e => {
-      delete catalogs[key];
-      throw e;
-    });
-  }
-  return catalogs[key];
+    };
+    return catalogs[key];
+  });
 }
 /** The visits of the period in the URL, with the limits that apply (for the warnings). */
 function loadPeriodVisits() {

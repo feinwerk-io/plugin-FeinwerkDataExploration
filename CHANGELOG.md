@@ -1,5 +1,10 @@
 # Changelog
 
+## 5.17.1
+
+- "Open in exploration" of a saved report with a segment, and a period or segment changed while the page was still loading, could leave
+  the page at "Loading data..." until the browser page was reloaded (since 5.16.0). The exploration comes up now.
+
 ## 5.17.0
 
 - A filter on the date with a text that is no date ("Date is yesterday") ended in a database error on MySQL 8. It now

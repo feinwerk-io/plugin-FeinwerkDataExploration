@@ -37,30 +37,31 @@ export function errorText(error: unknown): string {
   return Matomo.helper.htmlDecode(message);
 }
 
-/** the catalog per website and language, for the life of the browser page */
-const catalogs: Record<string, Promise<Catalog>> = {};
+/** the answered catalogs per website and language, for the life of the browser page */
+const catalogs: Record<string, Catalog> = {};
 
 /**
  * The dimensions and metrics of the website. Matomo creates the page anew for every period,
  * segment or comparison change, while the catalog depends only on website and language: asked
- * once per browser page (a failed answer is asked again next time).
+ * once per browser page. Only an answer is kept, never the request itself: Matomo aborts the
+ * running requests when the page changes, and an aborted request never settles.
  */
 export function loadCatalog(): Promise<Catalog> {
   const key = `${String(MatomoUrl.parsed.value.idSite || '')}|${Matomo.language}`;
-  if (!catalogs[key]) {
-    catalogs[key] = Promise.all([
-      AjaxHelper.fetch<DimensionInfo[]>({
-        method: 'FeinwerkDataExploration.getAvailableDimensions', filter_limit: -1,
-      }, OPTIONS),
-      AjaxHelper.fetch<MetricInfo[]>({
-        method: 'FeinwerkDataExploration.getAvailableMetrics', filter_limit: -1,
-      }, OPTIONS),
-    ]).then(([dimensions, metrics]) => ({ dimensions, metrics })).catch((e) => {
-      delete catalogs[key];
-      throw e;
-    });
+  if (catalogs[key]) {
+    return Promise.resolve(catalogs[key]);
   }
-  return catalogs[key];
+  return Promise.all([
+    AjaxHelper.fetch<DimensionInfo[]>({
+      method: 'FeinwerkDataExploration.getAvailableDimensions', filter_limit: -1,
+    }, OPTIONS),
+    AjaxHelper.fetch<MetricInfo[]>({
+      method: 'FeinwerkDataExploration.getAvailableMetrics', filter_limit: -1,
+    }, OPTIONS),
+  ]).then(([dimensions, metrics]) => {
+    catalogs[key] = { dimensions, metrics };
+    return catalogs[key];
+  });
 }
 
 export interface PeriodVisits {
