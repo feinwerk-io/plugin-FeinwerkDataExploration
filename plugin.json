@@ -1,7 +1,7 @@
 {
     "name": "FeinwerkDataExploration",
     "description": "Explore your raw data in free tables: up to three dimensions and a pivot, ten metrics, filters, comparisons and saved reports that Matomo archives.",
-    "version": "6.13.0",
+    "version": "6.13.1",
     "theme": false,
     "keywords": [
         "exploration",
