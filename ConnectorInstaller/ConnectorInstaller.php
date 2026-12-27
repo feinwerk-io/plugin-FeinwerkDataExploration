@@ -16,6 +16,7 @@ use Piwik\Piwik;
 use Piwik\Plugin\Dependency;
 use Piwik\Plugin\Manager as PluginManager;
 use Piwik\Plugin\MetadataLoader;
+use Piwik\Plugins\CorePluginsAdmin\PluginInstaller;
 use Piwik\SettingsPiwik;
 use Piwik\Translation\Translator;
 
@@ -233,6 +234,52 @@ final class ConnectorInstaller
         } catch (\Throwable $e) {
             return true;
         }
+    }
+
+    /**
+     * Matomo's installer with a client of its Marketplace that stops when a download brought no file: not every Matomo version
+     * checks that itself.
+     *
+     * @param object|null $client default: Matomo's own client
+     */
+    public static function pluginInstaller(?object $client = null): PluginInstaller
+    {
+        return new PluginInstaller(self::checkedClient($client ?? StaticContainer::get('Piwik\\Plugins\\Marketplace\\Api\\Client')));
+    }
+
+    /** Stands in for Matomo's client of its Marketplace: a download without a file is an error. */
+    private static function checkedClient(object $client): object
+    {
+        return new class ($client) {
+            private object $client;
+
+            public function __construct(object $client)
+            {
+                $this->client = $client;
+            }
+
+            /** @param string $name */
+            public function download($name): string
+            {
+                $file = $this->client->download($name);
+                if (!is_string($file) || !is_file($file)) {
+                    throw new \RuntimeException(Piwik::translate('General_DownloadFail_HttpRequestFail'));
+                }
+
+                return $file;
+            }
+
+            /**
+             * Everything else is up to Matomo's client.
+             *
+             * @param array<int, mixed> $arguments
+             * @return mixed
+             */
+            public function __call(string $method, array $arguments)
+            {
+                return $this->client->$method(...$arguments);
+            }
+        };
     }
 
     /**

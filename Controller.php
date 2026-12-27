@@ -275,7 +275,7 @@ class Controller extends \Piwik\Plugin\Controller
         $result = ConnectorInstaller::run(
             ConnectorInstaller::usableFiles($env),
             static function (): void {
-                (new \Piwik\Plugins\CorePluginsAdmin\PluginInstaller())->installOrUpdatePluginFromMarketplace(ConnectorInstaller::CONNECTOR);
+                ConnectorInstaller::pluginInstaller()->installOrUpdatePluginFromMarketplace(ConnectorInstaller::CONNECTOR);
             },
             static function (): void {
                 PluginManager::getInstance()->activatePlugin(ConnectorInstaller::CONNECTOR);
