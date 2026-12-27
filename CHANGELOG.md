@@ -1,5 +1,9 @@
 # Changelog
 
+## 5.17.2
+
+- Installing the Feinwerk Connector from the plugin: when the download brings no file, the installation stops with a message.
+
 ## 5.17.1
 
 - "Open in exploration" of a saved report with a segment, and a period or segment changed while the page was still loading, could leave
