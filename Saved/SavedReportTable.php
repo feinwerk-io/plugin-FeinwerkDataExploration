@@ -10,6 +10,7 @@
 namespace Piwik\Plugins\FeinwerkDataExploration\Saved;
 
 use Piwik\Cache;
+use Piwik\Container\StaticContainer;
 use Piwik\DataTable;
 use Piwik\DataTable\Row;
 use Piwik\Period;
@@ -21,8 +22,10 @@ use Piwik\Site;
 use Piwik\Plugins\FeinwerkDataExploration\Archive\ArchivedExploration;
 use Piwik\Plugins\FeinwerkDataExploration\Archive\ArchivedReportReader;
 use Piwik\Plugins\FeinwerkDataExploration\Archive\CombinationReader;
+use Piwik\Plugins\FeinwerkDataExploration\Archive\ArchiveMemoryLimit;
 use Piwik\Plugins\FeinwerkDataExploration\Archive\ArchiveSettings;
 use Piwik\Plugins\FeinwerkDataExploration\Archive\HistoryQueue;
+use Piwik\Plugins\FeinwerkDataExploration\Archive\KeptDays;
 use Piwik\Plugins\FeinwerkDataExploration\Catalog\DimensionCatalog;
 use Piwik\Plugins\FeinwerkDataExploration\Catalog\MetricCatalog;
 use Piwik\Plugins\FeinwerkDataExploration\Definition\ExplorationDefinition;
@@ -36,13 +39,18 @@ use Piwik\Plugins\FeinwerkDataExploration\Engine\LazySlot;
 use Piwik\Plugins\FeinwerkDataExploration\Engine\Limits;
 use Piwik\Plugins\FeinwerkDataExploration\Engine\LimitsProvider;
 use Piwik\Plugins\FeinwerkDataExploration\Engine\ReportLevels;
+use Piwik\Plugins\FeinwerkDataExploration\Engine\VisitsLog;
+use Piwik\Plugins\FeinwerkDataExploration\Engine\WholeVisits;
+use Piwik\Plugins\FeinwerkDataExploration\Fast\FastPath;
+use Piwik\Plugins\FeinwerkDataExploration\Fast\FastSources;
+use Piwik\Plugins\FeinwerkDataExploration\Fast\NotFast;
 use Piwik\Plugins\FeinwerkDataExploration\Query\ExplorationQueryBuilder;
 use Piwik\Plugins\FeinwerkDataExploration\Query\QueryRunner;
 use Piwik\Plugins\FeinwerkDataExploration\SavedReport\SavedReportMetric;
 
 /**
  * The table of a saved exploration as a Matomo report (saved reports). One dimension without a pivot: the
- * explored table. Otherwise one level per row dimension and one for the pivot (ReportLevels, up to four): the first
+ * explored table. Otherwise one level per row dimension and one for the pivot (ReportLevels): the first
  * level's values with their totals over what the text filters let through, in the order of the explored combinations,
  * each with a sub table id from its value path (subtableId()); idSubtable returns that value's next level from the
  * same (cached) result. Each column says how Matomo may combine it in an "Others" row or a total: summed where the
@@ -60,11 +68,26 @@ final class SavedReportTable
     /** Table metadata: the metrics an archived table leaves out because they cannot be added up across days. */
     public const LEFT_OUT = 'fwde_left_out';
 
-    /** Table metadata of an archived table: a part of the period was too large to add up within PHP's memory_limit. */
+    /** Table metadata of an archived table: a part of the period was too large to add up within the memory allowed. */
     public const MEMORY_REFUSED = 'fwde_archive_memory';
+
+    /** Table metadata beside MEMORY_REFUSED: only the sum of the days kept in the earlier way of counting was refused, in this request. */
+    public const EARLIER_REFUSED = 'fwde_earlier_memory';
 
     /** Table metadata of an incomplete archived table: the period, date and segment of the archive that answered. */
     public const ARCHIVE_SOURCE = 'fwde_archive_source';
+
+    /**
+     * Table metadata (true): answered from the archive with days that are stored only as they were counted before whole
+     * visits counted (Archive/KeptDays.php), for a period that has more of them than days counted the new way.
+     */
+    public const EARLIER_COUNTING = 'fwde_earlier_counting';
+
+    /**
+     * Table metadata of a report calculated from the raw data whose exploration can have days stored in the earlier way of
+     * counting: the request's segment, which decides what is stored.
+     */
+    public const LIVE_SEGMENT = 'fwde_live_segment';
 
     /** table metadata: answered live because the archive does not hold the request's segment (no history comes for it) */
     public const SEGMENT_NOT_ARCHIVED = 'fwde_segment_not_archived';
@@ -79,7 +102,37 @@ final class SavedReportTable
      */
     public const ROWS_LEFT_OUT = 'fwde_rows_left_out';
 
+    /**
+     * Table metadata: the exploration's own segment for the visits log of the rows, which then carry their own segment alone
+     * (VisitsLog): the report's view hands it to Matomo's row action.
+     */
+    public const LOG_SEGMENT = 'fwde_log_segment';
+
+    /** Table metadata: answered from the fast copy, which has everything up to this time (UTC, ISO 8601) */
+    public const AS_OF = FastPath::AS_OF;
+
     private const LIVE = 'live';
+    private const FAST = 'fast';
+
+    /**
+     * The first sub table id of a value path (subtableId()). The archive has ids of its own, Matomo's numbers of the
+     * stored tables, which are far smaller: an id says which of the two has its rows. The days kept in the earlier way
+     * of counting have the ids above both (KeptPeriod::idOf), from FIRST_KEPT_ID on: an opened row stays with them,
+     * whatever Matomo archives meanwhile.
+     */
+    private const FIRST_PATH_ID = 0x40000000;
+    private const FIRST_KEPT_ID = 0x80000000;
+
+    /** seconds a busy copy is left alone while the archive answers */
+    private const BUSY_TTL = 60;
+    /** how long a question that took the copy too long, or more memory than it has, is not repeated for a page */
+    private const TOO_SLOW_TTL = 300;
+    private const BUSY = 'busy';
+    private const TOO_SLOW = 'too_slow';
+    private const TOO_LARGE = 'too_large';
+
+    /** the most days of a KPI card's run of days from the fast copy */
+    private const MAX_CARD_DAYS = 366;
 
     /** while set, a saved exploration answers only from its archive (ArchivedResult: never a second live run) */
     private static bool $archiveOnly = false;
@@ -104,6 +157,12 @@ final class SavedReportTable
         }
     }
 
+    /** Whether archiveOnly() runs. */
+    public static function isArchiveOnly(): bool
+    {
+        return self::$archiveOnly;
+    }
+
     private const FROM_ARCHIVE = 'archive';
 
     public function __construct(
@@ -116,27 +175,42 @@ final class SavedReportTable
     }
 
     /**
+     * Under the limits of the fast copy (Limits::fast) the report comes from there, else from the archive or live from
+     * Matomo's tables.
+     *
      * @param string $savedSegment the exploration's own segment; the request's narrows it (both apply), and a row's
      *                             visitor log keeps it
      * @param int $idSubtable 0 for the report, else the sub table id of a row with a next level
-     * @param bool $flat an archived report with every level loaded (its sub tables are not asked for one by one)
+     * @param bool $flat a report of the archive or the fast copy with every level loaded (its sub tables are not asked
+     *                   for one by one)
      * @param KpiCardSettings|null $card a KPI card: one row with its metric for the period, or one table per day for a
      *                                   run of days (period day with a date range or lastN)
+     * @throws NotFast when the fast copy has no answer, or the archive has a better one
      */
     public function build(int $idSite, string $period, string $date, ExplorationDefinition $definition, string $savedSegment, string $requestSegment, int $idSubtable = 0, ?KpiCardSettings $card = null, ?ArchivedExploration $archived = null, ?ArchivedReportReader $reader = null, bool $flat = false): DataTable\DataTableInterface
     {
         $segment = self::segment($savedSegment, $requestSegment);
         if ($card !== null) {
-            return $this->card($idSite, $period, $date, $definition->withoutPivot(), $segment, $card->metric);
+            $tables = $this->card($idSite, $period, $date, $definition->withoutPivot(), $segment, $card->metric);
+            $this->withAsOf($tables);
+            return $tables;
         }
-        // the source that answered this period lately (live or archive): every level follows it, because the sub table
-        // ids of the two differ, and a refused live run is not tried again while its result would still be fresh
-        $sourceKey = $archived !== null && !Period::isMultiplePeriod($date, $period) ? self::sourceKey($idSite, $period, $date, $archived, $requestSegment) : null;
+        $archived = $archived?->under($requestSegment);
+        // the source that answered this period lately: the next levels follow a live one, and a refused live run is not
+        // tried again while its result would still be fresh. An exploration that is not archived has more than one source
+        // only on a Matomo with a fast copy
+        $question = $archived !== null ? $archived->recordName() : json_encode([$definition->normalized(), $savedSegment]);
+        $sourceKey = ($archived !== null || self::canBeFast()) && !Period::isMultiplePeriod($date, $period)
+            ? self::sourceKey($idSite, $period, $date, $question, $requestSegment) : null;
         $picked = $sourceKey !== null ? Cache::getLazyCache()->fetch($sourceKey) : false;
         if ($archived !== null) {
             // browser archiving in this request builds this exploration's days whatever the time budget
             BrowserBudget::markReading($archived->idSaved);
         }
+        if ($this->limits->fast !== null) {
+            return $this->fromCopy($idSite, $period, $date, $definition, $savedSegment, $requestSegment, $idSubtable, $archived, $reader, $flat, $sourceKey, $picked === self::LIVE);
+        }
+        $isPath = self::isPathId($idSubtable);
         if (self::$archiveOnly) {
             PeriodGuard::checkRequest($period, $date);
             if ($archived === null) {
@@ -150,7 +224,8 @@ final class SavedReportTable
                 // a period of the days every website gets that the archive holds no day of: the page's own refusal
                 // (time limit, busy) says more than an empty archive; a longer period shows the archive's notes
                 if ($reader->source($archived, $period, $date, trim($requestSegment))[2] <= 0
-                    && self::periodDays($idSite, $period, $date) <= $this->limits->maxDays) {
+                    && self::periodDays($idSite, $period, $date) <= $this->limits->maxDays
+                    && $this->keptDays()->find($archived, $period, $date, $requestSegment) === null) {
                     // not a day of it yet: "not ready" while the history will reach it, else not archived
                     if (self::archiveWillHold($idSite, $period, $date, $requestSegment, $archived)) {
                         throw new SavedReportUnavailable('FeinwerkDataExploration_ArchiveNotReady', [], 503);
@@ -159,24 +234,16 @@ final class SavedReportTable
                 }
                 return $this->fromArchive($idSite, $period, $date, $definition, $savedSegment, $requestSegment, $idSubtable, $archived, $reader, $flat);
             }
-            if ($picked === self::FROM_ARCHIVE || ($picked !== self::LIVE && !self::servesLive($idSite, $period, $date, $archived, $reader, $requestSegment, $this->limits, $this->readsOnlyVisits($idSite, $definition, $segment)))) {
+            if (!$isPath && ($idSubtable > 0 || $picked === self::FROM_ARCHIVE || self::leavesTheCopyAlone($sourceKey)
+                || ($picked !== self::LIVE && (!self::servesLive($idSite, $period, $date, $archived, $reader, $requestSegment, $this->limits, $this->readsOnlyVisits($idSite, $definition, $segment))
+                    || self::archiveHasMore($reader, $archived, $period, $date, $requestSegment)
+                    || $this->keptDays()->insteadOfRawData($archived, $period, $date, $requestSegment) !== null)))) {
                 $this->pick($sourceKey, self::FROM_ARCHIVE, $idSite, $period, $date);
                 return $this->fromArchive($idSite, $period, $date, $definition, $savedSegment, $requestSegment, $idSubtable, $archived, $reader, $flat);
             }
         }
         try {
-            if (count($definition->dimensionIds) < 2 && $definition->pivot === null) {
-                $table = $this->explorer->explore($idSite, $period, $date, $definition, $segment);
-                $combinations = $table->getRowsCount();
-                // what the page reads beside its rows; an API client's CSV of the report would show it as a column
-                foreach ($table->getRows() as $row) {
-                    $row->deleteMetadata(ExplorationQueryBuilder::VISITS);
-                }
-            } else {
-                $tree = $this->levels->tree($idSite, $period, $date, $definition, $segment);
-                $combinations = self::combinations($tree, count($definition->dimensionIds));
-                $table = self::level($tree, $idSubtable);
-            }
+            [$table, $combinations] = $this->compute($idSite, $period, $date, $definition, $segment, $idSubtable, false);
         } catch (ExplorationException $e) {
             // refused (time limit, too many visits, every slot busy): the archive answers the report with the days it
             // holds; a row's next level asked with a live sub table id cannot be found in the archive, so it says so
@@ -184,19 +251,147 @@ final class SavedReportTable
                 throw $e;
             }
             $source = $reader->source($archived, $period, $date, trim($requestSegment));
-            if ($source[2] > 0) {
+            $isBusy = $e->getTranslationKey() === 'FeinwerkDataExploration_ErrorBusy';
+            // a busy server is asked again: the days kept in the earlier way stand in only for a run that will not get further
+            if ($source[2] > 0 || (!$isBusy && $this->keptDays()->find($archived, $period, $date, $requestSegment) !== null)) {
                 $this->pick($sourceKey, self::FROM_ARCHIVE, $idSite, $period, $date);
                 return $this->fromArchive($idSite, $period, $date, $definition, $savedSegment, $requestSegment, $idSubtable, $archived, $reader, $flat);
             }
-            // a period too large to add up within PHP's memory_limit will not be "ready" later either: the refusal stays
-            if ($e->getTranslationKey() === 'FeinwerkDataExploration_ErrorBusy' || (int) ($source[4] ?? 0) > 0
+            // a period too large to add up within the memory allowed will not be "ready" later either: the refusal stays
+            if ($isBusy || (int) ($source[4] ?? 0) > 0
                 || !self::archiveWillHold($idSite, $period, $date, $requestSegment, $archived)) {
                 throw $e;
             }
             throw new SavedReportUnavailable('FeinwerkDataExploration_ArchiveNotReady', [], 503);
         }
         $this->pick($sourceKey, self::LIVE, $idSite, $period, $date);
-        $this->prefixRowSegments($table, $savedSegment);
+        return $this->finished($table, $combinations, $idSite, $period, $date, $definition, $savedSegment, $requestSegment, $archived);
+    }
+
+    /**
+     * The report from the fast copy, first level or the next one of a row of the same value path (its ids are those of a
+     * live report). The archive goes first where it has days the raw data no longer has and more days in all, and for
+     * the rows below one of its own; it stands in for a copy that is busy or too slow, and the copy is then left alone for
+     * a while. Where nothing stands in, a page seen again neither waits for a busy copy again nor repeats a question that took too long.
+     *
+     * @throws NotFast where the archive or Matomo's tables answer instead
+     */
+    private function fromCopy(int $idSite, string $period, string $date, ExplorationDefinition $definition, string $savedSegment, string $requestSegment, int $idSubtable, ?ArchivedExploration $archived, ?ArchivedReportReader $reader, bool $flat, ?string $sourceKey, bool $isLive): DataTable
+    {
+        if ($sourceKey === null) {
+            $archived = null;
+        }
+        if ($idSubtable > 0 ? $isLive || ($archived !== null && !self::isPathId($idSubtable)) : self::leavesTheCopyAlone($sourceKey)) {
+            throw new NotFast(NotFast::REFUSED);
+        }
+        // the rows of an archived exploration have a memory of their own: the archive answers the report, but no row of the copy
+        $refusedKey = $sourceKey === null ? null : $sourceKey . '_refused' . ($archived !== null && $idSubtable > 0 ? '_row' : '');
+        // a scheduler run asks and waits anew: Matomo's e-mail drops a report that fails
+        $refusedLately = $refusedKey === null || ReportVisibility::currentContext()['runningTask'] ? false : Cache::getLazyCache()->fetch($refusedKey);
+        if ($refusedLately === self::TOO_SLOW) {
+            throw new ExplorationException('FeinwerkDataExploration_ErrorFastTimeout', [$this->limits->timeoutSeconds], 503);
+        }
+        if ($refusedLately === self::TOO_LARGE) {
+            throw new ExplorationException('FeinwerkDataExploration_ErrorFastMemory', [], 503);
+        }
+        if ($refusedLately === self::BUSY) {
+            $this->limits->fast?->withoutWaiting();
+        }
+        if ($archived !== null && $idSubtable <= 0) {
+            $reader ??= new ArchivedReportReader($this->dimensions, ReportVisibility::currentContext()['runningTask']);
+            try {
+                $archiveHasMore = $reader->outlivesRawData($archived, $period, $date, trim($requestSegment))
+                    || $this->keptDays()->insteadOfCopy($this->limits, $archived, $period, $date, $requestSegment) !== null;
+            } catch (\Throwable $e) {
+                // not known, e.g. the time limit of the check: as without a copy
+                $archiveHasMore = true;
+                FastPath::log('whether days of the report have lost their raw data is not known, so its archive answers', $e);
+            }
+            if ($archiveHasMore) {
+                throw new NotFast(NotFast::REFUSED);
+            }
+        }
+        try {
+            [$table, $combinations] = $this->compute($idSite, $period, $date, $definition, self::segment($savedSegment, $requestSegment), $idSubtable, $flat);
+        } catch (ExplorationException $e) {
+            $isBusy = $e->getTranslationKey() === 'FeinwerkDataExploration_ErrorBusy';
+            if ($archived === null || $idSubtable > 0 || $reader === null || !self::isRefusal($e)
+                || ($reader->source($archived, $period, $date, trim($requestSegment))[2] <= 0
+                    && ($isBusy || $this->keptDays()->find($archived, $period, $date, $requestSegment) === null))) {
+                if ($refusedKey !== null && self::isRefusal($e)) {
+                    $why = $e->getTranslationKey() === 'FeinwerkDataExploration_ErrorFastMemory' ? self::TOO_LARGE : self::TOO_SLOW;
+                    Cache::getLazyCache()->save($refusedKey, $isBusy ? self::BUSY : $why, $isBusy ? self::BUSY_TTL : self::TOO_SLOW_TTL);
+                }
+                throw $e;
+            }
+            $ttl = $isBusy ? self::BUSY_TTL : ExplorationWindow::for($idSite, $period, $date, $this->limits)->cacheTtl();
+            Cache::getLazyCache()->save($sourceKey . '_copy', self::FROM_ARCHIVE, $ttl);
+            throw new NotFast(NotFast::REFUSED, '', $e);
+        }
+        $this->pick($sourceKey, self::FAST, $idSite, $period, $date);
+        $this->withAsOf($table);
+        return $this->finished($table, $combinations, $idSite, $period, $date, $definition, $savedSegment, $requestSegment, $archived);
+    }
+
+    /** Whether the copy was busy or too slow for this period lately and the archive answered instead. */
+    private static function leavesTheCopyAlone(?string $sourceKey): bool
+    {
+        return $sourceKey !== null && Cache::getLazyCache()->fetch($sourceKey . '_copy') === self::FROM_ARCHIVE;
+    }
+
+    /** The time up to which the copy had everything, on every table of its answer. */
+    private function withAsOf(DataTable\DataTableInterface $tables): void
+    {
+        $asOf = FastPath::asOf($this->limits);
+        if ($asOf !== null) {
+            $tables->filter(static function (DataTable $table) use ($asOf): void {
+                $table->setMetadata(self::AS_OF, $asOf);
+            });
+        }
+    }
+
+    /**
+     * The asked level from the raw data (Matomo's tables or the fast copy, as the limits say) and the number of
+     * combinations of the row dimensions.
+     *
+     * @return array{0: DataTable, 1: int}
+     * @throws NotFast for a row the copy does not have: Matomo's tables may know it by another spelling of its name
+     * @throws ExplorationException the engine's refusals; 404 for a row that is gone
+     */
+    private function compute(int $idSite, string $period, string $date, ExplorationDefinition $definition, string $segment, int $idSubtable, bool $flat): array
+    {
+        if (count($definition->dimensionIds) < 2 && $definition->pivot === null) {
+            $table = $this->explorer->explore($idSite, $period, $date, $definition, $segment);
+            // what the page reads beside its rows; an API client's CSV of the report would show it as a column
+            foreach ($table->getRows() as $row) {
+                $row->deleteMetadata(ExplorationQueryBuilder::VISITS);
+                $row->deleteMetadata(VisitsLog::MARK);
+            }
+            return [$table, $table->getRowsCount()];
+        }
+        $tree = $this->levels->tree($idSite, $period, $date, $definition, $segment);
+        $level = self::level($tree, $idSubtable, $flat);
+        if ($level === null && self::canBeFast()) {
+            // calculated again since the report was loaded, now by the other source
+            $gone = new ExplorationException('FeinwerkDataExploration_ErrorRowGone', [], 404);
+            throw $this->limits->fast !== null && !$definition->needsFastData() ? new NotFast(NotFast::REFUSED, '', $gone) : $gone;
+        }
+        return [$level ?? self::table([], [], $flat), self::combinations($tree, count($definition->dimensionIds))];
+    }
+
+    /** Whether this Matomo has a fast copy at all, so a report can come from it or from Matomo's tables. */
+    private static function canBeFast(): bool
+    {
+        return StaticContainer::get(FastSources::class)->exist();
+    }
+
+    /** The table as Matomo's report needs it: the rows' segments, how columns combine, what it leaves out. */
+    private function finished(DataTable $table, int $combinations, int $idSite, string $period, string $date, ExplorationDefinition $definition, string $savedSegment, string $requestSegment, ?ArchivedExploration $archived): DataTable
+    {
+        if ($archived?->earlier() !== null) {
+            $table->setMetadata(self::LIVE_SEGMENT, trim($requestSegment));
+        }
+        $this->setRowSegments($table, $idSite, $definition, $savedSegment, $requestSegment);
         $this->decorate($table, $idSite, PeriodFactory::makePeriodFromQueryParams(Site::getTimezoneFor($idSite), $period, $date), $definition, $definition->metricIds);
         $this->markNumberConditions($table, $definition);
         // as many combinations as the limit allows: there may be more
@@ -214,11 +409,13 @@ final class SavedReportTable
     }
 
     /**
-     * The cache key of the source that answered an archived exploration's period, per version and request segment. It
+     * The cache key of the source that answered an exploration's period, per version and request segment. It
      * names the period's first and last day, not the date as asked: Matomo loads the rows of a flat report with the
      * period's first day as the date ("2026-11-01" for a monthly e-mail's "2026-11-09").
+     *
+     * @param string $question the exploration in its version
      */
-    private static function sourceKey(int $idSite, string $period, string $date, ArchivedExploration $archived, string $requestSegment): string
+    private static function sourceKey(int $idSite, string $period, string $date, string $question, string $requestSegment): string
     {
         try {
             $built = PeriodFactory::makePeriodFromQueryParams(Site::getTimezoneFor($idSite), $period, $date);
@@ -226,7 +423,7 @@ final class SavedReportTable
         } catch (\Throwable $e) {
             $span = $date;
         }
-        return 'fwde_report_source_' . md5(implode('|', [$idSite, $period, $span, $archived->recordName(), trim($requestSegment)]));
+        return 'fwde_report_source_' . md5(implode('|', [$idSite, $period, $span, $question, trim($requestSegment)]));
     }
 
     /** remembers the source as long as a live result of the period stays fresh */
@@ -249,34 +446,88 @@ final class SavedReportTable
      * more (ArchivedReportReader::source()). Its metadata says what answered and what it lacks: ARCHIVE_SOURCE, the archive
      * that answered (the report's notes read its days), `fwde_archive_coverage` [covered, needed] when it holds fewer
      * days with visits than the period has, LEFT_OUT the metrics it cannot add up across days (unique visitors) outside
-     * a day.
+     * a day. The days kept in the earlier way of counting stand in where KeptDays::areShown says so
+     * (EARLIER_COUNTING), and so do the rows below one of theirs.
      */
     private function fromArchive(int $idSite, string $period, string $date, ExplorationDefinition $definition, string $savedSegment, string $requestSegment, int $idSubtable, ArchivedExploration $archived, ArchivedReportReader $reader, bool $flat = false): DataTable
     {
-        $source = $reader->source($archived, $period, $date, trim($requestSegment));
-        [$fromPeriod, $fromDate, $covered, $needed] = $source;
+        $isKeptRow = $idSubtable >= self::FIRST_KEPT_ID;
+        // a row of kept days asks nothing of the archive counted the new way
+        $source = $isKeptRow ? [$period, $date, 0, 0, 0] : $reader->source($archived, $period, $date, trim($requestSegment));
+        $kept = $isKeptRow || $idSubtable <= 0 ? $this->keptDays()->find($archived, $period, $date, $requestSegment, $isKeptRow, $source[2], $source[3]) : null;
+        $number = $isKeptRow ? $kept?->numberOf($idSubtable - self::FIRST_KEPT_ID) : $idSubtable;
+        if ($number === null) {
+            throw new ExplorationException('FeinwerkDataExploration_ErrorRowGone', [], 404);
+        }
         // flat, every level comes with the first one: Matomo's flattener would ask this report for each row's next level
         $levels = count($definition->dimensionIds) + ($definition->pivot !== null ? 1 : 0);
-        $table = $flat && $idSubtable <= 0 && $levels > 1
-            ? (new CombinationReader($this->dimensions))->tree($archived, $fromPeriod, $fromDate, trim($requestSegment))
-            : $reader->read($archived, $fromPeriod, $fromDate, trim($requestSegment), $idSubtable, $archived->readFilters());
+        $read = fn (ArchivedExploration $of, ArchivedReportReader $reader, CombinationReader $combinations, string $fromPeriod, string $fromDate): DataTable => $flat && $idSubtable <= 0 && $levels > 1
+            ? $combinations->tree($of, $fromPeriod, $fromDate, trim($requestSegment))
+            : $reader->read($of, $fromPeriod, $fromDate, trim($requestSegment), $number, $of->readFilters());
+        $table = null;
+        $isKeptRefused = false;
+        if ($kept !== null) {
+            try {
+                $table = $read($kept->exploration, $kept->reader($this->dimensions), $kept->combinations($this->dimensions), $period, $date);
+                $source = [$period, $date, $kept->covered, $kept->needed, 0];
+                foreach ($table->getRows() as $row) {
+                    if ($row->getSubtable() === false && $row->getIdSubDataTable()) {
+                        $id = $kept->idOf(abs((int) $row->getIdSubDataTable()));
+                        $id === null ? $row->removeSubtable() : $row->setNonLoadedSubtableId(self::FIRST_KEPT_ID + $id);
+                    }
+                }
+                $table->setMetadata(self::EARLIER_COUNTING, true);
+            } catch (ArchiveMemoryLimit $e) {
+                $isKeptRefused = true;
+            }
+        }
+        [$fromPeriod, $fromDate, $covered, $needed] = $source;
+        $table ??= $isKeptRow ? new DataTable() : $read($archived, $reader, new CombinationReader($this->dimensions), $fromPeriod, $fromDate);
         $table->setMetadata('fwde_archived', true);
         // the archive that answered, so the report's notes can name the days it lacks or built from incomplete raw data
         $table->setMetadata(self::ARCHIVE_SOURCE, [$fromPeriod, $fromDate, trim($requestSegment)]);
         if ($covered < $needed) {
             $table->setMetadata('fwde_archive_coverage', [$covered, $needed]);
         }
-        if ((int) ($source[4] ?? 0) > 0) {
+        $isRefused = (int) ($source[4] ?? 0) > 0;
+        if ($isRefused || $isKeptRefused) {
             $table->setMetadata(self::MEMORY_REFUSED, true);
+            // refused while archiving too: archived again, the days counted the new way are the better answer
+            $table->setMetadata(self::EARLIER_REFUSED, !$isRefused);
         }
         $leftOut = $fromPeriod === 'day' ? [] : $archived->distinctMetrics();
         if ($leftOut !== []) {
             $table->setMetadata(self::LEFT_OUT, $leftOut);
         }
-        $this->prefixRowSegments($table, $savedSegment);
+        $this->setRowSegments($table, $idSite, $definition, $savedSegment, $requestSegment);
         $this->decorate($table, $idSite, PeriodFactory::makePeriodFromQueryParams(Site::getTimezoneFor($idSite), $period, $date), $definition, $definition->metricIds);
         $this->markNumberConditions($table, $definition);
         return $table;
+    }
+
+    /**
+     * Whether the report of a period shows days kept in the earlier way of counting: as its first level was answered lately,
+     * else as it would be now.
+     *
+     * @param ArchivedExploration $archived for the request's segment (ArchivedExploration::under)
+     */
+    public static function showsKeptDays(ArchivedExploration $archived, string $period, string $date, string $requestSegment): bool
+    {
+        $picked = Cache::getLazyCache()->fetch(self::sourceKey($archived->idSite, $period, $date, $archived->recordName(), $requestSegment));
+        if ($picked === self::LIVE || $picked === self::FAST) {
+            return false;
+        }
+        $kept = StaticContainer::get(KeptDays::class);
+        $limits = (new LimitsProvider())->get();
+        // a period that only the archive can answer has no source to remember (pick)
+        return ($picked === self::FROM_ARCHIVE || !self::servesLive($archived->idSite, $period, $date, $archived, new ArchivedReportReader(), $requestSegment, $limits)
+            ? $kept->find($archived, $period, $date, $requestSegment)
+            : $kept->insteadOfCopy($limits, $archived, $period, $date, $requestSegment)) !== null;
+    }
+
+    private function keptDays(): KeptDays
+    {
+        return StaticContainer::get(KeptDays::class);
     }
 
     /**
@@ -306,12 +557,37 @@ final class SavedReportTable
         }
     }
 
+    /**
+     * Whether the archive has more of a period it does not hold completely than the raw data, whose first days Matomo has
+     * deleted: calculated from the raw data, the report would lose its days one by one.
+     */
+    private static function archiveHasMore(ArchivedReportReader $reader, ArchivedExploration $archived, string $period, string $date, string $requestSegment): bool
+    {
+        try {
+            return $reader->outlivesRawData($archived, $period, $date, trim($requestSegment));
+        } catch (\Throwable $e) {
+            // not known, e.g. the time limit of the check: as if nothing were lost
+            return false;
+        }
+    }
+
+    /**
+     * Whether the report has more days of a period than the raw data still has, so that the exploration page, which calculates
+     * from it, shows lower figures than the report: from its archive, or from the days kept in the earlier way of counting.
+     */
+    public static function reportHasMore(ArchivedExploration $archived, string $period, string $date, Limits $limits): bool
+    {
+        $archived = $archived->under('');
+        return self::archiveHasMore(new ArchivedReportReader(), $archived, $period, $date, '')
+            || StaticContainer::get(KeptDays::class)->insteadOfCopy($limits, $archived, $period, $date, '') !== null;
+    }
+
     /** a live run stopped to protect the instance, which the archive can stand in for */
     private static function isRefusal(ExplorationException $e): bool
     {
         $key = (string) preg_replace('/SuperUser$/', '', $e->getTranslationKey());
-        return in_array($key, ['FeinwerkDataExploration_ErrorTimeout', 'FeinwerkDataExploration_ErrorTooManyVisits',
-            'FeinwerkDataExploration_ErrorLongPeriodTooManyVisits', 'FeinwerkDataExploration_ErrorBusy'], true);
+        return in_array($key, ['FeinwerkDataExploration_ErrorTimeout', 'FeinwerkDataExploration_ErrorFastTimeout', 'FeinwerkDataExploration_ErrorFastMemory',
+            'FeinwerkDataExploration_ErrorTooManyVisits', 'FeinwerkDataExploration_ErrorLongPeriodTooManyVisits', 'FeinwerkDataExploration_ErrorBusy'], true);
     }
 
     /**
@@ -357,6 +633,16 @@ final class SavedReportTable
             return false;
         }
         return $covered <= 0 || !self::hasManyVisits($idSite, $period, $date, $limits, $threshold);
+    }
+
+    /**
+     * Whether a period is not calculated from Matomo's own tables although its days are all there: it is too long, or longer than
+     * maxDays days with more visits than such periods allow. Reads no archive, so a range of days is not added up for the answer.
+     */
+    public static function isTooLargeForRawData(int $idSite, string $period, string $date, Limits $limits): bool
+    {
+        $days = self::periodDays($idSite, $period, $date);
+        return $days > $limits->allowedDays() || ($days > $limits->maxDays && self::hasManyVisits($idSite, $period, $date, $limits, $limits->visitThreshold(true)));
     }
 
     /**
@@ -433,6 +719,9 @@ final class SavedReportTable
         try {
             if ($period === 'day' && Period::isMultiplePeriod($date, $period)) {
                 $window = ExplorationWindow::for($idSite, 'range', $date, $limits);
+                if ($limits->fast !== null && $window->lastDay >= date('Y-m-d', strtotime($window->firstDay . ' +' . self::MAX_CARD_DAYS . ' days'))) {
+                    throw new NotFast(NotFast::REFUSED);
+                }
                 $byDay = [];
                 foreach ($this->explorer->fetchRows($idSite, $window, $definition, $dimensions, $segment, $slot, null, true, $this->dimensions->get($idSite, 'date')) as $row) {
                     $byDay[(string) $row['fwde_t']] = $row;
@@ -502,20 +791,46 @@ final class SavedReportTable
         }
     }
 
-    /** a row's visitor log keeps the exploration's own segment */
-    private function prefixRowSegments(DataTable $table, string $savedSegment): void
+    /**
+     * A row's visits log keeps the exploration's own segment: joined with the row's, or, where one action cannot answer
+     * both (VisitsLog), beside it: the view hands the log the segment in LOG_SEGMENT, and the rows keep their own. A
+     * Matomo whose log takes one segment only has no log for the rows of actions there. Days counted the earlier way
+     * counted the actions that match both, so there the two are joined.
+     */
+    private function setRowSegments(DataTable $table, int $idSite, ExplorationDefinition $definition, string $savedSegment, string $requestSegment): void
     {
-        if (trim($savedSegment) === '') {
+        $saved = trim($savedSegment);
+        $ids = $definition->pivot !== null ? [...$definition->dimensionIds, (string) $definition->pivot['dimension']] : $definition->dimensionIds;
+        $needsBoth = !$table->getMetadata(self::EARLIER_COUNTING) && VisitsLog::needsBoth(self::segment($savedSegment, $requestSegment), $idSite, array_map(fn (string $id) => $this->dimensions->get($idSite, $id), $ids));
+        if ($needsBoth && VisitsLog::takesRowSegment()) {
+            if ($saved !== '') {
+                $table->setMetadata(self::LOG_SEGMENT, $saved);
+            }
             return;
         }
+        if ($needsBoth || $saved !== '') {
+            self::joinRowSegments($table, $saved, $needsBoth ? static fn (string $segment): bool => WholeVisits::picksActions($segment, $idSite) : null);
+        }
+    }
+
+    /** @param (callable(string): bool)|null $isRefused the row segments that go instead */
+    private static function joinRowSegments(DataTable $table, string $saved, ?callable $isRefused): void
+    {
+        // the rows of one table are of the same dimensions
+        $refused = null;
         foreach ($table->getRows() as $row) {
-            $rowSegment = $row->getMetadata('segment');
-            if (is_string($rowSegment) && $rowSegment !== '') {
-                $row->setMetadata('segment', trim($savedSegment) . ';' . $rowSegment);
+            $segment = $row->getMetadata('segment');
+            if (is_string($segment) && $segment !== '') {
+                $refused ??= $isRefused !== null && $isRefused($segment);
+                if ($refused) {
+                    $row->deleteMetadata('segment');
+                } elseif ($saved !== '') {
+                    $row->setMetadata('segment', $saved . ';' . $segment);
+                }
             }
             $next = $row->getSubtable();
             if ($next instanceof DataTable) {
-                $this->prefixRowSegments($next, $savedSegment);
+                self::joinRowSegments($next, $saved, $isRefused);
             }
         }
     }
@@ -524,6 +839,10 @@ final class SavedReportTable
     public static function periodDays(int $idSite, string $period, string $date): int
     {
         $built = PeriodFactory::makePeriodFromQueryParams(Site::getTimezoneFor($idSite), $period, $date);
+        // Matomo has made a day of a range of one day. PeriodGuard reads two whole dates only, not "today" or a day written short
+        if ($built->getLabel() === 'range' && $built->getNumberOfSubperiods() === 0) {
+            throw new ExplorationException('FeinwerkDataExploration_ErrorDateOrder', [trim($date)]);
+        }
         return (int) round((strtotime($built->getDateEnd()->toString() . ' 00:00:00 UTC') - strtotime($built->getDateStart()->toString() . ' 00:00:00 UTC')) / 86400) + 1;
     }
 
@@ -541,14 +860,20 @@ final class SavedReportTable
         return 20;
     }
 
+    /** Whether the id was given for a value path, by a report calculated from the raw data or the fast copy. */
+    private static function isPathId(int $idSubtable): bool
+    {
+        return $idSubtable >= self::FIRST_PATH_ID && $idSubtable < self::FIRST_KEPT_ID;
+    }
+
     /**
      * The id of a row's sub table: from the labels of its value path (the first level's value, then the next ones), not
      * its position, so a result calculated again in another order (after the cache) still opens the row the user
-     * expanded. A first-level value keeps the id of its label alone. Positive, never 0.
+     * expanded. A first-level value keeps the id of its label alone. From FIRST_PATH_ID on, within 31 bits.
      */
     public static function subtableId(string ...$labels): int
     {
-        return (crc32(implode("\x1f", $labels)) & 0x7fffffff) ?: 1;
+        return self::FIRST_PATH_ID | (crc32(implode("\x1f", $labels)) & (self::FIRST_PATH_ID - 1));
     }
 
     /**
@@ -587,17 +912,27 @@ final class SavedReportTable
     }
 
     /**
-     * One level of the tree: the roots, or the next level of the row whose value path has the sub table id (empty when
+     * One level of the tree: the roots, or the next level of the row whose value path has the sub table id (null when
      * none has it, e.g. after the data changed).
+     *
+     * @param bool $flat with every level below it loaded
      */
-    private static function level(array $tree, int $idSubtable): DataTable
+    private static function level(array $tree, int $idSubtable, bool $flat): ?DataTable
     {
-        [$nodes, $path] = $idSubtable > 0 ? (self::find($tree, [], $idSubtable) ?? [[], []]) : [$tree, []];
+        $found = $idSubtable > 0 ? self::find($tree, [], $idSubtable) : [$tree, []];
+        return $found === null ? null : self::table($found[0], $found[1], $flat);
+    }
+
+    /** @param list<string> $path the labels of the rows above */
+    private static function table(array $nodes, array $path, bool $flat): DataTable
+    {
         $table = new DataTable();
         $table->setMetadata(self::LEVEL, count($path) + 1);
         foreach ($nodes as $node) {
             $row = new Row([Row::COLUMNS => ['label' => $node['label']] + $node['columns'], Row::METADATA => $node['metadata']]);
-            if ($node['children'] !== []) {
+            if ($node['children'] !== [] && $flat) {
+                $row->setSubtable(self::table($node['children'], array_merge($path, [$node['label']]), true));
+            } elseif ($node['children'] !== []) {
                 $row->setNonLoadedSubtableId(self::subtableId(...array_merge($path, [$node['label']])));
             }
             $table->addRow($row);

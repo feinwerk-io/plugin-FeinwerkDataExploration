@@ -3,8 +3,8 @@
  * @license https://www.gnu.org/licenses/gpl-3.0.html GPL v3 or later
  */
 import { Catalog, ExplorationState } from './types';
-import { MAX_METRICS } from './state';
 import { commonActions, MAX_PIVOT_CELLS, pivotColumns } from './pivot';
+import { LIVE_LIMITS } from './setupLimits';
 
 type Reasons = Record<string, string|null>;
 
@@ -32,15 +32,21 @@ export function dimensionReasons(state: ExplorationState, catalog: Catalog, slot
  * Why a metric cannot be chosen (translation key), or null. An action metric counts rows of one
  * kind, and every chosen action dimension must be able to have that kind, otherwise the column is
  * always 0.
+ *
+ * @param maxMetrics how many the setup offers (setupLimits.ts)
  */
-export function metricReasons(state: ExplorationState, catalog: Catalog): Reasons {
+export function metricReasons(
+  state: ExplorationState,
+  catalog: Catalog,
+  maxMetrics = LIVE_LIMITS.metrics,
+): Reasons {
   const actionDimensions = catalog.dimensions
     .filter((d) => (state.dimensions.includes(d.id) || d.id === state.pivot) && d.kinds.length);
   const columns = pivotColumns(state.pivot, state.pivotLimit);
   const reasons: Reasons = {};
   catalog.metrics.forEach((metric) => {
     let reason: string|null = null;
-    if (!state.metrics.includes(metric.id) && state.metrics.length >= MAX_METRICS) {
+    if (!state.metrics.includes(metric.id) && state.metrics.length >= maxMetrics) {
       reason = 'FeinwerkDataExploration_ReasonMaxMetrics';
     } else if (!state.metrics.includes(metric.id)
       && columns * (state.metrics.length + 1) > MAX_PIVOT_CELLS) {

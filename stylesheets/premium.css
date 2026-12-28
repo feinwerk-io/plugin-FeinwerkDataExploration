@@ -128,11 +128,13 @@
     line-height: 1.25;
 }
 
-/* the store's description: at most three lines, the rest in the title (a div: Matomo's rules for p would change its
-   display and line height) */
+/* the store's description: at most three lines; where they cannot hold it, promocard.js puts the short sentence in its
+   place, and the whole text stays in the title (a div: Matomo's rules for p would change its display and line height).
+   The longest text needs about 620px for three lines: where the name or the button leave it less, it takes a line of its
+   own, so a wide banner never says less than a narrow one */
 .fwde-premium .fwde-premium__text {
     display: -webkit-box;
-    flex: 1 1 280px;
+    flex: 1 1 640px;
     min-width: 0;
     margin: 0;
     overflow: hidden;
@@ -207,6 +209,11 @@
 .fwde-premium a.fwde-premium__cta:focus {
     color: var(--fwde-premium-ink);
     background-color: var(--fwde-premium-hover);
+}
+
+.fwde-premium a.fwde-premium__cta:focus-visible {
+    outline: 2px solid var(--fw-focus-ring, var(--theme-color-focus-ring, #0969da));
+    outline-offset: 2px;
 }
 
 /* the Feinwerk logo closes the actions row (vue/src/FeinwerkLogo.vue) */

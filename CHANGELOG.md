@@ -1,5 +1,123 @@
 # Changelog
 
+## 5.18.0
+
+**Figures that change**
+
+- **Segments on pages, events or other actions now count like Matomo's own reports.** Such a segment picks visits, and a table counts
+  every page view and event of these visits. Before, it counted only the matching ones: with a segment on the page /shop, a table of pages
+  showed that page alone. Figures under such segments therefore rise, and further pages and events appear. To see only the matching pages
+  or events, make the page or the event one of the table's dimensions and filter by it. Segments on visits (country, device, channel,
+  goals and so on) count as before.
+- Saved explorations as reports, widgets, KPI cards and emails count the same way. For an exploration with such a segment, and for reports
+  shown with one, the days in the archive are calculated again in the background, as far back as the history setting and your raw data
+  reach. Until then a short period is calculated from the raw data, and a longer one names the days it has. KPI cards are always
+  calculated from the raw data: they show the new figures at once, for the compared period too.
+- Days whose raw data is gone cannot be calculated again. They stay visible as they were counted, and the report says so: "Counted the
+  earlier way", which means only the actions that match the segment. The two ways are never added up in one figure. A report shows the way
+  that has more of the period's days, says in one sentence which days its figures cover, and leads to the other days with one click.
+  A trend marks the change with a line and its date. Where two compared periods or segments are counted in two ways, "not comparable: counted
+  in two ways" stands in place of the change in percent, and a page or event of which the earlier days hold nothing shows a dash, not 0.
+  Matomo's own scheduled emails and exported files have no place for these sentences.
+- After the update Matomo's archiving has more to do for a while: for each saved exploration with such a segment it calculates the last
+  six months again (`archive_history_months`), which is about 215 small archives. For explorations that are archived for the website's
+  pre-processed segments too, it does so again for each of the segments concerned. It takes up five explorations per hour, all websites
+  together (`archive_history_batch`). If that is too much for your server, lower one of the two settings before the update. An
+  exploration you save meanwhile does not wait for the others.
+- On the Explorations page, a month under a segment on a very popular page can take longer than before and reach the time limit on a large
+  website, because all pages of these visits are read. A shorter period helps, or saving the exploration: Matomo then archives it day by day.
+- The sum and the average of event values are now right with a segment that combines a goal and an action with OR.
+
+**Saved reports, widgets and KPI cards**
+
+- **A saved report keeps its figures when you open it as an exploration.** Where Matomo has deleted raw data of the period, the
+  exploration page calculated lower figures than the report showed. Its warning now offers "Show the report's figures": the page
+  shows them from Matomo's archive, and "Calculate from the raw data" leads back. Where the figures cannot be read, the page says why
+  and shows those it can calculate.
+- A saved report over a period that the archive does not hold completely no longer loses its first days one by one while Matomo deletes old
+  raw data: the archive answers when it holds a day whose raw data is gone and more of the period's days than the raw data still has.
+- A saved report that covers only a part of its period names the days it lacks and those it leads to. It no longer says that its days fill in
+  with the next archiving runs when none of them can still come, because their raw data is gone or the history setting does not reach
+  back to them.
+- The sentence "The history of this report is being prepared" stands only above a report that lacks days, no longer above complete figures.
+  While you compare it stays, because the other period or segment can lack them.
+- A saved report names its segment above the table ("Segment of this report: Mobile visitors"), as the Explorations page does.
+- Saved reports of page, entry page, exit page, download and outlink URLs show the paths and name the website's host once in the
+  heading while all URLs share it, as the Explorations page does, which now also does so for downloads and outlinks. The whole URL
+  shows on hover and stays in exports and emails.
+- The report of a saved exploration for a date range shows the new figures soon after Matomo has calculated one of its past days again,
+  for example because of a late visit. The same goes for a range that ends today. Until now it could keep the old ones until the next day.
+- The report of a saved exploration for a date range that needs more memory than PHP allows says so at once instead of trying to add the
+  range up on every view. Figures the range already had stay, unless one of its days was calculated again since. It is tried again as
+  soon as PHP may use more memory or more of its days are archived, and otherwise after some minutes.
+- A KPI card's line shows which days its number covers: these days are drawn strong, the days before them pale, and a tooltip,
+  on a phone or tablet a line of text, names them ("The number covers: Tue, Dec 15 to Mon, Dec 21"). It says when the line covers only
+  the last days of a longer period.
+- KPI cards compare a date range too: with as many days directly before it, whichever comparison the card has ("vs. the 30 days
+  before"). A range that is not over yet is compared up to the same point.
+- A KPI card whose period lacks raw data for some days says so below its number, and that a count or a sum is too low because of it.
+- On phones, saved reports and their dashboard widgets show their numbers whole: the last digit could be cut off. In a comparison the change
+  stands below its number, and the names of the periods are no longer cut off.
+- Compared rows of a saved report no longer say "0%" beside a value that has no share, such as the visits of a page, and a period compared
+  after one without any visit shows its own shares and totals. The flat view of a very large archived report (more than 10,000 combinations) shows
+  no shares any more: it leaves the smallest combinations out, so they were slightly too high.
+- An exploration saved through the API without a sort is sorted by its first metric as a report and widget too, and an older one saved
+  with one goal chosen by that goal's conversions, conversion rate or revenue, as on the Explorations page.
+
+**Explorations page**
+
+- The dimensions are one ordered list: move, replace or remove each one with a click, "Add dimension" appends the next. Removing the
+  second one no longer takes the third one away with it.
+- Tables of pages and page titles are calculated faster on MySQL 8 and on MariaDB 10.2 or newer, most of all over a week or longer on large
+  websites.
+- While comparing, one box names every column that could not be calculated, with the reason. "Try again" asks for that column alone, "Try
+  all again" for all of them, one after another. The trend of a comparison that lacks a line says so and offers "Try again" too.
+- A trend by week or month draws the way to or from a week or month that is not complete with dots, and a line below it says so. A period
+  that ends in the middle of a week no longer looks like a fall at the end. A trend over many months names the months below its lines.
+- The headings of metrics, compared segments and pivot values take several lines once a wide table has to scroll sideways, so more columns
+  fit on the screen. Labels above their bars, as on phones, stand closer to their own bar.
+- Filters: the list of countries starts with the ones that had the most visits in the period. A value stays when a condition changes from
+  "is" to "is one of" and back, and a condition without a value is asked for one instead of being left out without a word.
+- "Show visits" in the row menu is off for a page or an event under a segment on pages or events, and the menu says why: the visits log
+  of Matomo 5 cannot combine the two. On Matomo 6 it shows them.
+- Tooltips show segments, filters, goals and page addresses with "&" as they are. Until now a part such as "&region" could appear as a sign.
+- A request that fails without a message says so and offers "Try again".
+- Ticking a saved segment in the **Compare** block no longer moves the list away under the mouse while the result loads. Of two saved
+  segments with the same definition, the list and an export use the same name as Matomo's own comparison.
+- Keyboard and screen readers: the focus no longer falls back to the top of the page after opening a saved exploration with another
+  segment, after "Try again" or when a compared column fails.
+- The choices of a KPI card in the save panel fit on one line on phones, the question before an exploration is deleted stands on one line,
+  the footer of a table reads "15 rows, show 100", and the plugin's own sentences write dates in one way: "Dec 10, 2026".
+- The thumbs and links of the feedback row are easier to hit with a finger and show a clear focus ring, and a double click on a thumb no
+  longer opens the support page. The hint on further Feinwerk plugins no longer cuts its sentence.
+
+**Installing the Feinwerk Connector from the plugin**
+
+- Where the installation fails, for example because of a firewall, the page now says so in your language, shows Matomo's message, offers "Try
+  again" and lists the steps by hand, with a link to the plugins page and a note on the connection the connector needs.
+- Matomo remembers an installation that was interrupted, for example by a time limit or a full disk. The page then offers the installation
+  again and does not offer to activate incomplete files. Only one installation runs at a time, also on servers whose database ends idle
+  connections early. When the connector's folder is a link or a git checkout, the page says so and how to update the connector there.
+- The command to activate the connector has Matomo's copy button and wraps on phones, and the menu entry stays marked after the click.
+
+**API**
+
+- `getRawDataCoverage` answers for a saved exploration (new parameter `idSaved`) whether its report has more days (`reportHasMore`), and
+  `getKpiCard` answers a comparison for a range and says when days of its period lack raw data (`valueNote`).
+- Reports with days counted the earlier way carry the note `earlier_counting` in `fwdeNotes`; it and the notes `archive_coverage` and
+  `raw_data` name the days the figures cover (`covers`), a date range that shows the days counted the other way (`otherDays`) and how
+  many days are left out (`newDays`, `earlierDays`). `getArchivedExploration` adds `links` and `parts` to its notes.
+- `getArchivedTrend` answers `changed`, the first day counted like Matomo's own reports, and marks points with `fwde_earlier` and
+  `fwde_partial`. Rows carry `fwde_not_comparable`, `fwde_counted_earlier` and `fwde_whole_visits` where they apply.
+- An exploration sent with more dimensions, metrics or conditions than possible, or with a condition on a dimension it does not show, is
+  refused, and so is the report of one that was saved through the API that way; before, it was cut. A date range that ends before it
+  starts is refused, on saved reports too. Refusals name the parameter and the values it takes.
+- In `getSavedReport`, where the segment and one of the report's dimensions are both about pages, events or other actions, the `segment` of
+  a row no longer includes the exploration's own segment, because the two together would pick other visits. On Matomo 5 a row about a
+  page or an event then has none, and the other rows keep both.
+- A row of a report with days counted the earlier way that was calculated again since answers with HTTP 404 instead of another row's
+  values. The ids of such rows can be larger than 32 bits.
+
 ## 5.17.2
 
 - Installing the Feinwerk Connector from the plugin: when the download brings no file, the installation stops with a message.

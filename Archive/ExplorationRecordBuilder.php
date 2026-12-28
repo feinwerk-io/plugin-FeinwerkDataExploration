@@ -16,6 +16,7 @@ use Piwik\ArchiveProcessor\Rules;
 use Piwik\Cache;
 use Piwik\Common;
 use Piwik\Container\StaticContainer;
+use Piwik\DataTable;
 use Piwik\Db;
 use Piwik\Plugins\FeinwerkDataExploration\Catalog\DimensionCatalog;
 use Piwik\Plugins\FeinwerkDataExploration\Catalog\MetricCatalog;
@@ -101,7 +102,11 @@ final class ExplorationRecordBuilder extends RecordBuilder
      * Adds up the period within what PHP's memory_limit leaves (MemoryBudget::forPeriod; nothing is checked without a
      * limit). A period too large for it stores only memoryRefusedName() (1), never a table or marker: running out of
      * memory would end the period's archive for every plugin, on every run, while a refusal leaves the period's other
-     * records, and the report says why. Matomo's own aggregation (this plugin's archives alone) has no such check.
+     * records, and the report says why. A date range without an earlier sum stores its other records empty: Matomo builds
+     * it for the page that shows it, and would add it up again on every view for each record it does not find, until it is
+     * refused once more. An earlier sum of the range goes on answering beside the refusal (another request may have had
+     * more memory left). RangeRenewal has it tried again once PHP may use more memory or more of its days are archived.
+     * Matomo's own aggregation (this plugin's archives alone) has no such check.
      *
      * @param Record[] $records
      */
@@ -114,23 +119,48 @@ final class ExplorationRecordBuilder extends RecordBuilder
             StaticContainer::get(LoggerInterface::class)->warning('Feinwerk Data Exploration: saved exploration {id} not added up for the {period} {range}: {message}', [
                 'id' => $this->exploration->idSaved, 'period' => $period->getLabel(), 'range' => $period->getRangeString(), 'message' => $e->getMessage(),
             ]);
-            $archiveProcessor->insertNumericRecord($this->exploration->memoryRefusedName(), 1);
+            $exploration = $this->explorationFor($archiveProcessor);
+            $refused = $exploration->memoryRefusedName();
+            $archiveProcessor->insertNumericRecord($refused, 1);
+            if ($period->getLabel() !== 'range') {
+                return;
+            }
+            $renewal = new RangeRenewal();
+            $segment = $archiveProcessor->getParams()->getSegment();
+            $renewal->noteRefusal($exploration, $period, $segment);
+            if ($renewal->hasSum($exploration, $period, $segment)) {
+                return;
+            }
+            foreach ($records as $record) {
+                if ($record->getType() === Record::TYPE_BLOB) {
+                    $archiveProcessor->insertBlobRecord($record->getName(), (new DataTable())->getSerialized());
+                } elseif ($record->getName() !== $refused) {
+                    $archiveProcessor->insertNumericRecord($record->getName(), 0);
+                }
+            }
         }
+    }
+
+    /** the exploration with its records' names for the segment being archived */
+    private function explorationFor(ArchiveProcessor $archiveProcessor): ArchivedExploration
+    {
+        return $this->exploration->under((string) $archiveProcessor->getParams()->getSegment()->getString());
     }
 
     public function getRecordMetadata(ArchiveProcessor $archiveProcessor): array
     {
+        $exploration = $this->explorationFor($archiveProcessor);
         return array_merge([
-            Record::make(Record::TYPE_BLOB, $this->exploration->recordName())
+            Record::make(Record::TYPE_BLOB, $exploration->recordName())
                 ->setMaxRowsInTable($this->settings->maxRows)
                 ->setMaxRowsInSubtable($this->settings->maxRowsSubtable)
                 ->setColumnToSortByBeforeTruncation($this->columnToSortByBeforeTruncation)
                 ->setBlobColumnAggregationOps($this->columnAggregationOps),
-            Record::make(Record::TYPE_NUMERIC, $this->exploration->markerName()),
-            Record::make(Record::TYPE_NUMERIC, $this->exploration->incompleteRawName()),
-            Record::make(Record::TYPE_NUMERIC, $this->exploration->memoryRefusedName()),
-        ], $this->exploration->definition->pivot === null ? [] : [
-            Record::make(Record::TYPE_BLOB, $this->exploration->pivotTotalsName())
+            Record::make(Record::TYPE_NUMERIC, $exploration->markerName()),
+            Record::make(Record::TYPE_NUMERIC, $exploration->incompleteRawName()),
+            Record::make(Record::TYPE_NUMERIC, $exploration->memoryRefusedName()),
+        ], $exploration->definition->pivot === null ? [] : [
+            Record::make(Record::TYPE_BLOB, $exploration->pivotTotalsName())
                 ->setMaxRowsInTable($this->settings->maxRowsSubtable)
                 ->setColumnToSortByBeforeTruncation($this->columnToSortByBeforeTruncation)
                 ->setBlobColumnAggregationOps($this->columnAggregationOps),
@@ -141,7 +171,8 @@ final class ExplorationRecordBuilder extends RecordBuilder
     {
         $params = $archiveProcessor->getParams();
         $day = $params->getPeriod()->getDateStart()->toString();
-        $exploration = $this->exploration;
+        $exploration = $this->explorationFor($archiveProcessor);
+        $archive = RetryList::archive($exploration->recordName(), (string) $params->getSegment()->getString());
         try {
             $segment = SavedReportTable::segment($exploration->segment, (string) $params->getSegment()->getString());
             $limits = (new LimitsProvider())->get();
@@ -155,7 +186,7 @@ final class ExplorationRecordBuilder extends RecordBuilder
                 $past = $day < HistoryQueue::websiteToday($exploration->idSite);
                 if (!$past || CoreArchiving::isRegular()) {
                     if ($past) {
-                        (new RetryList())->leave($exploration->idSaved, $day);
+                        (new RetryList())->leave($exploration->idSaved, $day, $archive);
                     }
                     return [];
                 }
@@ -194,7 +225,7 @@ final class ExplorationRecordBuilder extends RecordBuilder
                 }
                 return [$levels, $totals];
             });
-            $budget->checkBuild(array_sum(array_map('count', $levels)) + count($totals), $values);
+            $budget->checkBuild(array_sum(array_map('count', $levels)) + count($totals), $values, DayTree::mostSpelledRows($levels, $run->maxCombinations));
             $records = [
                 $exploration->recordName() => DayTree::build($levels, $columns, $run->maxCombinations),
                 $exploration->markerName() => 1,
@@ -210,17 +241,24 @@ final class ExplorationRecordBuilder extends RecordBuilder
                     $totals
                 )], $columns, $run->maxCombinations);
             }
+            self::withRetries(static fn (RetryList $retries) => $retries->done($exploration->idSaved, $day, $archive));
             return $records;
         } catch (\Throwable $e) {
             StaticContainer::get(LoggerInterface::class)->warning('Feinwerk Data Exploration: saved exploration {id} not archived for {day}: {message}', [
                 'id' => $exploration->idSaved, 'day' => $day, 'message' => $e->getMessage(),
             ]);
-            try {
-                (new RetryList())->add($exploration->idSaved, $day);
-            } catch (\Throwable $ignored) {
-                // the retry list is a help; the archive of the website's other explorations must go on
-            }
+            self::withRetries(static fn (RetryList $retries) => $retries->add($exploration->idSaved, $day, $archive));
             return [];
+        }
+    }
+
+    /** the retry list is a help: when it fails, the day's records and the website's other explorations must go on */
+    private static function withRetries(callable $change): void
+    {
+        try {
+            $change(new RetryList());
+        } catch (\Throwable $ignored) {
+            // a day already built is tried again, or a failed one is not
         }
     }
 

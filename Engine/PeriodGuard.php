@@ -30,6 +30,15 @@ final class PeriodGuard
         if (!in_array($period, self::PERIODS, true) || Period::isMultiplePeriod($date, $period)) {
             throw new ExplorationException('FeinwerkDataExploration_ErrorPeriodNotSupported');
         }
+        self::checkOrder($date);
+    }
+
+    /** a range of two days: the earlier one first (Matomo builds none of the others, without a word about the parameter) */
+    public static function checkOrder(string $date): void
+    {
+        if (preg_match('/^(\d{4}-\d{2}-\d{2}),(\d{4}-\d{2}-\d{2})$/D', trim($date), $days) === 1 && $days[1] > $days[2]) {
+            throw new ExplorationException('FeinwerkDataExploration_ErrorDateOrder', [$days[0]]);
+        }
     }
 
     public static function checkLength(Date $start, Date $end, Limits $limits): void

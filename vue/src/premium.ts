@@ -13,6 +13,8 @@ export interface PremiumPlugin {
   slug: string;
   name: string;
   description: string;
+  /** one short sentence, shown where the description is cut; '' or missing: none */
+  cardText?: string;
   price: string;
   /** the days of a free trial this Matomo can start ("30"), '' without one */
   trialDays: string;

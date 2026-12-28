@@ -3,6 +3,7 @@
  * @license https://www.gnu.org/licenses/gpl-3.0.html GPL v3 or later
  */
 import { ComparisonColumn } from './types';
+import { LABEL_COLUMNS } from './labels';
 
 export interface ComparisonColumns {
   columns: ComparisonColumn[];
@@ -88,6 +89,18 @@ export function columnLabel(column: ComparisonColumn): string {
   return column.periodTitle ? `${segment}, ${column.periodTitle}` : segment;
 }
 
+/**
+ * A compared segment's name in parts, with a break chance between them: a segment without a name
+ * of its own shows its definition, one long word, which may break after an operator, ";" and ",".
+ */
+export function segmentParts(column: ComparisonColumn): string[] {
+  const name = column.segmentTitle || column.title;
+  if (!column.segment || name !== column.segment) {
+    return [name];
+  }
+  return name.match(/[\s\S]*?(?:[;,]|[=!<>][=@^$]|[<>])|[\s\S]+$/g) || [name];
+}
+
 export function valueKey(metric: string, n: number): string {
   return n === 0 ? metric : `${metric}__c${n}`;
 }
@@ -107,7 +120,7 @@ function rowKey(row: Row): string {
   }
   return typeof row.fwde_key === 'string'
     ? row.fwde_key
-    : `${row.label}\u0000${row.secondary_label ?? ''}\u0000${row.tertiary_label ?? ''}`;
+    : LABEL_COLUMNS.map((column) => row[column] ?? '').join('\u0000');
 }
 
 /**
@@ -181,4 +194,46 @@ export function requestColumns(
       }
     });
   }), Promise.resolve());
+}
+
+/**
+ * What the error of one column can say without the name the server may have put before it ("Column
+ * Mobile: ..."): the error itself, then what follows every colon a name could end at, as a name may
+ * hold one.
+ *
+ * @param template the translated sentence with \u0000 for the name and for the error
+ */
+export function columnErrorTexts(error: string, template: string): string[] {
+  const [before, between] = template.split('\u0000');
+  const texts = [error];
+  if (!before || !between || !error.startsWith(before)) {
+    return texts;
+  }
+  let at = error.indexOf(between, before.length);
+  while (at >= 0) {
+    texts.push(error.slice(at + between.length));
+    at = error.indexOf(between, at + between.length);
+  }
+  return texts;
+}
+
+/**
+ * The error of one column without the name the server may have put before it. The server has words
+ * of its own for a period, so a name ends where the table's name of the column or of its segment
+ * does, else at the first colon.
+ */
+export function columnMessage(
+  error: string,
+  template: string,
+  column: Pick<ComparisonColumn, 'title'|'segmentTitle'>,
+): string {
+  const [before, between] = template.split('\u0000');
+  if (!before || !between || !error.startsWith(before)) {
+    return error;
+  }
+  const named = error.slice(before.length);
+  const name = [column.title, column.segmentTitle || '']
+    .find((title) => title !== '' && named.startsWith(title)) || '';
+  const at = named.indexOf(between, name.length);
+  return (at >= 0 && named.slice(at + between.length)) || error;
 }

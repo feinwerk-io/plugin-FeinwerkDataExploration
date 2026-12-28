@@ -30,4 +30,10 @@ final class SavedReportDimension extends Dimension
     {
         return 'FeinwerkDataExploration.' . $this->explorationId;
     }
+
+    /** whether its values are URLs whose shared host a table names once */
+    public function hasUrls(): bool
+    {
+        return in_array($this->explorationId, SharedHost::URL_DIMENSIONS, true);
+    }
 }

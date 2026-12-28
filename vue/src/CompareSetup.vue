@@ -34,13 +34,13 @@
         />
         <span
           class="fwde-chosen__label"
-          :title="comparison.title"
+          :title="titleText(comparison.title)"
         >{{ comparison.title }}</span>
         <button
           type="button"
           class="fwde-chosen__remove"
           :aria-label="translate('FeinwerkDataExploration_RemoveMetric', comparison.title)"
-          :title="translate('FeinwerkDataExploration_RemoveMetric', comparison.title)"
+          :title="titleText(translate('FeinwerkDataExploration_RemoveMetric', comparison.title))"
           @click="remove(comparison, place)"
         >×</button>
       </li>
@@ -104,6 +104,7 @@ import { NARROW_PAGE_QUERY } from './labels';
 import { SHORT_LIST, showList } from './lists';
 import { matchesMedia } from './mediaQuery';
 import SearchableList, { ListItem } from './SearchableList.vue';
+import { titleText } from './tooltip';
 
 export default defineComponent({
   components: { SearchableList },
@@ -175,9 +176,9 @@ export default defineComponent({
     chosen(): ChosenComparison[] {
       return chosenComparisons(this.segments, this.periods, translate('General_Unknown'));
     },
-    /** what to do to compare, for what does not explain itself in the block */
+    /** why the block lists no segments; the calendar explains itself */
     hint(): string {
-      return this.kinds.map(this.how).filter((text) => text !== '').join(' ');
+      return this.kinds.includes('segment') ? this.how('segment') : '';
     },
     /** no place for another segment (a column in every period), in the table or in Matomo */
     full(): boolean {
@@ -203,6 +204,7 @@ export default defineComponent({
     },
   },
   methods: {
+    titleText,
     translate,
     /** what to do once Matomo's selector is open; the block's own list needs no words */
     how(kind: CompareKind): string {
@@ -282,6 +284,24 @@ export default defineComponent({
     /** scrolls the page so that the element stands there: the mouse is still over it */
     keepAt(target: HTMLElement, top: number) {
       window.scrollBy(0, target.getBoundingClientRect().top - top);
+      const missing = target.getBoundingClientRect().top - top;
+      if (missing >= 1 && this.holdPage(missing)) {
+        window.scrollBy(0, missing);
+      }
+    },
+    /**
+     * While the result loads the page is shorter than it was, too short to be scrolled that far:
+     * it keeps that much room below, which the result then fills.
+     */
+    holdPage(missing: number): boolean {
+      const page = (this.$el as HTMLElement).closest<HTMLElement>('.fwde-page');
+      if (!page) {
+        return false;
+      }
+      const end = document.documentElement.scrollHeight + missing;
+      const start = page.getBoundingClientRect().top + window.scrollY;
+      page.style.minHeight = `${Math.ceil(end - start)}px`;
+      return true;
     },
     /** the checkbox of a listed segment, if it can be ticked */
     listedInput(definition: string): HTMLElement|undefined {

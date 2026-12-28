@@ -87,6 +87,9 @@ export function trendModel(rows: TrendRow[], metric: string, options: TrendOptio
           label: category,
           value: numberOrNull(row[metric]),
           date: time !== String(first[i].time) ? timeLabel(time, hourLabels) : undefined,
+          until: row.until ? String(row.until) : undefined,
+          partial: row.fwde_partial ? true : undefined,
+          earlier: row.fwde_earlier ? true : undefined,
         };
       }),
     };
@@ -103,6 +106,21 @@ export function trendModel(rows: TrendRow[], metric: string, options: TrendOptio
     gaps: false,
     scale: scaleOf(series, metric, tickCount),
   };
+}
+
+/**
+ * The first point counted the new way in an archived trend that has points of both ways, null
+ * where the chart has nothing to divide.
+ *
+ * @param changed the first day counted the new way
+ */
+export function changeAt(rows: TrendRow[], changed: string|null): number|null {
+  if (!changed) {
+    return null;
+  }
+  const points = rows.filter((row) => row.fwde_line === rows[0].fwde_line);
+  const index = points.findIndex((row) => String(row.until || row.time) >= changed);
+  return index > 0 ? index : null;
 }
 
 /**

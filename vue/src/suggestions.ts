@@ -49,12 +49,19 @@ export function loadSuggestions(
   }, { createErrorNotification: false, abortController: abort });
 }
 
+function cacheKey(dimension: string, typed: string): string {
+  return `${dimension}\u0001${typed.toLowerCase()}`;
+}
+
 export class SuggestionSource {
   private cache = new Map<string, string[]>();
 
   private timer = 0;
 
   private pending: AbortController|null = null;
+
+  /** the request of an open list, which the text fields beside it leave alone */
+  private listed: AbortController|null = null;
 
   private readonly load: SuggestionLoader;
 
@@ -65,12 +72,24 @@ export class SuggestionSource {
     this.delay = delay;
   }
 
-  /** stops a waiting or running request: its answer never comes (another column, condition) */
+  /**
+   * stops a waiting or running request for a typed text: its answer never comes (another column,
+   * condition)
+   */
   cancel(): void {
     window.clearTimeout(this.timer);
     if (this.pending) {
       this.pending.abort();
       this.pending = null;
+    }
+  }
+
+  /** nobody waits for any answer any more */
+  stop(): void {
+    this.cancel();
+    if (this.listed) {
+      this.listed.abort();
+      this.listed = null;
     }
   }
 
@@ -82,36 +101,60 @@ export class SuggestionSource {
       answer([]);
       return;
     }
-    const key = `${dimension}\u0001${typed.toLowerCase()}`;
-    const cached = this.cache.get(key);
+    const cached = this.cache.get(cacheKey(dimension, typed));
     if (cached) {
       answer(cached);
       return;
     }
     this.timer = window.setTimeout(() => {
-      const abort = new AbortController();
-      this.pending = abort;
-      let request: Promise<string[]>;
-      try {
-        request = this.load(dimension, typed, abort);
-      } catch (e) {
-        // a loader that throws at once counts as a failed request
-        request = Promise.reject(e);
-      }
-      request.then((values) => {
-        if (abort.signal.aborted) {
-          return;
-        }
-        const list = Array.isArray(values) ? values.map(String) : [];
-        this.cache.set(key, list);
-        this.pending = null;
-        answer(list);
-      }).catch(() => {
-        if (!abort.signal.aborted) {
-          this.pending = null;
-          answer([]);
-        }
-      });
+      this.pending = new AbortController();
+      this.request(dimension, typed, this.pending, answer);
     }, this.delay);
+  }
+
+  /**
+   * Answers with a dimension's most visited values in the period, most visited first: without a
+   * typed text and at once, for a list that starts with them. A list asked for before gets no
+   * answer any more.
+   */
+  mostVisited(dimension: string, answer: (values: string[]) => void): void {
+    if (this.listed) {
+      this.listed.abort();
+      this.listed = null;
+    }
+    const cached = this.cache.get(cacheKey(dimension, ''));
+    if (cached) {
+      answer(cached);
+      return;
+    }
+    this.listed = new AbortController();
+    this.request(dimension, '', this.listed, answer);
+  }
+
+  private request(
+    dimension: string,
+    typed: string,
+    abort: AbortController,
+    answer: (values: string[]) => void,
+  ): void {
+    let request: Promise<string[]>;
+    try {
+      request = this.load(dimension, typed, abort);
+    } catch (e) {
+      // a loader that throws at once counts as a failed request
+      request = Promise.reject(e);
+    }
+    request.then((values) => {
+      if (abort.signal.aborted) {
+        return;
+      }
+      const list = Array.isArray(values) ? values.map(String) : [];
+      this.cache.set(cacheKey(dimension, typed), list);
+      answer(list);
+    }).catch(() => {
+      if (!abort.signal.aborted) {
+        answer([]);
+      }
+    });
   }
 }

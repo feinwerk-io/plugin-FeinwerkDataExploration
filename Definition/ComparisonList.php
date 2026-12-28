@@ -46,7 +46,7 @@ final class ComparisonList
         }
         $data = is_array($raw) ? json_decode($json, true) : null;
         if (!is_array($data) || !array_is_list($data)) {
-            throw new ExplorationException('FeinwerkDataExploration_ErrorComparisons');
+            throw self::invalid('comparisons');
         }
         $max = self::maxColumns($limits);
         if (count($data) > $max - 1) {
@@ -54,16 +54,21 @@ final class ComparisonList
         }
 
         $list = [];
-        foreach ($data as $entry) {
+        foreach ($data as $i => $entry) {
             $segment = is_array($entry) ? ($entry['segment'] ?? null) : null;
             $period = is_array($entry) ? ($entry['period'] ?? null) : null;
             $date = is_array($entry) ? ($entry['date'] ?? null) : null;
             if (!is_string($segment) || !is_string($period) || !is_string($date)
                 || !in_array(trim($period), self::PERIODS, true) || trim($date) === '') {
-                throw new ExplorationException('FeinwerkDataExploration_ErrorComparisons');
+                throw self::invalid('comparisons[' . $i . ']');
             }
             $list[] = new Comparison(trim($segment), trim($period), trim($date));
         }
         return $list;
+    }
+
+    private static function invalid(string $field): ExplorationException
+    {
+        return new ExplorationException('FeinwerkDataExploration_ErrorComparisons', [$field, implode(', ', self::PERIODS)]);
     }
 }

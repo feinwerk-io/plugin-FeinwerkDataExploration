@@ -50,15 +50,23 @@ report it cannot build (an exploration that was deleted or that the email's owne
 is too long); Feinwerk Email Reports Pro shows a note in its place. The notes a report shows on its page (days the
 archive does not hold yet, days without raw data, metrics left out of long periods) come with the report for other
 plugins and API clients too: `API.getProcessedReport` names them in the report's `metadata` as `fwdeNotes`, each with
-a `type` and a plain `text`, and says in `fwdeSource` whether the archive (`archive`) or the raw data (`live`)
-answered. Matomo's own scheduled email has no place for them.
+a `type` and a plain `text`, and says in `fwdeSource` whether the
+archive (`archive`) or the raw data (`live`) answered. A period counted the earlier way carries the note `earlier_counting`: `from` is the
+first day of the period or after it counted like Matomo's own reports (or null), `newDays` how many of the period's days are stored only so and
+not added up here, `rebuilding` says whether Matomo is calculating the period again. Do not calculate a change between a period with this note
+and one without it. The notes `archive_coverage` and `raw_data` name in `earlierDays` how
+many days are stored only the earlier way; they are not added up in the report. All three name in `covers` the first and last day the figures
+cover, and in `otherDays` a date range that shows the days counted the other way (null where there is none). Matomo's own scheduled email has
+no place for these notes.
 
 __Can I see a saved exploration for a long period on the exploration page?__
 Yes, when Matomo archives it (a saved table without a pivot): opened for a period longer than the page calculates
 itself, the page shows its archived result in its own table and chart, with the report's notes and a mark next to the
 period that says the figures come from the archive. You can sort it, change the row limit and switch its chart to the
 trend, with a point per day, week or month; changing what it shows (dimensions, metrics, filters, segment) needs a
-shorter period again, which the page offers. Comparisons, the donut, the total row and "Others" are not available for such a result,
+shorter period again, which the page offers. The same result opens for a shorter period too when its raw data is partly gone:
+the warning about it then offers "Show the report's figures", and there a changed setup is calculated from the raw data
+that is left. Comparisons, the donut, the total row and "Others" are not available for such a result,
 and Export gives the report's figures. When the archive cannot answer the period yet, the page offers the exploration's
 report instead.
 
@@ -73,7 +81,9 @@ explorations per hour; renaming it or moving it in the menu changes nothing. Day
 cannot be built; when a change would lose them, the save panel says so and you can save it as a new exploration
 instead. While days are missing, a period is answered live as on the exploration page: up to 31 days, and a longer
 one of up to 12 months while it has at most 200,000 visits. A longer one with more visits reads the archive and says
-above the table how many of its days with visits the report holds and which are missing. Unique visitors cannot be
+above the table how many of its days with visits the report holds and which are missing. So does any period with days whose raw
+data Matomo has already deleted, when the archive holds such a day and more of the period's days than the raw data
+still has. Unique visitors cannot be
 added up across days: a period answered live counts them, one read from the archive over several days leaves them
 out. For long periods,
 choose "Unique visitors (daily sum)": the unique visitors of each day, added up, the same as Matomo's own column of
@@ -106,7 +116,35 @@ visits (2 million) and keep their unique visitors. Either kind reads the archive
 period's days with visits it holds and which days are missing, and leaves out unique visitors, with a note under the
 table. If the archive holds none of the period's days yet
 but Matomo's archiving will build them, the report says so instead of asking for a shorter period. The note "The history
-of this report is being prepared" stays until Matomo's archiving has built the queued days.
+of this report is being prepared" stands above a report that lacks days, and while you compare, until Matomo's archiving has
+built the queued ones.
+
+**Days counted the earlier way:** under a segment on pages, events or other actions, explorations count every action of the
+visits, like Matomo's own reports. Versions before 6.14 (5.18 on Matomo 5) counted only the matching actions, such as page views or
+events. Matomo calculates the stored days again as far as the raw data and the history setting reach; older days stay as they were
+counted. The two are never added up in one figure:
+
+- A period shows the way that has more of its days with visits. With as many days of both it counts like Matomo's own reports. For
+  example a year of which ten months are counted the earlier way and two like Matomo's own reports shows the ten months.
+- A note above the table says which days the figures cover and how they are counted. Its links change the period to these days, or
+  to the days counted the other way (not on a dashboard, whose period belongs to all of its widgets). As missing it names only the days
+  that are stored in neither way.
+- While Matomo calculates stored days again, a week, month or year keeps its earlier figures until Matomo has added it up again.
+- A trend shows both, each point counted one way, with a thin line and its date at the change. A dotted line leads to a week or month
+  that has days of the other way too.
+- When Matomo compares two periods of which one was counted the earlier way, the change in percent is left out, and a note above the
+  table says why and names the period. The same note names compared segments whose figures are counted the earlier way beside
+  others that are not. Charts, exports and the API have no such note: there the name itself says "not comparable: counted in two
+  ways" or "counted the earlier way".
+- A page or event of which these days hold nothing has no value there, not 0: its line in the trend begins with the change, and a
+  compared period shows a dash. Browsers, countries and whatever else is about the visit keep their 0, because the visits are the same
+  in both ways. With a segment on events, pages can show visits and 0 page views on these days: their page views were not counted.
+- Matomo no longer adds these days up in its archiving. A period it never added up, such as a date range nobody opened before, is added
+  up when someone opens the report, with at most the memory set in `archive_memory_mb` (512 MB), also where PHP has no limit of its own.
+  A period that needs more is not shown, and the report says that it needs too much memory: choose a shorter one, or raise
+  `archive_memory_mb` and, if it is lower, PHP's `memory_limit`.
+
+An exported file and Matomo's own scheduled email have no place for the note.
 
 **Saved reports with a segment:** when you save an exploration, an admin of the website can tick "Also archive for this
 website's pre-processed segments" under **More options**. Matomo then builds the exploration once more for each of the website's
@@ -133,7 +171,7 @@ Administrators can change this in Matomo's `config.ini.php`, section `[FeinwerkD
 | `archive_max_rows` | 1000 | rows per day on a report's first level |
 | `archive_max_rows_subtable` | 100 | rows per row below it (second and third dimension, pivot) |
 | `archive_query_seconds` | 300 | time limit of one exploration's query for one day in core:archive |
-| `archive_memory_mb` | 512 | memory one exploration may use for one day while Matomo archives it, never more than 80 % of what PHP's `memory_limit` leaves; a wider exploration keeps fewer rows per day; a day that does not fit is tried again in the next hours (up to three times, with Matomo's archiving cron) and otherwise left out of the report |
+| `archive_memory_mb` | 512 | memory one exploration may use for one day while Matomo archives it, never more than 80 % of what PHP's `memory_limit` leaves; a wider exploration keeps fewer rows per day; a day that does not fit is tried again in the next hours (up to three times, with Matomo's archiving cron) and otherwise left out of the report. It is also the most memory that adding up days counted the earlier way may take when a report is opened, there never more than 70 % of what `memory_limit` leaves |
 
 Matomo's scheduled tasks queue the history every hour; where they run outside the command line (web cron, Matomo
 for WordPress), each task stops after ten seconds and continues in the next hour. Only Matomo's core:archive (a cron
@@ -149,9 +187,11 @@ a month: the four weeks or months before), the same weekday a week before, the d
 Today, and a week or month that includes today, count up to the current time, and so does every day they are compared
 with. Days before your website's data starts, days whose raw data is gone although Matomo counted their visits (a
 week or month with such a day is left out whole) and rates on days without visits are left out of the average; the card
-says how many it used, and its line has no point on such days. A date range has no comparison. The card shows the change in percent or as a number, green when
+says how many it used, and its line has no point on such days. When days of the card's own period lack raw data, the card says how
+many. A date range is compared with as many days directly before it, whatever you chose (a range that includes today up to the same
+point). The card shows the change in percent or as a number, green when
 it is good news for that metric (a lower bounce rate is good news), and a line of the last 7 or 30 days with the
-compared days marked. In Matomo's scheduled e-mails and in Feinwerk Email Reports Pro the card is a report with its one
+compared days marked. The days that the number covers are drawn strong, the days before them pale. In Matomo's scheduled e-mails and in Feinwerk Email Reports Pro the card is a report with its one
 number.
 
 __How do columns (pivot) work?__
@@ -185,6 +225,13 @@ A page URL row counts the visits with a pageview or an event on that page, uniqu
 loaded it. The difference is the visits with only an event there, for example when Matomo starts a new visit after a pause
 on an open page and a video or scroll event follows. "Show these visits" lists both kinds; in Matomo's visitor log the
 segment `eventUrl==URL;pageUrl!=URL` shows just the ones with an event and no pageview.
+
+__What does a segment on a page or an event count?__
+The same as in Matomo's own reports: the segment picks visits, and the table counts everything that happened in them. With
+the segment "Page URL is /shop", a table of pages lists the shop and every other page of the visits that saw it. To
+count the shop page alone, make "Page URL" one of the table's dimensions and filter by it ("Page URL is ..."): a filter
+picks rows, a segment picks visits. The row menu shows the visits behind a page or an event under such a segment on
+Matomo 6; the visits log of Matomo 5 cannot combine the two.
 
 __Why does Matomo's events report show more visits than an exploration?__
 For an event category or action, Matomo's report adds up the visits of its rows below, so a visit with two different

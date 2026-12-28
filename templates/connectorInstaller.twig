@@ -2,45 +2,76 @@
    connectorInstaller and connectorInstallerRun). Super users only. installerState: install (one button: Matomo's own
    Marketplace installer, then activate), activate (one button), console (files there, plugin administration off: the
    command), manual, php, wordpress (instructions, no button).
-   installerError: Matomo's reason after a failed click (raw only where Matomo marks it as HTML). Matomo's own card and
-   button classes, so light and dark follow Matomo. The status region (fwci__status) is filled by
-   javascripts/connectorinstaller.js after the click, for screen readers. #}
+   installerError: Matomo's reason after a failed click (raw only where Matomo marks it as HTML). When the installation
+   itself failed (installFailed, e.g. a firewall), the page says so and shows the way by hand below the button, also when an
+   earlier one was cut short (installerInterrupted). Matomo's own card and
+   button classes, so light and dark follow Matomo; its copy button on the command. The script puts the focus on the box
+   of the message; the role stands inside it, because some screen readers skip a focused alert. The status region (fwci__status)
+   is filled by javascripts/connectorinstaller.js after the click and after copying the command, for screen readers. #}
 {% extends 'admin.twig' %}
 
+{# after the click the page comes from connectorInstallerRun: the entry in the menu stays marked #}
+{% set currentAction = 'connectorInstaller' %}
 {% set title %}{{ 'FeinwerkDataExploration_ConnectorInstallerTitle'|translate }}{% endset %}
 
 {% block content %}
+{% set installFailed = installerState == 'install' and installerError and installerError.failed|default('') == 'install' %}
+{% set installerSteps %}
+<ol class="fwci__steps">
+    <li>{{ 'FeinwerkDataExploration_ConnectorInstallerManualStep1'|translate }}
+        <a href="{{ installerLinks.marketplace }}" target="_blank" rel="noopener">plugins.matomo.org</a>
+        {{ 'General_Or'|translate }}
+        <a href="{{ installerLinks.download }}" target="_blank" rel="noopener">plugins.feinwerk.io</a></li>
+    <li>{{ 'FeinwerkDataExploration_ConnectorInstallerManualStep2'|translate('<code>FeinwerkMarketplaceConnector</code>')|raw }}</li>
+    {% if installerPluginsAdmin %}
+    <li><a href="index.php?module=CorePluginsAdmin&amp;action=plugins#FeinwerkMarketplaceConnector">{{ 'FeinwerkDataExploration_ConnectorInstallerManualStep3'|translate }}</a></li>
+    {% else %}
+    <li>{{ 'FeinwerkDataExploration_ConnectorInstallerManualStep3Console'|translate }}
+        <div class="fwci__command"><pre vue-directive="CoreHome.CopyToClipboard"><code>{{ installerConsoleCommand }}</code></pre></div></li>
+    {% endif %}
+</ol>
+<p class="fwci__note">{{ 'FeinwerkDataExploration_ConnectorInstallerConnectionNote'|translate('plugins.feinwerk.io') }}</p>
+{% endset %}
 <div class="card fwci">
     <div class="card-content">
         <h2 class="card-title">{{ title }}</h2>
         <p>{{ 'FeinwerkDataExploration_ConnectorInstallerIntro'|translate }}</p>
 
         {% if installerClickAgain %}
-            <div class="alert alert-info fwci__again" role="status">{{ 'FeinwerkDataExploration_ConnectorInstallerClickAgain'|translate }}</div>
+            <div class="alert alert-info fwci__again"><div role="status">{{ 'FeinwerkDataExploration_ConnectorInstallerClickAgain'|translate }}</div></div>
+        {% elseif installerBusy %}
+            <div class="alert alert-info fwci__again"><div role="status">{{ 'FeinwerkDataExploration_ConnectorInstallerBusy'|translate }}</div></div>
         {% endif %}
         {% if installerError %}
-            <div class="alert alert-danger fwci__error">
+            <div class="alert alert-danger fwci__error"><div role="alert">
+                {% if installFailed %}{{ 'FeinwerkDataExploration_ConnectorInstallerFailed'|translate }}<br>{% endif %}
                 {% if installerError.html %}{{ installerError.message|raw }}{% else %}{{ installerError.message }}{% endif %}
-            </div>
+            </div></div>
         {% endif %}
 
+        {% if installerInterrupted and not installFailed and (installerState == 'install' or (installerState == 'manual' and not installerLinkedFolder)) %}
+            <div class="alert alert-warning">{{ 'FeinwerkDataExploration_ConnectorInstallerInterrupted'|translate }}</div>
+        {% endif %}
         {% if installerState == 'install' or installerState == 'activate' %}
-            {% if installerState == 'install' %}
-                <p>{{ 'FeinwerkDataExploration_ConnectorInstallerInstallText'|translate }}</p>
-            {% else %}
-                <p>{{ 'FeinwerkDataExploration_ConnectorInstallerActivateText'|translate }}</p>
+            {% if not installerBusy and not installFailed %}
+                <p>{{ (installerState == 'install' ? 'FeinwerkDataExploration_ConnectorInstallerInstallText' : 'FeinwerkDataExploration_ConnectorInstallerActivateText')|translate }}</p>
             {% endif %}
             <p>
                 <a class="btn fwci-primary fwci__run" href="{{ linkTo({'module': 'FeinwerkDataExploration', 'action': 'connectorInstallerRun', 'nonce': installerNonce, 'retry': installerClickAgain ? 1 : 0}) }}"
                    data-fwci-busy="{{ (installerState == 'install' ? 'FeinwerkDataExploration_ConnectorInstallerInstalling' : 'FeinwerkDataExploration_ConnectorInstallerActivating')|translate }}">
-                    {{ (installerState == 'install' ? 'FeinwerkDataExploration_ConnectorInstallerButton' : 'FeinwerkDataExploration_ConnectorInstallerButtonActivate')|translate }}
+                    {{ (installFailed or installerBusy ? 'FeinwerkDataExploration_ConnectorInstallerButtonRetry' : (installerState == 'install' ? 'FeinwerkDataExploration_ConnectorInstallerButton' : 'FeinwerkDataExploration_ConnectorInstallerButtonActivate'))|translate }}
                 </a>
             </p>
-            <p class="fwci__status" role="status" data-fwci-status></p>
-            <p class="fwci__note">{{ 'FeinwerkDataExploration_ConnectorInstallerPasswordNote'|translate }}</p>
+            {% if not installerError and not installerBusy %}
+                <p class="fwci__note">{{ 'FeinwerkDataExploration_ConnectorInstallerPasswordNote'|translate }}</p>
+            {% endif %}
+            {% if installFailed or (installerInterrupted and installerState == 'install') %}
+                <p class="fwci__byhand">{{ 'FeinwerkDataExploration_ConnectorInstallerManualAfterFailure'|translate }}</p>
+                {{ installerSteps }}
+            {% endif %}
         {% elseif installerState == 'console' %}
             <p>{{ 'FeinwerkDataExploration_ConnectorInstallerConsole'|translate }}</p>
-            <pre class="fwci__command"><code>{{ installerConsoleCommand }}</code></pre>
+            <div class="fwci__command"><pre vue-directive="CoreHome.CopyToClipboard"><code>{{ installerConsoleCommand }}</code></pre></div>
         {% elseif installerState == 'wordpress' %}
             <p>{{ 'FeinwerkDataExploration_ConnectorInstallerWordPress'|translate }}</p>
             {% if installerWordPressUrl %}
@@ -48,23 +79,15 @@
             {% endif %}
         {% elseif installerState == 'php' %}
             <p>{{ 'FeinwerkDataExploration_ConnectorInstallerPhp'|translate(installerPhpFloor) }}</p>
+        {% elseif installerState == 'manual' and installerLinkedFolder %}
+            <div class="alert alert-warning">{{ 'FeinwerkDataExploration_ConnectorInstallerLinkedFolder'|translate('<code>FeinwerkMarketplaceConnector</code>')|raw }}</div>
         {% elseif installerState == 'manual' %}
             <p>{{ 'FeinwerkDataExploration_ConnectorInstallerManual'|translate }}</p>
-            <ol class="fwci__steps">
-                <li>{{ 'FeinwerkDataExploration_ConnectorInstallerManualStep1'|translate }}
-                    <a href="{{ installerLinks.marketplace }}" target="_blank" rel="noopener">plugins.matomo.org</a>,
-                    <a href="{{ installerLinks.download }}" target="_blank" rel="noopener">plugins.feinwerk.io</a></li>
-                <li>{{ 'FeinwerkDataExploration_ConnectorInstallerManualStep2'|translate('<code>FeinwerkMarketplaceConnector</code>')|raw }}</li>
-                {% if installerPluginsAdmin %}
-                <li>{{ 'FeinwerkDataExploration_ConnectorInstallerManualStep3'|translate }}</li>
-                {% else %}
-                <li>{{ 'FeinwerkDataExploration_ConnectorInstallerManualStep3Console'|translate }}
-                    <code>{{ installerConsoleCommand }}</code></li>
-                {% endif %}
-            </ol>
+            {{ installerSteps }}
         {% else %}
             <p><a class="btn fwci-primary" href="{{ installerConnectorUrl }}">{{ 'FeinwerkDataExploration_ConnectorInstallerOpen'|translate }}</a></p>
         {% endif %}
+        <p class="fwci__status" role="status" data-fwci-status></p>
     </div>
 </div>
 {% endblock %}

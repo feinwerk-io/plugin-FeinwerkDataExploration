@@ -3,7 +3,8 @@
  * @license https://www.gnu.org/licenses/gpl-3.0.html GPL v3 or later
  */
 import { SavedExploration } from './api';
-import { RowFilter } from './types';
+import { ExplorationState } from './types';
+import { needsFastData } from './setupLimits';
 
 /**
  * Archived saved explorations. The parts of a saved state that shape the
@@ -22,12 +23,16 @@ const UNIQUE_VISITORS = 'nb_uniq_visitors';
 
 /**
  * Whether Matomo archives a table with these metrics and conditions, as the server decides it
- * (Archive/ArchivedExploration.php): not with unique visitors alone, nor with a condition on them.
- * The website's limit of archived explorations is another matter.
+ * (Archive/ArchivedExploration.php): not with unique visitors alone, nor with a condition on them,
+ * nor when only fast data answers it. The website's limit of archived explorations is another
+ * matter.
  */
-export function archivable(metricIds: string[], filters: Pick<RowFilter, 'target'>[]): boolean {
-  return metricIds.some((id) => id !== UNIQUE_VISITORS)
-    && !filters.some((filter) => filter.target === UNIQUE_VISITORS);
+export function archivable(
+  state: Pick<ExplorationState, 'dimensions'|'metrics'|'filters'>,
+): boolean {
+  return !needsFastData(state)
+    && state.metrics.some((id) => id !== UNIQUE_VISITORS)
+    && !state.filters.some((filter) => filter.target === UNIQUE_VISITORS);
 }
 
 /**

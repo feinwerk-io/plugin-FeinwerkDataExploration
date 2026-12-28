@@ -51,6 +51,12 @@ export interface ChartPoint {
   value: number|null;
   /** the real date or hour of a compared period lined up by position (tooltip) */
   date?: string;
+  /** the last day of a compared point of several days */
+  until?: string;
+  /** a week or month of which the figures lack days: cut by the period, or not over yet (trend) */
+  partial?: boolean;
+  /** counted the earlier way: an archived trend's days, weeks or months from before the change */
+  earlier?: boolean;
   /** a compared period's change against the page's period, in percent (grouped bars' tooltip) */
   change?: number|null;
 }
@@ -120,6 +126,63 @@ export function axisLabelStep(
     return fitting;
   }
   return plotWidth >= labelWidth ? count - 1 : count;
+}
+
+/** Readable steps between months, counted from a January where two labels or more come of it. */
+const MONTH_STEPS = [1, 2, 3, 6, 12, 24, 60];
+
+/** The categories (days or months, YYYY-MM-DD) at which a month starts, as many as have room. */
+function monthTicks(
+  categories: string[],
+  plotWidth: number,
+  labelWidth: number,
+  kind: 'day'|'month',
+): number[] {
+  const spacing = (plotWidth / Math.max(1, categories.length - 1)) * (kind === 'month' ? 1 : 28);
+  const step = MONTH_STEPS.find((months) => months * spacing >= labelWidth);
+  if (step === undefined) {
+    return [];
+  }
+  const starts = categories.map((_, index) => index)
+    .filter((index) => kind === 'month' || categories[index].endsWith('-01'));
+  const fromJanuary = starts.filter((index) => {
+    const [year, month] = categories[index].split('-').map(Number);
+    return (year * 12 + month - 1) % step === 0;
+  });
+  return fromJanuary.length > 1 ? fromJanuary : starts.filter((_, month) => month % step === 0);
+}
+
+/**
+ * Which categories the time axis labels. Days and hours as axisLabelStep() says; the days of a
+ * long period, and months, by the months that start there (`months`: the labels name the month).
+ *
+ * @param plotWidth the width from the first to the last category, in pixels
+ * @param labelWidth the width one label of a category needs, gap included
+ * @param monthWidth the width the label of a month needs, gap included
+ */
+export function axisTicks(
+  categories: string[],
+  plotWidth: number,
+  labelWidth: number,
+  monthWidth: number,
+  kind: 'day'|'hour'|'month'|'other',
+): { ticks: number[], months: boolean } {
+  const step = axisLabelStep(
+    categories.length,
+    plotWidth,
+    labelWidth,
+    kind === 'month' ? 'other' : kind,
+  );
+  if (kind === 'month' || (kind === 'day' && !LABEL_STEPS.day.includes(step))) {
+    const ticks = monthTicks(categories, plotWidth, monthWidth, kind);
+    if (ticks.length > 1) {
+      return { ticks, months: true };
+    }
+  }
+  return {
+    ticks: categories.map((_, index) => index).filter((index) => index % step === 0),
+    months: false,
+  };
 }
 
 /**
@@ -555,6 +618,34 @@ export function linePath(
   return parts.join(' ');
 }
 
+/**
+ * A line in two paths: the way between whole points, and the way to and from a point that lacks
+ * days of its week or month, which is drawn in another pattern (it would look like a fall).
+ */
+export function linePaths(
+  points: ChartPoint[],
+  x: (index: number) => number,
+  y: (value: number) => number,
+): { whole: string, partial: string } {
+  const ways: string[] = [];
+  let drawing = false;
+  points.forEach((point, index) => {
+    const before = points[index - 1];
+    const isWay = !!before && before.value !== null && point.value !== null
+      && !!(before.partial || point.partial);
+    if (isWay) {
+      const [from, to] = [before.value as number, point.value as number];
+      const start = `M${coordinate(x(index - 1))},${coordinate(y(from))} `;
+      ways.push(`${drawing ? '' : start}L${coordinate(x(index))},${coordinate(y(to))}`);
+    }
+    drawing = isWay;
+  });
+  return {
+    whole: linePath(points.map((point) => (point.partial ? null : point.value)), x, y),
+    partial: ways.join(' '),
+  };
+}
+
 /** the fewest characters a dimension keeps when a label is cut per dimension */
 const MIN_PART_CHARS = 6;
 /** the fewest characters a cut takes from a dimension: the ellipsis costs one of them */
@@ -647,6 +738,37 @@ export function truncateLabels(labels: string[], maxChars: number, dimensions?: 
     const own = dimensionBudgets(parts.map((part) => part.length), ownRoom);
     return parts.map((part, p) => cutPart(part, own[p])).join(LABEL_JOIN);
   });
+}
+
+/**
+ * How many dimensions of these labels stand on the first of two lines, the others on the second:
+ * the split that cuts the least, the first dimension alone when that cuts nothing more. 0 when
+ * every label fits on one line.
+ */
+export function firstLineDimensions(
+  labels: string[],
+  maxChars: number,
+  dimensions: number,
+): number {
+  if (dimensions < 2 || labels.every((label) => label.length <= maxChars)) {
+    return 0;
+  }
+  const split = labels.map((label) => label.split(LABEL_JOIN))
+    .filter((parts) => parts.length === dimensions);
+  const lengths = Array.from({ length: dimensions }, (_, index) => (
+    Math.max(0, ...split.map((parts) => parts[index].length))));
+  const cut = (line: number[]) => Math.max(0, line.reduce((sum, n) => sum + n, 0)
+    + LABEL_JOIN.length * (line.length - 1) - maxChars);
+  let best = 1;
+  let least = Infinity;
+  for (let first = 1; first < dimensions; first += 1) {
+    const both = cut(lengths.slice(0, first)) + cut(lengths.slice(first));
+    if (both < least) {
+      best = first;
+      least = both;
+    }
+  }
+  return best;
 }
 
 /** one label cut as truncateLabels cuts it among others of its kind */

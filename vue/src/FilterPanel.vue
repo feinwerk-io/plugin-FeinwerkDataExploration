@@ -30,6 +30,7 @@
         :catalog="catalog"
         :state="draftState"
         :action-scope="actionScope"
+        :limits="limits"
         :start-with-row="true"
         @change="draft.filters = $event"
         @match="draft.match = $event"
@@ -58,6 +59,7 @@ import {
   Catalog, ExplorationState, FilterMatch, RowFilter,
 } from './types';
 import FilterEditor from './FilterEditor.vue';
+import { LIVE_LIMITS, SetupLimits } from './setupLimits';
 import SidePanel from './SidePanel.vue';
 
 export default defineComponent({
@@ -68,6 +70,8 @@ export default defineComponent({
     /** the applied exploration: the draft starts from its filters and match */
     state: { type: Object as PropType<ExplorationState>, required: true },
     actionScope: { type: Boolean, required: true },
+    /** how much the setup offers (more with fast data) */
+    limits: { type: Object as PropType<SetupLimits>, default: () => LIVE_LIMITS },
   },
   emits: ['update:open', 'apply'],
   data() {

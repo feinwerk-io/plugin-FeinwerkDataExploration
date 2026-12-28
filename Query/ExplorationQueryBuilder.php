@@ -25,25 +25,33 @@ use Piwik\Plugins\FeinwerkDataExploration\Definition\ExplorationDefinition;
  * Stage B wraps Stage A: it joins log_visit for visit metrics in action scope and a per-visit conversions subquery for
  * goal metrics, then groups by the keys, sorts and limits. Visit metrics therefore always count visits, never actions,
  * and goal metrics are the conversions of those visits within the period.
+ *
+ * The protected methods are the pieces another database engine needs in another form (FastQueryBuilder); everything
+ * else, the filters, the rules of what counts and the metrics, is the same for both.
  */
-final class ExplorationQueryBuilder
+class ExplorationQueryBuilder
 {
-    private const VISIT = 'log_visit';
+    protected const VISIT = 'log_visit';
     /** the column with the visits behind a result row, beside the metrics of every live query */
     public const VISITS = 'fwde_visits';
     /** text operators that keep rows without a value and test the negation of their positive match */
     private const NEGATED_TEXT_OPERATORS = ['notContains', 'notEquals', 'notStartsWith', 'notEndsWith', 'notIn'];
     /** dimensions with values that are no texts: a text condition reads them as text (MySQL 8 refuses to compare a date with another text) */
-    private const NO_TEXTS = ['visitCount', 'date'];
-    private const NUMBER_SQL = ['gt' => '>', 'gte' => '>=', 'lt' => '<', 'lte' => '<='];
-    private const ACTION = 'log_link_visit_action';
+    protected const NO_TEXTS = ['visitCount', 'date'];
+    protected const NUMBER_SQL = ['gt' => '>', 'gte' => '>=', 'lt' => '<', 'lte' => '<='];
+    protected const ACTION = 'log_link_visit_action';
+    /**
+     * How the visits are joined to the grouped actions: always after them. Left to itself MariaDB may turn it round, read
+     * every visit of every website and period, and look the actions of each one up, whatever the period asked for.
+     */
+    protected const VISIT_JOIN = 'STRAIGHT_JOIN';
 
-    private const IS_PAGEVIEW = 'log_link_visit_action.idaction_event_category IS NULL AND log_link_visit_action.idaction_url IS NOT NULL'
+    protected const IS_PAGEVIEW = 'log_link_visit_action.idaction_event_category IS NULL AND log_link_visit_action.idaction_url IS NOT NULL'
         . ' AND (fwde_url.type = 1 OR fwde_url.type IS NULL)';
-    private const IS_EVENT = 'log_link_visit_action.idaction_event_category IS NOT NULL';
+    protected const IS_EVENT = 'log_link_visit_action.idaction_event_category IS NOT NULL';
 
     /** Stage A columns per action metric (action scope). */
-    private const ACTION_MEASURES = [
+    protected const ACTION_MEASURES = [
         'nb_pageviews' => ['fwde_pageviews', 'COUNT(DISTINCT CASE WHEN ' . self::IS_PAGEVIEW . ' THEN log_link_visit_action.idlink_va END)'],
         // the page column (idaction_url unless a dimension says otherwise) is filled in by stageAMeasures()
         'nb_uniq_pageviews' => ['fwde_uniq_pageviews', 'COUNT(DISTINCT CASE WHEN ' . self::IS_PAGEVIEW . ' THEN log_link_visit_action.%s END)'],
@@ -56,20 +64,25 @@ final class ExplorationQueryBuilder
         'nb_outlinks' => ['fwde_outlinks', 'COUNT(DISTINCT CASE WHEN fwde_url.type = 2 THEN log_link_visit_action.idlink_va END)'],
         // site searches have no URL; their name is a log_action of type 8 (joined as fwde_search when counted)
         'nb_searches' => ['fwde_searches', 'COUNT(DISTINCT CASE WHEN fwde_search.idaction IS NOT NULL THEN log_link_visit_action.idlink_va END)'],
+        // the divisor of the average event value, as in Matomo's Events reports: events that have a value
+        'events_with_value' => ['fwde_events_with_value', 'COUNT(DISTINCT CASE WHEN ' . self::IS_EVENT
+            . ' AND log_link_visit_action.custom_float IS NOT NULL THEN log_link_visit_action.idlink_va END)'],
     ];
 
-    /** The divisor of the average event value, as in Matomo's Events reports: events that have a value. */
-    private const EVENTS_WITH_VALUE = ['fwde_events_with_value', 'COUNT(DISTINCT CASE WHEN ' . self::IS_EVENT
-        . ' AND log_link_visit_action.custom_float IS NOT NULL THEN log_link_visit_action.idlink_va END)'];
-
     /** @var callable fn(string $select, array $from, string $where, array $bind, ?string $groupBy): array{sql: string, bind: array} */
-    private $segmentedSelect;
+    protected $segmentedSelect;
     /** @var callable fn(string $table): string */
-    private $prefixTable;
+    protected $prefixTable;
     private MetricCatalog $metrics;
 
+    /** @var callable|null fn(array $window): array{sql: string, bind: array} the visits of a segment (withWholeVisits) */
+    protected $visits = null;
+
     /** archive mode: rates and averages selected as their numerator and denominator */
-    private bool $archiveColumns = false;
+    protected bool $archiveColumns = false;
+
+    /** @var array<string, DimensionDefinition> by id: dimensions that only conditions name (a fast copy answers them) */
+    protected array $hidden = [];
 
     public function __construct(callable $segmentedSelect, callable $prefixTable, ?MetricCatalog $metrics = null)
     {
@@ -86,6 +99,20 @@ final class ExplorationQueryBuilder
     {
         $copy = clone $this;
         $copy->archiveColumns = true;
+        return $copy;
+    }
+
+    /**
+     * The same builder for a segment on pages, events or other actions (Engine/WholeVisits.php): where actions are
+     * counted, every action of the visits it matches counts, as in Matomo's own reports.
+     *
+     * @param callable $visits fn(array $window): array{sql: string, bind: array} the numbers of the matching visits, each
+     *                         once, for the values of the period's start and end and the website
+     */
+    public function withWholeVisits(callable $visits): static
+    {
+        $copy = clone $this;
+        $copy->visits = $visits;
         return $copy;
     }
 
@@ -130,7 +157,7 @@ final class ExplorationQueryBuilder
                     return $filter['target'] . ' ' . self::NUMBER_SQL[$filter['operator']] . ' ?';
                 }
                 $alias = 'MAX(fwde_a.fwde_k' . self::labelKey($filter['target']) . ')';
-                return self::textCondition($filter, $i, $dimensions, $alias, $resolvedFilters, $conditionBind);
+                return $this->textCondition($filter, $i, $dimensions, $alias, $resolvedFilters, $conditionBind);
             });
             if ($condition !== null) {
                 $having[] = $condition;
@@ -143,10 +170,7 @@ final class ExplorationQueryBuilder
         }
 
         $orderBy = ' ORDER BY ' . $this->orderBy($definition, array_keys($keys)) . ' LIMIT ' . $definition->limit;
-        // see GroupingQuirk: the outer query sorts the grouped rows only
-        $sql = $sortOutsideGrouping ? 'SELECT * FROM (' . $sql . ') AS fwde_g' . $orderBy : $sql . $orderBy;
-
-        return ['sql' => $sql, 'bind' => $bind];
+        return ['sql' => $this->sorted($definition, $dimensions, array_keys($keys), $context, $sql, $orderBy, $sortOutsideGrouping), 'bind' => $bind];
     }
 
     /**
@@ -167,7 +191,19 @@ final class ExplorationQueryBuilder
         if ($shownKeys === []) {
             return ['sql' => $sql, 'bind' => $bind];
         }
+        $shown = $this->isShown($aliases, $shownKeys, $bind);
+        // IS NOT TRUE, not NOT: a NULL key against an IN list without NULL is unknown, and that row belongs to the rest
+        return ['sql' => $sql . ' WHERE (' . $shown . ') IS NOT TRUE', 'bind' => $bind];
+    }
 
+    /**
+     * The condition that a unit belongs to one of the shown rows.
+     *
+     * @param string[] $aliases
+     * @param non-empty-list<list<int|string|null>> $shownKeys
+     */
+    protected function isShown(array $aliases, array $shownKeys, array &$bind): string
+    {
         // a shown row needs each key among the shown ones: IN lists (looked up quickly, with the collation the database
         // groups by) first; with two dimensions the null-safe pairs decide only for the rows that pass them
         $parts = [];
@@ -178,13 +214,13 @@ final class ExplorationQueryBuilder
                 if (($tuple[$i] ?? null) === null) {
                     $hasNull = true;
                 } else {
-                    $values[(string) $tuple[$i]] = true;
+                    $values[] = $tuple[$i];
                 }
             }
+            $values = self::distinct($values);
             $tests = [];
             if ($values !== []) {
-                $tests[] = 'fwde_a.' . $alias . ' IN (' . implode(', ', array_fill(0, count($values), '?')) . ')';
-                array_push($bind, ...array_map('strval', array_keys($values)));
+                $tests[] = $this->among('fwde_a.' . $alias, $values, $bind);
             }
             if ($hasNull) {
                 $tests[] = 'fwde_a.' . $alias . ' IS NULL';
@@ -196,15 +232,13 @@ final class ExplorationQueryBuilder
             foreach ($shownKeys as $tuple) {
                 $pair = [];
                 foreach ($aliases as $i => $alias) {
-                    $pair[] = 'fwde_a.' . $alias . ' <=> ?';
-                    $bind[] = $tuple[$i] ?? null;
+                    $pair[] = $this->sameKey('fwde_a.' . $alias, $tuple[$i] ?? null, $bind);
                 }
                 $pairs[] = '(' . implode(' AND ', $pair) . ')';
             }
             $parts[] = '(' . implode(' OR ', $pairs) . ')';
         }
-        // IS NOT TRUE, not NOT: a NULL key against an IN list without NULL is unknown, and that row belongs to the rest
-        return ['sql' => $sql . ' WHERE (' . implode(' AND ', $parts) . ') IS NOT TRUE', 'bind' => $bind];
+        return implode(' AND ', $parts);
     }
 
     /**
@@ -246,9 +280,7 @@ final class ExplorationQueryBuilder
         [$sql, $bind] = $this->stageB($definition, $aliases, $stageA, $idSite, $context);
         $sql .= ' GROUP BY ' . implode(', ', array_map(static fn (string $alias): string => 'fwde_a.' . $alias, $aliases));
         $orderBy = ' ORDER BY ' . $this->orderBy($definition, $aliases) . ' LIMIT ' . $definition->limit;
-        // see GroupingQuirk: the outer query sorts the grouped rows only
-        $sql = $sortOutsideGrouping ? 'SELECT * FROM (' . $sql . ') AS fwde_g' . $orderBy : $sql . $orderBy;
-        return ['sql' => $sql, 'bind' => $bind];
+        return ['sql' => $this->sorted($definition, $dimensions, $aliases, $context, $sql, $orderBy, $sortOutsideGrouping), 'bind' => $bind];
     }
 
     public function buildLevel(ExplorationDefinition $definition, array $dimensions, int $idSite, QueryContext $context, array $resolvedFilters, array $prefixKeys): array
@@ -276,9 +308,19 @@ final class ExplorationQueryBuilder
         $sql .= ' GROUP BY fwde_a.' . $alias;
         // $orderColumn: the archive's stored column (archive mode selects a rate's pair, not the rate)
         $orderBy = ' ORDER BY ' . ($limit === null ? $alias . ' ASC' : ($orderColumn ?? $definition->metricIds[0]) . ' DESC, ' . $alias . ' ASC LIMIT ' . $limit);
-        // see GroupingQuirk: the outer query sorts the grouped values only
-        $sql = $sortOutsideGrouping ? 'SELECT * FROM (' . $sql . ') AS fwde_g' . $orderBy : $sql . $orderBy;
-        return ['sql' => $sql, 'bind' => $bind];
+        return ['sql' => $this->sorted($definition, $all, [$alias], $context, $sql, $orderBy, $sortOutsideGrouping), 'bind' => $bind];
+    }
+
+    /**
+     * The grouped rows in their order, cut.
+     *
+     * @param DimensionDefinition[] $dimensions the dimension of fwde_k<n> is the n-th
+     * @param string[] $aliases the keys the rows are grouped by
+     * @param bool $outside see GroupingQuirk: the outer query sorts the grouped rows only
+     */
+    protected function sorted(ExplorationDefinition $definition, array $dimensions, array $aliases, QueryContext $context, string $grouped, string $orderBy, bool $outside): string
+    {
+        return $outside ? 'SELECT * FROM (' . $grouped . ') AS fwde_g' . $orderBy : $grouped . $orderBy;
     }
 
     /**
@@ -312,12 +354,12 @@ final class ExplorationQueryBuilder
         [$all, $keys, $alias] = $this->withPivot($dimensions, $pivot, $context);
         $stageA = $this->stageA($definition, $all, $keys, $idSite, $context, $resolvedFilters, false, null, [$alias], true);
         [$sql, $bind] = $this->stageB($definition, [], $stageA, $idSite, $context);
-        [$condition, $conditionBind] = self::pivotCondition($alias, $pivotKeys, true);
+        [$condition, $conditionBind] = $this->pivotCondition($alias, $pivotKeys, true);
         return ['sql' => $sql . ' WHERE ' . $condition, 'bind' => array_merge($bind, $conditionBind)];
     }
 
     /** @return array{0: list<DimensionDefinition>, 1: array<string, string>, 2: string} the dimensions with the pivot last, their keys, the pivot's alias */
-    private function withPivot(array $dimensions, DimensionDefinition $pivot, QueryContext $context): array
+    protected function withPivot(array $dimensions, DimensionDefinition $pivot, QueryContext $context): array
     {
         $all = array_merge(array_values($dimensions), [$pivot]);
         $keys = $this->keys($all, $context);
@@ -330,18 +372,19 @@ final class ExplorationQueryBuilder
      *
      * @return array{0: string, 1: array}
      */
-    private static function pivotCondition(string $alias, array $pivotKeys, bool $others): array
+    protected function pivotCondition(string $alias, array $pivotKeys, bool $others): array
     {
-        $values = array_values(array_unique(array_map('strval', array_filter($pivotKeys, static fn ($key) => $key !== null))));
+        $bind = [];
+        $values = self::distinct(array_filter($pivotKeys, static fn ($key) => $key !== null));
         $tests = [];
         if ($values !== []) {
-            $tests[] = 'fwde_a.' . $alias . ' IN (' . implode(', ', array_fill(0, count($values), '?')) . ')';
+            $tests[] = $this->among('fwde_a.' . $alias, $values, $bind);
         }
         if (in_array(null, $pivotKeys, true)) {
             $tests[] = 'fwde_a.' . $alias . ' IS NULL';
         }
         $condition = '(' . ($tests === [] ? '1 = 0' : implode(' OR ', $tests)) . ')';
-        return [$others ? $condition . ' IS NOT TRUE' : $condition, $values];
+        return [$others ? $condition . ' IS NOT TRUE' : $condition, $bind];
     }
 
     /**
@@ -371,31 +414,28 @@ final class ExplorationQueryBuilder
      * @param array{sql: string, bind: array}|null $leading a first select column (its binds come first)
      * @return array{0: string, 1: array}
      */
-    private function stageB(ExplorationDefinition $definition, array $keyAliases, array $stageA, int $idSite, QueryContext $context, ?array $leading = null): array
+    protected function stageB(ExplorationDefinition $definition, array $keyAliases, array $stageA, int $idSite, QueryContext $context, ?array $leading = null): array
     {
         $isAction = $context->scope === QueryContext::SCOPE_ACTION;
         $select = $leading === null ? [] : [$leading['sql']];
         foreach ($keyAliases as $alias) {
             $select[] = 'fwde_a.' . $alias . ' AS ' . $alias;
-        }
-        foreach ($definition->metricIds as $metricId) {
-            $pair = $this->archiveColumns ? $this->componentSql($metricId, $isAction) : null;
-            if ($pair !== null) {
-                $select[] = $pair[0] . ' AS ' . $metricId . '__n';
-                $select[] = $pair[1] . ' AS ' . $metricId . '__d';
-                continue;
+            if (isset($stageA['beside'][$alias])) {
+                [$column, $isGrouped] = $stageA['beside'][$alias];
+                $select[] = ($isGrouped ? 'fwde_a.' . $column : 'MIN(fwde_a.' . $column . ')') . ' AS ' . $column;
             }
-            $select[] = $this->metricSql($metricId, $isAction) . ' AS ' . $metricId;
         }
-        if (!$this->archiveColumns) {
-            $select[] = 'COUNT(*) AS ' . self::VISITS;
+        $metrics = $this->metricColumns($definition, $isAction);
+        foreach ($metrics as $column => $metricSql) {
+            $select[] = $metricSql . ' AS ' . $column;
         }
 
         $sql = 'SELECT ' . implode(', ', $select) . ' FROM (' . $stageA['sql'] . ') AS fwde_a';
         $bind = array_merge($leading['bind'] ?? [], $stageA['bind']);
 
-        if ($isAction && $this->hasMetricOfScope($definition, MetricCatalog::SCOPE_VISIT)) {
-            $sql .= ' INNER JOIN ' . ($this->prefixTable)(self::VISIT) . ' AS fwde_v ON fwde_v.idvisit = fwde_a.fwde_idvisit';
+        // the number of visits is the number of rows here: only what stands in the visit itself needs it
+        if ($isAction && str_contains(implode(' ', $metrics), 'fwde_v.')) {
+            $sql .= ' ' . static::VISIT_JOIN . ' ' . ($this->prefixTable)(self::VISIT) . ' AS fwde_v ON ' . $this->visitLookup('fwde_v', 'fwde_a.fwde_idvisit', $idSite);
         }
         if ($this->hasMetricOfScope($definition, MetricCatalog::SCOPE_GOAL)) {
             $conversions = $this->conversions($definition, $idSite, $context);
@@ -403,6 +443,22 @@ final class ExplorationQueryBuilder
             $bind = array_merge($bind, $conversions['bind']);
         }
         return [$sql, $bind];
+    }
+
+    /** @return array<string, string> result column => SQL over stage A: the metrics, and the visits behind a live row */
+    protected function metricColumns(ExplorationDefinition $definition, bool $isAction): array
+    {
+        $columns = [];
+        foreach ($definition->metricIds as $metricId) {
+            $pair = $this->archiveColumns ? $this->componentSql($metricId, $isAction) : null;
+            if ($pair !== null) {
+                $columns[$metricId . '__n'] = $pair[0];
+                $columns[$metricId . '__d'] = $pair[1];
+                continue;
+            }
+            $columns[$metricId] = $this->metricSql($metricId, $isAction);
+        }
+        return $this->archiveColumns ? $columns : $columns + [self::VISITS => 'COUNT(*)'];
     }
 
     /**
@@ -413,15 +469,14 @@ final class ExplorationQueryBuilder
      * @param list<array{0: ?string, 1: ?string}> $onlyKeys
      * @param bool $byTime also by the time key fwde_t of stage A (trend)
      */
-    private function restricted(ExplorationDefinition $definition, array $aliases, array $stageA, int $idSite, QueryContext $context, array $onlyKeys, bool $byTime = false, ?array $pivot = null): array
+    protected function restricted(ExplorationDefinition $definition, array $aliases, array $stageA, int $idSite, QueryContext $context, array $onlyKeys, bool $byTime = false, ?array $pivot = null): array
     {
         $whens = [];
         $caseBind = [];
         foreach ($onlyKeys as $index => $keys) {
             $parts = [];
             foreach ($aliases as $i => $alias) {
-                $parts[] = 'fwde_a.' . $alias . ' <=> ?';
-                $caseBind[] = $keys[$i] ?? null;
+                $parts[] = $this->sameKey('fwde_a.' . $alias, $keys[$i] ?? null, $caseBind);
             }
             $whens[] = 'WHEN (' . implode(' AND ', $parts) . ') THEN ' . (int) $index;
         }
@@ -436,8 +491,7 @@ final class ExplorationQueryBuilder
             } else {
                 $pivotWhens = [];
                 foreach (array_values($pivot['keys']) as $index => $key) {
-                    $pivotWhens[] = 'WHEN fwde_a.' . $pivot['alias'] . ' <=> ? THEN ' . (int) $index;
-                    $leading['bind'][] = $key;
+                    $pivotWhens[] = 'WHEN ' . $this->sameKey('fwde_a.' . $pivot['alias'], $key, $leading['bind']) . ' THEN ' . (int) $index;
                 }
                 $leading['sql'] .= ', CASE ' . implode(' ', $pivotWhens) . ' END AS fwde_p';
             }
@@ -447,30 +501,10 @@ final class ExplorationQueryBuilder
         if ($onlyKeys === []) {
             return ['sql' => $sql . ' WHERE 1 = 0', 'bind' => $bind];
         }
-        $filters = [];
-        foreach ($aliases as $i => $alias) {
-            $values = [];
-            $hasNull = false;
-            foreach ($onlyKeys as $keys) {
-                if (($keys[$i] ?? null) === null) {
-                    $hasNull = true;
-                } else {
-                    $values[(string) $keys[$i]] = true;
-                }
-            }
-            $parts = [];
-            if ($values !== []) {
-                $parts[] = 'fwde_a.' . $alias . ' IN (' . implode(', ', array_fill(0, count($values), '?')) . ')';
-                array_push($bind, ...array_map('strval', array_keys($values)));
-            }
-            if ($hasNull) {
-                $parts[] = 'fwde_a.' . $alias . ' IS NULL';
-            }
-            $filters[] = '(' . implode(' OR ', $parts) . ')';
-        }
+        $filters = $this->amongKeys($aliases, $onlyKeys, $bind);
         $groupBy = 'fwde_row' . ($byTime ? ', fwde_a.fwde_t' : '');
         if ($pivot !== null) {
-            [$pivotSql, $pivotBind] = self::pivotCondition($pivot['alias'], $pivot['keys'], $pivot['others']);
+            [$pivotSql, $pivotBind] = $this->pivotCondition($pivot['alias'], $pivot['keys'], $pivot['others']);
             $filters[] = $pivotSql;
             array_push($bind, ...$pivotBind);
             $groupBy .= $pivot['others'] ? '' : ', fwde_p';
@@ -480,14 +514,135 @@ final class ExplorationQueryBuilder
     }
 
     /**
+     * Per key alias of the units: its value is one of those in the given key tuples (an IN list, IS NULL for a tuple
+     * without that key).
+     *
+     * @param string[] $aliases
+     * @param list<list<int|string|null>> $tuples
+     * @return list<string>
+     */
+    protected function amongKeys(array $aliases, array $tuples, array &$bind): array
+    {
+        $filters = [];
+        foreach ($aliases as $i => $alias) {
+            $values = [];
+            $hasNull = false;
+            foreach ($tuples as $keys) {
+                if (($keys[$i] ?? null) === null) {
+                    $hasNull = true;
+                } else {
+                    $values[] = $keys[$i];
+                }
+            }
+            $values = self::distinct($values);
+            $parts = [];
+            if ($values !== []) {
+                $parts[] = $this->among('fwde_a.' . $alias, $values, $bind);
+            }
+            if ($hasNull) {
+                $parts[] = 'fwde_a.' . $alias . ' IS NULL';
+            }
+            $filters[] = '(' . implode(' OR ', $parts) . ')';
+        }
+        return $filters;
+    }
+
+    /**
+     * Each value once, in order: texts as text; a whole number (the number of a text, FastQueryBuilder) stays one.
+     *
+     * @param array<int|string> $values
+     * @return list<int|string>
+     */
+    private static function distinct(array $values): array
+    {
+        $distinct = [];
+        foreach ($values as $value) {
+            $distinct['v' . $value] = is_int($value) ? $value : (string) $value;
+        }
+        return array_values($distinct);
+    }
+
+    /**
+     * The condition that a key is one of some known values, none of them NULL, as the database compares.
+     *
+     * @param non-empty-list<int|string> $values
+     */
+    protected function among(string $key, array $values, array &$bind): string
+    {
+        array_push($bind, ...$values);
+        return $key . ' IN (' . implode(', ', array_fill(0, count($values), '?')) . ')';
+    }
+
+    /** The condition that a key equals a known value, NULL equal to NULL, as the database compares. */
+    protected function sameKey(string $key, int|string|null $value, array &$bind): string
+    {
+        $bind[] = $value;
+        return $key . ' <=> ?';
+    }
+
+    /** A rate or average of whole numbers, rounded half up. */
+    protected function rate(string $numerator, string $denominator, int $digits): string
+    {
+        return 'ROUND(' . $numerator . ' / ' . $denominator . ', ' . $digits . ')';
+    }
+
+    /** Each visitor once per day. */
+    protected function visitorsPerDay(string $idVisitor, string $day): string
+    {
+        return 'COUNT(DISTINCT ' . $idVisitor . ', ' . $day . ')';
+    }
+
+    /**
+     * Every stored value of a visit dimension in the period, as "k": the values whose labels a text condition is compared with.
+     *
+     * @return array{sql: string, bind: array}
+     */
+    public function valuesOf(DimensionDefinition $dimension, int $idSite, QueryContext $context): array
+    {
+        $key = $dimension->keySql($context, 'fwde_k1');
+        $grouped = $this->spellings($dimension, $key);
+        return [
+            'sql' => 'SELECT ' . ($grouped === '' ? 'DISTINCT ' : '') . $key . ' AS k FROM ' . ($this->prefixTable)('log_visit')
+                . ' AS log_visit WHERE log_visit.idsite = ? AND log_visit.visit_last_action_time >= ?'
+                . ' AND log_visit.visit_last_action_time <= ?' . $grouped,
+            'bind' => [$idSite, $context->windowStartUtc, $context->windowEndUtc],
+        ];
+    }
+
+    /** The grouping that keeps values apart which are different rows of a table; none where DISTINCT does. */
+    protected function spellings(DimensionDefinition $dimension, string $key): string
+    {
+        return '';
+    }
+
+    /** What stage A groups a dimension by. */
+    protected function groupKey(DimensionDefinition $dimension, QueryContext $context, string $alias): string
+    {
+        return $dimension->keySql($context, $alias);
+    }
+
+    /**
+     * A column of stage A beside a grouped key: stage B keeps its smallest value, or groups by it too.
+     *
+     * @param string[] $aliases the grouped key aliases
+     * @param DimensionDefinition[] $dimensions every dimension of the query, in order
+     * @return array<string, array{0: string, 1: string, 2: bool}> by key alias: the column's alias and SQL, whether the
+     *         rows are grouped by it
+     */
+    protected function besideKeys(array $aliases, array $dimensions, QueryContext $context): array
+    {
+        return [];
+    }
+
+    /**
      * @return array<string, string> alias => key SQL
      */
-    private function keys(array $dimensions, QueryContext $context): array
+    protected function keys(array $dimensions, QueryContext $context): array
     {
         $keys = [];
         foreach (array_values($dimensions) as $i => $dimension) {
             $alias = 'fwde_k' . ($i + 1);
-            $keys[$alias] = $dimension->keySql($context, $alias);
+            $keys[$alias] = $this->groupKey($dimension, $context, $alias);
         }
         return $keys;
     }
@@ -496,7 +651,7 @@ final class ExplorationQueryBuilder
      * @param bool $perVisit totals: no key columns, and in action scope one row per visit
      * @param DimensionDefinition|null $time a time key fwde_t, selected and grouped in both modes (trend)
      */
-    private function stageA(ExplorationDefinition $definition, array $dimensions, array $keys, int $idSite, QueryContext $context, array $resolvedFilters, bool $perVisit = false, ?DimensionDefinition $time = null, ?array $groupKeys = null, bool $lastIsPivot = false): array
+    protected function stageA(ExplorationDefinition $definition, array $dimensions, array $keys, int $idSite, QueryContext $context, array $resolvedFilters, bool $perVisit = false, ?DimensionDefinition $time = null, ?array $groupKeys = null, bool $lastIsPivot = false): array
     {
         // the keys stage A selects and groups by: all, none per visit, or only some (the first level, saved reports);
         // the filters still read every key
@@ -520,27 +675,39 @@ final class ExplorationQueryBuilder
         if ($time !== null) {
             $joins = array_merge($joins, $time->joins($context, 'fwde_t'));
         }
-        if ($isAction && $this->readsLogVisit($keys + $timeKeys, $joins)) {
+        $hiddenKeys = [];
+        foreach (array_keys($this->hidden) as $id) {
+            [$dimension, $alias] = $this->conditionOn($id, $dimensions);
+            $joins = array_merge($joins, $dimension->joins($context, $alias));
+            $hiddenKeys[$id] = $dimension->keySql($context, $alias);
+        }
+        if ($isAction && $this->readsLogVisit($keys + $timeKeys + $hiddenKeys, $joins)) {
             $from[] = self::VISIT;
         }
         $from = array_merge($from, $joins);
 
-        $select = [$base . '.idvisit AS fwde_idvisit'];
-        foreach ($grouping + $timeKeys as $alias => $keySql) {
-            $select[] = $keySql . ' AS ' . $alias;
+        $select = ['fwde_idvisit' => $base . '.idvisit'] + $grouping + $timeKeys;
+        $beside = [];
+        $grouped = array_keys($grouping + $timeKeys);
+        foreach ($this->besideKeys(array_keys($grouping), array_values($dimensions), $context) as $keyAlias => [$alias, $sql, $isGrouped]) {
+            $select[$alias] = $sql;
+            $beside[$keyAlias] = [$alias, $isGrouped];
+            if ($isGrouped) {
+                $grouped[] = $alias;
+            }
         }
-        foreach ($this->stageAMeasures($definition, $dimensions, $context) as $alias => $sql) {
-            $select[] = $sql . ' AS ' . $alias;
-        }
+        $select += $this->stageAMeasures($definition, $dimensions, $context);
 
         $dateColumn = $base . ($isAction ? '.server_time' : '.visit_last_action_time');
-        $where = $dateColumn . ' >= ? AND ' . $dateColumn . ' <= ? AND ' . $base . '.idsite = ?';
+        $window = $dateColumn . ' >= ? AND ' . $dateColumn . ' <= ? AND ' . $base . '.idsite = ?';
+        $where = $window;
         if ($isAction) {
             // an action without a value of the first dimension is not about it (as in a table of that dimension alone),
             // nor one without a value of the pivot; a second or third dimension may be empty: "... not defined" (so a
             // page URL without a referrer still shows). Under a first dimension of the visit an action counts when one
             // of the action dimensions has a value, so a download is no "Page URL not defined" row
-            // (the rule follows the row dimensions only; an appended pivot is required on its own)
+            // (the rule follows the row dimensions only; an appended pivot is required on its own). A dimension of a
+            // condition alone counts as if it stood in the table, unless a condition asks for actions without a value
             $all = array_values($dimensions);
             $rows = $lastIsPivot ? array_slice($all, 0, -1) : $all;
             $isActionDimension = static fn (DimensionDefinition $d): bool => $d->scope === DimensionCatalog::SCOPE_ACTION;
@@ -552,6 +719,11 @@ final class ExplorationQueryBuilder
                 foreach ($rows as $i => $dimension) {
                     if ($isActionDimension($dimension)) {
                         $anyOf[] = $notNull($i);
+                    }
+                }
+                foreach ($this->hidden as $id => $dimension) {
+                    if ($isActionDimension($dimension) && !self::asksForNoValue($definition, $id)) {
+                        $anyOf[] = $hiddenKeys[$id] . ' IS NOT NULL';
                     }
                 }
                 if ($anyOf !== []) {
@@ -569,10 +741,10 @@ final class ExplorationQueryBuilder
             if ($clause['number']) {
                 continue;
             }
-            [$condition, $conditionBind] = self::clauseSql($clause, function (int $i, array &$conditionBind) use ($definition, $dimensions, $keys, $resolvedFilters): ?string {
+            [$condition, $conditionBind] = self::clauseSql($clause, function (int $i, array &$conditionBind) use ($definition, $dimensions, $context, $resolvedFilters): ?string {
                 $filter = $definition->filters[$i];
-                $key = $keys['fwde_k' . self::labelKey($filter['target'])];
-                return self::textCondition($filter, $i, $dimensions, $key, $resolvedFilters, $conditionBind);
+                [$dimension, $alias] = $this->conditionOn($filter['target'], $dimensions);
+                return $this->textCondition($filter, $i, $dimensions, $dimension->keySql($context, $alias), $resolvedFilters, $conditionBind);
             });
             if ($condition !== null) {
                 $where .= ' AND ' . $condition;
@@ -580,10 +752,71 @@ final class ExplorationQueryBuilder
             }
         }
 
-        $grouped = array_keys($grouping + $timeKeys);
-        $groupBy = $isAction ? implode(', ', array_merge($grouped, ['log_link_visit_action.idvisit'])) : null;
+        return $this->units($select, $from, $where, $bind, $isAction ? $grouped : null, $window, $idSite) + ['beside' => $beside];
+    }
 
-        return ($this->segmentedSelect)(implode(', ', $select), $from, $where, $bind, $groupBy);
+    /** How a visit is found by its number. */
+    protected function visitLookup(string $alias, string $idVisit, int $idSite): string
+    {
+        return $alias . '.idvisit = ' . $idVisit;
+    }
+
+    /**
+     * The SELECT of stage A with the segment.
+     *
+     * @param array<string, string> $select alias => SQL
+     * @param list<string|array{table: string, tableAlias: string, joinOn: string}> $from the base table first
+     * @param string $where starts with $window
+     * @param list<string>|null $grouped the aliases the actions of a visit are grouped by, null for visits
+     * @param string $window the period and website, whose three values come first in $bind
+     * @return array{sql: string, bind: array}
+     */
+    protected function units(array $select, array $from, string $where, array $bind, ?array $grouped, string $window, int $idSite): array
+    {
+        if ($grouped === null || $this->visits === null) {
+            return ($this->segmentedSelect)(self::columns($select), $from, $where, $bind, self::perVisit($grouped));
+        }
+        // the visits first, then their actions by the visit's number: left to itself the database reads every action of
+        // the period and looks each one's visit up, which takes a multiple of the time for most segments
+        $visits = ($this->visits)(array_slice($bind, 0, 3));
+        $first = '(' . $visits['sql'] . ') AS fwde_seg STRAIGHT_JOIN ' . ($this->prefixTable)(self::ACTION) . ' AS ' . self::ACTION
+            . ' ON ' . self::ACTION . '.idvisit = fwde_seg.idvisit';
+        return [
+            'sql' => $this->selectFrom($select, $first, $from, $idSite) . ' WHERE ' . $where . ' GROUP BY ' . self::perVisit($grouped),
+            'bind' => array_merge($visits['bind'], $bind),
+        ];
+    }
+
+    /**
+     * The SELECT without Matomo's segment, up to its joins.
+     *
+     * @param array<string, string> $select alias => SQL
+     * @param string $first the SQL of the base table
+     * @param list<string|array{table?: string, sql?: string, tableAlias: string, joinOn: string}> $from the base table first;
+     *                                                       sql: a query in place of a table
+     */
+    protected function selectFrom(array $select, string $first, array $from, int $idSite): string
+    {
+        $sql = 'SELECT ' . self::columns($select) . ' FROM ' . $first;
+        foreach (array_slice($from, 1) as $join) {
+            if ($join === self::VISIT) {
+                $join = ['table' => self::VISIT, 'tableAlias' => self::VISIT, 'joinOn' => $this->visitLookup(self::VISIT, $from[0] . '.idvisit', $idSite)];
+            }
+            $sql .= ' LEFT JOIN ' . (isset($join['sql']) ? '(' . $join['sql'] . ')' : ($this->prefixTable)($join['table'])) . ' AS ' . $join['tableAlias'] . ' ON ' . $join['joinOn'];
+        }
+        return $sql;
+    }
+
+    /** @param array<string, string> $select alias => SQL */
+    protected static function columns(array $select): string
+    {
+        return implode(', ', array_map(static fn (string $alias, string $sql): string => $sql . ' AS ' . $alias, array_keys($select), $select));
+    }
+
+    /** @param list<string>|null $grouped */
+    protected static function perVisit(?array $grouped): ?string
+    {
+        return $grouped === null ? null : implode(', ', [...$grouped, self::ACTION . '.idvisit']);
     }
 
     /**
@@ -595,7 +828,7 @@ final class ExplorationQueryBuilder
      * @param callable $condition fn(int $index, array &$bind): ?string the SQL of one condition
      * @return array{0: ?string, 1: array}
      */
-    private static function clauseSql(array $clause, callable $condition): array
+    protected static function clauseSql(array $clause, callable $condition): array
     {
         $groups = [];
         $bind = [];
@@ -629,13 +862,13 @@ final class ExplorationQueryBuilder
      *
      * @param DimensionDefinition[] $dimensions
      */
-    private static function textCondition(array $filter, int $i, array $dimensions, string $key, array $resolvedFilters, array &$bind): ?string
+    protected function textCondition(array $filter, int $i, array $dimensions, string $key, array $resolvedFilters, array &$bind): ?string
     {
-        $index = self::labelKey($filter['target']) - 1;
+        [$dimension] = $this->conditionOn($filter['target'], $dimensions);
         // Matomo stores titles and the like HTML-escaped: a text is escaped the same way; a pattern matches the five
         // escaped characters in both forms (StoredTextPattern)
         $value = (string) $filter['value'];
-        if (array_values($dimensions)[$index]->storesSanitizedText) {
+        if ($dimension->storesSanitizedText) {
             $value = $filter['operator'] === 'matches' ? StoredTextPattern::of($value) : Common::sanitizeInputValue($value);
         }
         if (!isset($resolvedFilters[$i]) && in_array($filter['operator'], ExplorationDefinition::CODE_OPERATORS, true)) {
@@ -645,16 +878,16 @@ final class ExplorationQueryBuilder
         if (isset($resolvedFilters[$i])) {
             return self::resolvedFilterSql($key, $filter['operator'], $resolvedFilters[$i], $bind);
         }
-        if (in_array(array_values($dimensions)[$index]->id, self::NO_TEXTS, true)) {
+        if (in_array($dimension->id, self::NO_TEXTS, true)) {
             $key = 'CAST((' . $key . ') AS CHAR)';
         }
-        return self::textFilterSql($key, $filter['operator'], $value, $bind);
+        return $this->textFilterSql($key, $filter['operator'], $value, $bind);
     }
 
     /**
      * A text filter on the stored value (labels equal stored values for these dimensions).
      */
-    private static function textFilterSql(string $key, string $operator, string $value, array &$bind): string
+    private function textFilterSql(string $key, string $operator, string $value, array &$bind): string
     {
         // "is empty" and "is not empty": no value or an empty one; as text, so a DATE or a number key is
         // never compared with '' (MySQL 8 refuses an invalid DATE literal, a number would read '' as 0)
@@ -738,14 +971,11 @@ final class ExplorationQueryBuilder
                 continue;
             }
             if ($isAction) {
-                if ($metricId === 'avg_event_value') {
-                    [$alias, $sql] = self::ACTION_MEASURES['sum_event_value'];
-                    $measures[$alias] = $sql;
-                    [$alias, $sql] = self::EVENTS_WITH_VALUE;
-                    $measures[$alias] = $sql;
-                } elseif (isset(self::ACTION_MEASURES[$metricId])) {
-                    [$alias, $sql] = self::ACTION_MEASURES[$metricId];
-                    $measures[$alias] = $metricId === 'nb_uniq_pageviews' ? sprintf($sql, $pageColumn) : $sql;
+                foreach ($metricId === 'avg_event_value' ? ['sum_event_value', 'events_with_value'] : [$metricId] as $id) {
+                    if (isset(static::ACTION_MEASURES[$id])) {
+                        [$alias, $sql] = static::ACTION_MEASURES[$id];
+                        $measures[$alias] = $id === 'nb_uniq_pageviews' ? sprintf($sql, $pageColumn) : $sql;
+                    }
                 }
                 continue;
             }
@@ -807,21 +1037,21 @@ final class ExplorationQueryBuilder
                 return 'COUNT(DISTINCT ' . $idVisitor . ')';
             case 'sum_daily_nb_uniq_visitors':
                 // each visitor once per day of the website
-                return 'COUNT(DISTINCT ' . $idVisitor . ', fwde_a.fwde_day)';
+                return $this->visitorsPerDay($idVisitor, 'fwde_a.fwde_day');
             case 'nb_actions':
                 return 'SUM(' . $actions . ')';
             case 'bounce_rate':
-                return 'ROUND(SUM(CASE WHEN ' . $actions . ' <= 1 THEN 1 ELSE 0 END) / COUNT(*), 2)';
+                return $this->rate('SUM(CASE WHEN ' . $actions . ' <= 1 THEN 1 ELSE 0 END)', 'COUNT(*)', 2);
             case 'avg_time_on_site':
-                return 'ROUND(SUM(' . $time . ') / COUNT(*), 0)';
+                return $this->rate('SUM(' . $time . ')', 'COUNT(*)', 0);
             case 'nb_actions_per_visit':
-                return 'ROUND(SUM(' . $actions . ') / COUNT(*), 1)';
+                return $this->rate('SUM(' . $actions . ')', 'COUNT(*)', 1);
             case 'max_actions':
                 return 'MAX(' . $actions . ')';
             case 'nb_conversions':
                 return 'COALESCE(SUM(fwde_c.fwde_conversions), 0)';
             case 'conversion_rate':
-                return 'ROUND(SUM(CASE WHEN fwde_c.fwde_conversions > 0 THEN 1 ELSE 0 END) / COUNT(*), 4)';
+                return $this->rate('SUM(CASE WHEN fwde_c.fwde_conversions > 0 THEN 1 ELSE 0 END)', 'COUNT(*)', 4);
             case 'revenue':
                 return 'ROUND(COALESCE(SUM(fwde_c.fwde_revenue), 0), 2)';
             case 'sum_visit_length':
@@ -836,16 +1066,16 @@ final class ExplorationQueryBuilder
                 return 'ROUND(COALESCE(SUM(fwde_a.fwde_event_value) / NULLIF(SUM(fwde_a.fwde_events_with_value), 0), 0), 2)';
         }
         if (preg_match('/^goal_(\d+|ecommerceOrder|ecommerceAbandonedCart)_([a-z_]+)$/', $metricId, $m) === 1) {
-            return self::goalMetricSql($m[1], $m[2]);
+            return $this->goalMetricSql($m[1], $m[2]);
         }
-        return 'SUM(fwde_a.' . self::ACTION_MEASURES[$metricId][0] . ')';
+        return 'SUM(fwde_a.' . static::ACTION_MEASURES[$metricId][0] . ')';
     }
 
     /**
      * A goal's or e-commerce metric from the per-visit columns of the conversions subquery (conversionColumns()): counts
      * and revenue summed, rates over the visits of the row, the average order value over the orders.
      */
-    private static function goalMetricSql(string $goalKey, string $metric): string
+    private function goalMetricSql(string $goalKey, string $metric): string
     {
         [$count, $revenue] = [
             'ecommerceOrder' => ['fwde_orders', 'fwde_order_rev'],
@@ -855,7 +1085,7 @@ final class ExplorationQueryBuilder
             case 'nb_conversions':
                 return 'COALESCE(SUM(fwde_c.' . $count . '), 0)';
             case 'conversion_rate':
-                return 'ROUND(SUM(CASE WHEN fwde_c.' . $count . ' > 0 THEN 1 ELSE 0 END) / COUNT(*), 4)';
+                return $this->rate('SUM(CASE WHEN fwde_c.' . $count . ' > 0 THEN 1 ELSE 0 END)', 'COUNT(*)', 4);
             case 'revenue':
                 return 'ROUND(COALESCE(SUM(fwde_c.' . $revenue . '), 0), 2)';
             case 'items':
@@ -948,8 +1178,33 @@ final class ExplorationQueryBuilder
         return implode(', ', $orderBy);
     }
 
-    /** The key number of a label column: label 1, secondary_label 2, tertiary_label 3. */
-    private static function labelKey(string $target): int
+    /**
+     * The dimension a text condition is about, and the alias its key is read with.
+     *
+     * @param DimensionDefinition[] $dimensions the shown ones
+     * @return array{0: DimensionDefinition, 1: string}
+     */
+    private function conditionOn(string $target, array $dimensions): array
+    {
+        if (in_array($target, ExplorationDefinition::LABEL_COLUMNS, true)) {
+            $number = self::labelKey($target);
+            return [array_values($dimensions)[$number - 1], 'fwde_k' . $number];
+        }
+        return [$this->hidden[$target], 'fwde_f' . ((int) array_search($target, array_keys($this->hidden), true) + 1)];
+    }
+
+    private static function asksForNoValue(ExplorationDefinition $definition, string $target): bool
+    {
+        foreach ($definition->filters as $filter) {
+            if ($filter['target'] === $target && $filter['operator'] === 'empty') {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** The key number of a label column: label 1, secondary_label 2 and so on. */
+    protected static function labelKey(string $target): int
     {
         return (int) array_search($target, ExplorationDefinition::LABEL_COLUMNS, true) + 1;
     }
@@ -964,7 +1219,7 @@ final class ExplorationQueryBuilder
         return false;
     }
 
-    private function readsLogVisit(array $keys, array $joins): bool
+    protected function readsLogVisit(array $keys, array $joins): bool
     {
         foreach ($keys as $sql) {
             if (str_contains($sql, self::VISIT . '.')) {

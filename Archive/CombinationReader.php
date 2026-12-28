@@ -9,7 +9,6 @@
 
 namespace Piwik\Plugins\FeinwerkDataExploration\Archive;
 
-use Piwik\Archive;
 use Piwik\Common;
 use Piwik\DataTable;
 use Piwik\DataTable\Row;
@@ -32,9 +31,13 @@ final class CombinationReader
 
     private readonly ArchivedReportReader $reader;
 
-    public function __construct(private readonly DimensionCatalog $catalog)
-    {
-        $this->reader = new ArchivedReportReader($catalog);
+    /** @param ArchivedRecords $records as ArchivedReportReader's */
+    public function __construct(
+        private readonly DimensionCatalog $catalog,
+        private readonly int $maxFlat = self::MAX_FLAT,
+        private readonly ArchivedRecords $records = new ArchivedRecords()
+    ) {
+        $this->reader = new ArchivedReportReader($catalog, false, $records);
     }
 
     /**
@@ -50,14 +53,14 @@ final class CombinationReader
 
     /**
      * The report's first level with every next level loaded, so Matomo's flattener asks for none: as the levels read
-     * one by one, at most MAX_FLAT combinations.
+     * one by one, at most MAX_FLAT combinations (with a pivot its values and their total count too).
      */
     public function tree(ArchivedExploration $exploration, string $period, string $date, string $segment): DataTable
     {
         $definition = $exploration->definition;
         $filters = $exploration->readFilters();
         $isDay = $period === 'day';
-        $keep = $definition->pivot === null ? self::MAX_FLAT : max(1, intdiv(self::MAX_FLAT, (int) $definition->pivot['limit'] + 1));
+        $keep = $definition->pivot === null ? $this->maxFlat : max(1, intdiv($this->maxFlat, (int) $definition->pivot['limit'] + 1));
         $sorted = $this->sortValue($exploration, $definition, $isDay);
         $descending = $definition->sortOrder !== 'asc';
         $cut = false;
@@ -112,7 +115,7 @@ final class CombinationReader
         }
         $this->sortLevels($root, $this->reader->sortColumn($definition, $isDay), $descending, count($definition->dimensionIds));
         ArchivedReportReader::cut($root, $definition);
-        if ($cut) {
+        if ($cut || $found['cut']) {
             $root->setMetadata(SavedReportTable::ROWS_LEFT_OUT, true);
         }
         return $root;
@@ -121,13 +124,13 @@ final class CombinationReader
     /**
      * @param (callable(list<StoredRow>): list<StoredRow>)|null $first
      * @param bool $withShort rows whose next level the archive did not keep count too
-     * @return array{rows: list<StoredRow>, others: StoredRow|null}
+     * @return array{rows: list<StoredRow>, others: StoredRow|null, cut: bool}
      */
     private function read(ArchivedExploration $exploration, string $period, string $date, string $segment, ExplorationDefinition $shown, int $keep, ?callable $first, bool $withShort = false): array
     {
         $isDay = $period === 'day';
         return StoredCombinations::best(
-            self::storedTables($exploration->idSite, $period, $date, $segment, $exploration->recordName()),
+            $this->records->tables($exploration->idSite, $period, $date, $segment, $exploration->recordName()),
             $exploration->recordName(),
             count($exploration->definition->dimensionIds),
             $this->sortValue($exploration, $shown, $isDay),
@@ -139,26 +142,6 @@ final class CombinationReader
             $first,
             $withShort
         );
-    }
-
-    /**
-     * A record's stored tables of one period, a table before its sub tables, one at a time where Matomo can read them
-     * so; else from the whole record.
-     *
-     * @return iterable<array{name: string, value: string}>
-     */
-    public static function storedTables(int $idSite, string $period, string $date, string $segment, string $name): iterable
-    {
-        $archive = Archive::build($idSite, $period, $date, $segment);
-        if (method_exists($archive, 'querySingleBlob')) {
-            yield from $archive->querySingleBlob($name);
-            return;
-        }
-        $tables = $archive->getDataTableExpanded($name, null, null, false)->getSerialized();
-        ksort($tables);
-        foreach ($tables as $id => $value) {
-            yield ['name' => $id === 0 ? $name : $name . '_' . $id, 'value' => $value];
-        }
     }
 
     /** what a row is sorted by: a dimension's label (days, hours and weekdays by their value) or a metric of the period */
@@ -267,7 +250,7 @@ final class CombinationReader
         if ($wanted === []) {
             return;
         }
-        foreach (self::storedTables($exploration->idSite, $period, $date, $segment, $exploration->recordName()) as $blob) {
+        foreach ($this->records->tables($exploration->idSite, $period, $date, $segment, $exploration->recordName()) as $blob) {
             if (isset($wanted[$blob['name']])) {
                 $cells = DataTable::fromSerializedArray($blob['value']);
                 $wanted[$blob['name']]->setSubtable($this->reader->pivotLevel($cells, $exploration, $period, $date, $segment, $period === 'day'));

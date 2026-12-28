@@ -49,7 +49,6 @@ final class ConditionCodes
     private const NEGATED = ['notContains', 'notEquals', 'notStartsWith', 'notEndsWith'];
 
     /** as the saved state's grammar takes them (SavedStateDefinition) */
-    private const MAX_DIMENSIONS = 3;
     private const MAX_FILTER_TEXT = 1000;
     private const MAX_PATTERN = 200;
 
@@ -72,13 +71,20 @@ final class ConditionCodes
             return $state;
         }
         $dimensions ??= new DimensionCatalog();
-        $ids = array_slice(array_values(array_unique(array_filter(explode(',', (string) ($state['fwdeDims'] ?? '')), static fn (string $id): bool => $id !== ''))), 0, self::MAX_DIMENSIONS);
+        $ids = array_slice(array_values(array_unique(array_filter(explode(',', (string) ($state['fwdeDims'] ?? '')), static fn (string $id): bool => $id !== ''))),
+            0, ExplorationDefinition::MAX_DIMENSIONS);
+        $named = $ids === [] ? [] : array_combine(ExplorationDefinition::labelColumns(count($ids)), $ids);
+        // a condition names a dimension that is not shown by its id
+        preg_match_all('/(?<![^|;:])([A-Za-z0-9]+)~/', $raw, $targets);
+        foreach ($targets[1] as $id) {
+            $named[$id] ??= $id;
+        }
         $byTarget = [];
-        foreach ($ids as $i => $id) {
+        foreach ($named as $target => $id) {
             $dimension = $dimensions->get($idSite, $id);
             $domain = $dimension !== null ? CodedDomain::of($dimension) : null;
             if ($domain !== null) {
-                $byTarget[ExplorationDefinition::LABEL_COLUMNS[$i]] = [$dimension, $domain];
+                $byTarget[$target] = [$dimension, $domain];
             }
         }
         if ($byTarget === []) {
@@ -123,6 +129,7 @@ final class ConditionCodes
         $dimensions = new DimensionCatalog();
         $definitionOf = ArchivedExplorations::definitions();
         $queue = new HistoryQueue();
+        $records = new RecordRename();
         $fallback = self::fallbackLanguages();
         $failed = json_decode((string) Option::get(self::FAILED_OPTION), true);
         $failed = is_array($failed) ? $failed : [];
@@ -137,7 +144,8 @@ final class ConditionCodes
                 continue;
             }
             $state = is_array($row['state'] ?? null) ? $row['state'] : [];
-            $renaming = null;
+            // record names, from => to: those of every way of counting (ArchivedExploration::versions)
+            $renaming = [];
             try {
                 $language = ConditionLanguage::ofRow($row);
                 $coded = self::toCodes($state, (int) $row['idsite'], $language !== '' ? $language : $fallback, $dimensions, false);
@@ -156,21 +164,22 @@ final class ConditionCodes
                     continue;
                 }
                 if ($carry) {
-                    $renaming = [$before->idSite, $before->recordName(), $after->recordName()];
-                    RecordRename::rename(...$renaming);
+                    foreach ($before->versions() as $i => $version) {
+                        $renaming[ArchivedExploration::recordNameOf($id, $version)] = ArchivedExploration::recordNameOf($id, $after->versions()[$i]);
+                    }
+                    $records->rename((int) $row['idsite'], $renaming);
                 }
                 if (!$store->replaceState($id, $coded, $row)) {
                     // saved again meanwhile: that save keeps its version, so the records go back
-                    if ($carry) {
-                        RecordRename::rename($before->idSite, $after->recordName(), $before->recordName());
-                    }
+                    $records->rename((int) $row['idsite'], array_flip($renaming));
                     continue;
                 }
                 // written: the records belong to the new version now, nothing below renames them back
-                $renaming = null;
+                $renaming = [];
                 if ($carry) {
-                    $queue->followVersion($id, $before->version, $after->version);
-                    // a regular core:archive run may write yesterday under the old name meanwhile: built again
+                    $queue->followVersion($before, $after);
+                    // a regular core:archive run may write yesterday under the old name meanwhile, for any segment: built
+                    // again, without saying which archive is missing
                     (new RetryList())->add($id, Date::factory(HistoryQueue::websiteToday($after->idSite))->subDay(1)->toString());
                 }
                 // a language kept for a moved exploration still holds for what stayed text (region, city)
@@ -178,12 +187,10 @@ final class ConditionCodes
             } catch (\Throwable $e) {
                 // records half renamed go back, best effort; tried again in the next runs, its conditions are read in its
                 // owner's language meanwhile
-                if ($renaming !== null) {
-                    try {
-                        RecordRename::rename($renaming[0], $renaming[2], $renaming[1]);
-                    } catch (\Throwable $ignored) {
-                        // the next try renames what is left
-                    }
+                try {
+                    $records->rename((int) $row['idsite'], array_flip($renaming));
+                } catch (\Throwable $ignored) {
+                    // the next try renames what is left
                 }
                 $failed[$id] = (int) ($failed[$id] ?? 0) + 1;
                 $complete = false;
@@ -247,7 +254,8 @@ final class ConditionCodes
     }
 
     /**
-     * @param array<string, array{0: DimensionDefinition, 1: list<string>}> $byTarget
+     * @param array<string, array{0: DimensionDefinition, 1: list<string>}> $byTarget by label column, or by the id of a
+     *        dimension that is not shown
      * @param list<string> $languages
      */
     private static function condition(string $condition, array $byTarget, int $idSite, array $languages, bool $knownClock): string

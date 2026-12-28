@@ -11,6 +11,8 @@
       class="fwde-button fwde-savedialog__toggle"
       aria-haspopup="dialog"
       :aria-expanded="open ? 'true' : 'false'"
+      :disabled="!!blocked"
+      :title="blocked || undefined"
       @click="toggle"
     >
       {{ translate('General_Save') }}
@@ -84,6 +86,7 @@
             id="fwde-savedialog-kpicompare"
             v-model="card.compare"
             class="browser-default fwde-select"
+            aria-describedby="fwde-savedialog-kpicompare-help"
           >
             <option
               v-for="option in compareOptions"
@@ -91,6 +94,12 @@
               :value="option.value"
             >{{ option.label }}</option>
           </select>
+          <!-- a choice is one short line, on a phone too: what it means for other periods -->
+          <p
+            v-if="card.compare !== 'none'"
+            id="fwde-savedialog-kpicompare-help"
+            class="fwde-savedialog__help"
+          >{{ compareHelp }}</p>
           <div class="fwde-field__label">{{ translate('FeinwerkDataExploration_KpiLine') }}</div>
           <SegmentedSwitch
             :options="lineOptions"
@@ -367,6 +376,10 @@ export default defineComponent({
     segmentChoice: { type: Object as PropType<SegmentChoice|null>, default: null },
     /** Matomo archives a table with these metrics and filters (archiveShape archivable) */
     archivable: { type: Boolean, default: true },
+    /** why there is nothing to save: this Matomo can never answer the setup ('' when it can) */
+    blocked: { type: String, default: '' },
+    /** it is not archived because only the fast data answers it */
+    fastOnly: { type: Boolean, default: false },
   },
   emits: ['save', 'delete', 'open', 'add-daily-sum'],
   data() {
@@ -429,7 +442,9 @@ export default defineComponent({
     segmentsHelp(): string {
       const { count, names } = this.segmentChoice || { count: 0, names: [] };
       if (!this.archivable) {
-        return translate('FeinwerkDataExploration_ArchiveSegmentsNotArchived');
+        return translate(this.fastOnly
+          ? 'FeinwerkDataExploration_ArchiveSegmentsFast'
+          : 'FeinwerkDataExploration_ArchiveSegmentsNotArchived');
       }
       if (count === 0) {
         return translate('FeinwerkDataExploration_ArchiveSegmentsNone');
@@ -444,6 +459,14 @@ export default defineComponent({
         { value: 'table', label: translate('FeinwerkDataExploration_SaveAsExploration') },
         { value: 'kpi', label: translate('FeinwerkDataExploration_SaveAsKpiCard') },
       ];
+    },
+    compareHelp(): string {
+      const help: Record<string, string> = {
+        average4: 'FeinwerkDataExploration_KpiCompareAverage4Help',
+        weekday: 'FeinwerkDataExploration_KpiCompareWeekdayHelp',
+      };
+      return [help[this.card.compare], 'FeinwerkDataExploration_KpiCompareRange']
+        .filter(Boolean).map((key) => translate(key)).join(' ');
     },
     compareOptions(): { value: string, label: string }[] {
       return [

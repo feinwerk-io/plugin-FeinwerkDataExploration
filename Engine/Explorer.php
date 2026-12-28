@@ -21,15 +21,18 @@ use Piwik\Plugins\FeinwerkDataExploration\Catalog\DimensionDefinition;
 use Piwik\Plugins\FeinwerkDataExploration\Catalog\MetricCatalog;
 use Piwik\Plugins\FeinwerkDataExploration\Definition\Comparison;
 use Piwik\Plugins\FeinwerkDataExploration\Definition\ExplorationDefinition;
+use Piwik\Plugins\FeinwerkDataExploration\Fast\NotFast;
 use Piwik\Plugins\FeinwerkDataExploration\Query\ExplorationQueryBuilder;
+use Piwik\Plugins\FeinwerkDataExploration\Query\FastQueryBuilder;
 use Piwik\Plugins\FeinwerkDataExploration\Query\GroupingQuirk;
+use Piwik\Plugins\FeinwerkDataExploration\Query\NumberQueryBuilder;
 use Piwik\Plugins\FeinwerkDataExploration\Query\QueryContext;
 use Piwik\Plugins\FeinwerkDataExploration\Query\QueryRunner;
 use Piwik\Segment;
 
 /**
- * Runs one exploration for one site and period and returns it as a flat DataTable: label, secondary_label and
- * tertiary_label (one per dimension) and the requested metrics in the requested order.
+ * Runs one exploration for one site and period and returns it as a flat DataTable: one label column per dimension
+ * (ExplorationDefinition::LABEL_COLUMNS) and the requested metrics in the requested order.
  */
 final class Explorer
 {
@@ -61,7 +64,7 @@ final class Explorer
             $slot->release();
         }
 
-        $table = $this->toDataTable($rows, $definition, $dimensions, $idSite, !$readableColumns);
+        $table = $this->toDataTable($rows, $definition, $dimensions, $idSite, !$readableColumns, $segment);
         if ($readableColumns) {
             $this->useReadableColumnNames($table, $definition, $dimensions, $definition->scope($this->dimensions, $this->metrics, $idSite), $idSite);
             return $table;
@@ -107,18 +110,23 @@ final class Explorer
             if ($run->checksCost) {
                 (new CostGuard($runner, $perRequest))->check($idSite, $context->windowStartUtc, $context->windowEndUtc, $limits, 1);
             }
-            $builder = (new ExplorationQueryBuilder(
+            $serverVersion = $runner->serverVersion();
+            $builder = $this->builder(
                 static fn (string $select, array $from, string $where, array $bind, ?string $groupBy): array =>
                     $segmentObject->getSelectQuery($select, $from, $where, $bind, false, $groupBy ?? false),
                 static fn (string $table): string => Common::prefixTable($table),
-                $this->metrics
-            ))->withArchiveColumns();
-            $resolvedFilters = $this->resolveLabelFilters($definition, $dimensions, $idSite, $context, $runner, 1, $perRequest);
+                $segmentObject,
+                $serverVersion
+            )->withArchiveColumns();
+            if (WholeVisits::applies($segment, $idSite)) {
+                $builder = $builder->withWholeVisits(self::visitsOfSegment($segmentObject));
+            }
+            $resolvedFilters = $this->resolveLabelFilters($definition, $dimensions, $idSite, $context, $builder, [$runner, 'fetchAll'], 1, $perRequest);
             $ops = StoredMetrics::aggregationOps($definition->metricIds);
             $sums = array_keys(array_filter($ops, static fn (string $op): bool => $op === 'sum'));
             $sortColumn = $sums[0] ?? (string) array_key_first($ops);
             $archiveDefinition = $definition->forArchive($run->maxCombinations, $sortColumn);
-            $quirk = GroupingQuirk::applies($runner->serverVersion());
+            $quirk = GroupingQuirk::applies($serverVersion);
             if ($pivot !== null && $pivotTotals) {
                 // per pivot value over every row (a visit once per value), bounded like the other archive queries
                 $query = $builder->buildPivotValues($archiveDefinition, $rowDimensions, $pivot, $idSite, $context, $resolvedFilters,
@@ -157,7 +165,7 @@ final class Explorer
                 return null;
             }
             $count = count($dimensions);
-            $shown = array_map(static fn (array $row): array => self::rowKeys($row, $count), $rows);
+            $shown = array_map(static fn (array $row): array => self::matchKeys($row, $count), $rows);
             $rest = $this->fetchRows($idSite, $window, $definition, $dimensions, $segment, $slot, null, false, null, $shown)[0] ?? [];
         } finally {
             $slot->release();
@@ -191,8 +199,8 @@ final class Explorer
         if ($unlessSlow) {
             $cache = new ResultCache();
             $view = [$idSite, $window->startUtc, $window->endUtc, $segment, $definition, self::pluginVersion()];
-            $language = self::languageSuffix($definition, $dimensions);
-            if ($cache->fetch($cache->slowKey(...$view) . $language) !== null && $cache->fetch($cache->totalsKey(...$view) . $language) === null) {
+            $suffix = $this->keySuffix($definition, $dimensions, $idSite);
+            if ($cache->fetch($cache->slowKey(...$view) . $suffix) !== null && $cache->fetch($cache->totalsKey(...$view) . $suffix) === null) {
                 return null;
             }
         }
@@ -219,9 +227,9 @@ final class Explorer
      * With $exceptKeys the rest of the table without those rows ("Others", one row). With $levelKeys the totals of these
      * prefixes of the first k dimensions (an upper level of a report, ReportLevels), fwde_row the index into them.
      *
-     * @param list<list<?string>>|null $onlyKeys
-     * @param list<list<?string>>|null $exceptKeys
-     * @param list<list<?string>>|null $levelKeys tuples of one length k, 1 to the dimensions - 1
+     * @param list<list<int|string|null>>|null $onlyKeys the rows as matchKeys() names them, as the other two
+     * @param list<list<int|string|null>>|null $exceptKeys
+     * @param list<list<int|string|null>>|null $levelKeys tuples of one length k, 1 to the dimensions - 1
      */
     public function fetchRows(int $idSite, ExplorationWindow $window, ExplorationDefinition $definition, array $dimensions, string $segment, LazySlot $slot, ?array $onlyKeys = null, bool $totals = false, ?DimensionDefinition $time = null, ?array $exceptKeys = null, ?array $levelKeys = null): array
     {
@@ -242,7 +250,7 @@ final class Explorer
                 ? $cache->restrictedKey($idSite, $context->windowStartUtc, $context->windowEndUtc, $segment, $definition, $onlyKeys, $version)
                 : $cache->key($idSite, $context->windowStartUtc, $context->windowEndUtc, $segment, $definition, $version);
         };
-        $build = function (ExplorationQueryBuilder $builder, QueryContext $context, array $resolvedFilters, QueryRunner $runner) use ($idSite, $definition, $dimensions, $onlyKeys, $totals, $time, $exceptKeys, $levelKeys): array {
+        $build = function (ExplorationQueryBuilder $builder, QueryContext $context, array $resolvedFilters, bool $sortOutside) use ($idSite, $definition, $dimensions, $onlyKeys, $totals, $time, $exceptKeys, $levelKeys): array {
             if ($levelKeys !== null) {
                 return $builder->buildLevel($definition, $dimensions, $idSite, $context, $resolvedFilters, $levelKeys);
             }
@@ -254,16 +262,16 @@ final class Explorer
             }
             return $totals
                 ? $builder->buildTotals($definition, $dimensions, $idSite, $context, $resolvedFilters)
-                : $builder->build($definition, $dimensions, $idSite, $context, $resolvedFilters, $onlyKeys === null && GroupingQuirk::applies($runner->serverVersion()), $onlyKeys);
+                : $builder->build($definition, $dimensions, $idSite, $context, $resolvedFilters, $onlyKeys === null && $sortOutside, $onlyKeys);
         };
         // the table's own rows: when a table held every row, another sort or row limit is sorted and cut from them
         $plain = $onlyKeys === null && !$totals && $time === null && $exceptKeys === null && $levelKeys === null;
         if ($plain) {
             $cache = new ResultCache();
             $view = [$idSite, $window->startUtc, $window->endUtc, $segment, $definition, self::pluginVersion()];
-            $language = self::languageSuffix($definition, $dimensions);
-            $completeKey = $cache->completeKey(...$view) . $language;
-            $complete = $cache->fetch($completeKey);
+            $suffix = $this->keySuffix($definition, $dimensions, $idSite);
+            $completeKey = $cache->completeKey(...$view) . $suffix;
+            $complete = $this->kept($cache, $completeKey);
             if ($complete !== null) {
                 return self::sortedAndCut($complete, $definition, count($dimensions));
             }
@@ -271,11 +279,11 @@ final class Explorer
         $started = microtime(true) - $slot->waited();
         $rows = $this->run($idSite, $window, $definition, $dimensions, $segment, $slot, $definition->scope($this->dimensions, $this->metrics, $idSite), $cacheKey, $build);
         if ($plain && count($rows) < $definition->limit) {
-            $cache->save($completeKey, $rows, $window->cacheTtl());
+            $this->keep($cache, $completeKey, $rows, $window->cacheTtl());
         }
         // rows from the cache take no time: the mark is that of the run that counted them, without its wait for a slot
         if ($plain && microtime(true) - $slot->waited() - $started >= $this->slowSeconds) {
-            $cache->save($cache->slowKey(...$view) . $language, [], $window->cacheTtl());
+            $cache->save($cache->slowKey(...$view) . $suffix, [], $window->cacheTtl());
         }
         return $rows;
     }
@@ -327,18 +335,18 @@ final class Explorer
      * In action scope when the pivot is an action dimension, as an exploration with it as one more row dimension.
      *
      * @param DimensionDefinition[] $dimensions the row dimensions
-     * @param list<list<?string>> $rowKeys raw keys of the shown rows (rowKeys())
-     * @param list<?string> $pivotKeys raw keys of the pivot values shown as columns
+     * @param list<list<int|string|null>> $rowKeys the shown rows as matchKeys() names them
+     * @param list<int|string|null> $pivotKeys the pivot values shown as columns, as matchKey() names them
      */
     public function fetchPivot(string $kind, int $idSite, ExplorationWindow $window, ExplorationDefinition $definition, array $dimensions, DimensionDefinition $pivot, string $segment, LazySlot $slot, array $rowKeys = [], array $pivotKeys = [], ?int $limit = null): array
     {
         $cacheKey = static fn (ResultCache $cache, QueryContext $context, string $version): string => $cache->pivotKey(
             $kind, $idSite, $context->windowStartUtc, $context->windowEndUtc, $segment, $definition, [$rowKeys, $pivotKeys, $limit], $version
         );
-        $build = static function (ExplorationQueryBuilder $builder, QueryContext $context, array $resolvedFilters, QueryRunner $runner) use ($kind, $idSite, $definition, $dimensions, $pivot, $rowKeys, $pivotKeys, $limit): array {
+        $build = static function (ExplorationQueryBuilder $builder, QueryContext $context, array $resolvedFilters, bool $sortOutside) use ($kind, $idSite, $definition, $dimensions, $pivot, $rowKeys, $pivotKeys, $limit): array {
             switch ($kind) {
                 case 'values':
-                    return $builder->buildPivotValues($definition, $dimensions, $pivot, $idSite, $context, $resolvedFilters, $limit, GroupingQuirk::applies($runner->serverVersion()));
+                    return $builder->buildPivotValues($definition, $dimensions, $pivot, $idSite, $context, $resolvedFilters, $limit, $sortOutside);
                 case 'cells':
                 case 'others':
                     return $builder->buildPivotCells($definition, $dimensions, $pivot, $idSite, $context, $resolvedFilters, $rowKeys, $pivotKeys, $kind === 'others');
@@ -358,40 +366,120 @@ final class Explorer
 
     /**
      * Runs one query of an exploration: from the cache, else in the slot, after the cost guard, with the text filters
-     * on coded dimensions resolved.
+     * on coded dimensions resolved. A view answered from the fast copy (Limits::$fast) takes its figures only from there:
+     * no slot, no count of visits.
      *
      * @param callable(ResultCache, QueryContext, string): string $cacheKey
-     * @param callable(ExplorationQueryBuilder, QueryContext, array, QueryRunner): array $build the query
+     * @param callable(ExplorationQueryBuilder, QueryContext, array, bool): array $build the query; the last parameter:
+     *        sort in an outer query (GroupingQuirk)
+     * @throws NotFast when the fast copy cannot answer
      */
     private function run(int $idSite, ExplorationWindow $window, ExplorationDefinition $definition, array $dimensions, string $segment, LazySlot $slot, string $scope, callable $cacheKey, callable $build): array
     {
         $context = new QueryContext($scope, $window->timezone, $window->startUtc, $window->endUtc);
         $segmentObject = new Segment($segment, [$idSite], $window->start, $window->end);
+        if ($this->limits->fast === null && $definition->needsFastData()) {
+            throw $definition->refusedWithoutFastData();
+        }
+        $hidden = [];
+        foreach ($definition->hiddenDimensionIds() as $id) {
+            $hidden[$id] = $this->dimensions->get($idSite, $id);
+        }
 
         $cache = new ResultCache();
         $key = $cacheKey($cache, $context, self::pluginVersion());
-        $key .= self::languageSuffix($definition, $dimensions);
-        $rows = $cache->fetch($key);
+        $key .= $this->keySuffix($definition, $dimensions, $idSite);
+        $rows = $this->kept($cache, $key);
         if ($rows !== null) {
             return $rows;
         }
 
-        $slot->acquire();
-        $runner = new QueryRunner($this->limits);
-        // the visit count of a window is reused while its results are (the user changes one thing at a time)
-        (new CostGuard($runner))->check($idSite, $context->windowStartUtc, $context->windowEndUtc, $this->limits, $window->cacheTtl(), $window->long);
-        $builder = new ExplorationQueryBuilder(
-            static fn (string $select, array $from, string $where, array $bind, ?string $groupBy): array =>
-                $segmentObject->getSelectQuery($select, $from, $where, $bind, false, $groupBy ?? false),
-            static fn (string $table): string => Common::prefixTable($table),
-            $this->metrics
-        );
+        $segmentedSelect = static fn (string $select, array $from, string $where, array $bind, ?string $groupBy): array =>
+            $segmentObject->getSelectQuery($select, $from, $where, $bind, false, $groupBy ?? false);
+        $prefixTable = static fn (string $table): string => Common::prefixTable($table);
+        $view = $this->limits->fast;
+        if ($view !== null) {
+            $data = $view->data($idSite, $context->windowStartUtc, $context->windowEndUtc, $this->limits->maxHits);
+            $view->answeredAsOf($data->asOf()->getTimestamp());
+            $fetchAll = fn (array $query): array => $view->rows($data, $query, $this->limits);
+            $builder = new FastQueryBuilder($segmentedSelect, $prefixTable, $this->metrics, !$segmentObject->isEmpty(), $hidden);
+            $sortOutside = false;
+        } else {
+            $slot->acquire();
+            $runner = new QueryRunner($this->limits);
+            // the visit count of a window is reused while its results are (the user changes one thing at a time)
+            (new CostGuard($runner))->check($idSite, $context->windowStartUtc, $context->windowEndUtc, $this->limits, $window->cacheTtl(), $window->long);
+            $fetchAll = [$runner, 'fetchAll'];
+            $serverVersion = $runner->serverVersion();
+            $builder = $this->builder($segmentedSelect, $prefixTable, $segmentObject, $serverVersion);
+            $sortOutside = GroupingQuirk::applies($serverVersion);
+        }
+        if (WholeVisits::applies($segment, $idSite)) {
+            $builder = $builder->withWholeVisits(self::visitsOfSegment($segmentObject));
+        }
         $resolvedFilters = FilterLanguage::translating(
-            fn (): array => $this->resolveLabelFilters($definition, $dimensions, $idSite, $context, $runner, $window->cacheTtl())
+            fn (): array => $this->resolveLabelFilters($definition, $dimensions, $idSite, $context, $builder, $fetchAll, $window->cacheTtl())
         );
-        $rows = $runner->fetchAll($build($builder, $context, $resolvedFilters, $runner));
-        $cache->save($key, $rows, $window->cacheTtl());
+        $rows = $fetchAll($build($builder, $context, $resolvedFilters, $sortOutside));
+        $this->keep($cache, $key, $rows, $window->cacheTtl());
         return $rows;
+    }
+
+    /** The queries on Matomo's own tables: without a segment texts are grouped by their numbers where the database can. */
+    private function builder(callable $segmentedSelect, callable $prefixTable, Segment $segment, string $serverVersion): ExplorationQueryBuilder
+    {
+        return $segment->isEmpty() && NumberQueryBuilder::runsOn($serverVersion) && NumberQueryBuilder::enabled()
+            ? new NumberQueryBuilder($segmentedSelect, $prefixTable, $this->metrics)
+            : new ExplorationQueryBuilder($segmentedSelect, $prefixTable, $this->metrics);
+    }
+
+    /**
+     * What else a cache key names: the language of translated conditions, the fast copy (its rows have more keys), and
+     * that a segment counts the matching actions alone.
+     */
+    private function keySuffix(ExplorationDefinition $definition, array $dimensions, int $idSite): string
+    {
+        return $this->languageSuffix($definition, $dimensions, $idSite) . ($this->limits->fast === null ? '' : '_fast')
+            . (WholeVisits::enabled() ? '' : '_matching');
+    }
+
+    /**
+     * The numbers of the visits a segment matches, each once, among a website's visits of a period: the list Matomo's
+     * archiving starts from as well, read in one statement with the question.
+     *
+     * @return callable(array): array{sql: string, bind: array} for the period's start and end (UTC) and the website
+     */
+    private static function visitsOfSegment(Segment $segment): callable
+    {
+        return static fn (array $window): array => $segment->getSelectQuery(
+            'log_visit.idvisit',
+            'log_visit',
+            'log_visit.visit_last_action_time >= ? AND log_visit.visit_last_action_time <= ? AND log_visit.idsite = ?',
+            $window,
+            false,
+            'log_visit.idvisit',
+            0,
+            0,
+            true
+        );
+    }
+
+    /** Rows of an earlier question, null when there are none; those of the fast copy keep their state of the data. */
+    private function kept(ResultCache $cache, string $key): ?array
+    {
+        $kept = $cache->fetch($key);
+        if ($kept === null || $this->limits->fast === null) {
+            return $kept;
+        }
+        $this->limits->fast->answeredAsOf($kept['asOf']);
+        return $kept['rows'];
+    }
+
+    /** Keeps the rows of the view's last answer. */
+    private function keep(ResultCache $cache, string $key, array $rows, int $ttl): void
+    {
+        $fast = $this->limits->fast;
+        $cache->save($key, $fast === null ? $rows : ['asOf' => (int) $fast->lastAsOf(), 'rows' => $rows], $ttl);
     }
 
     /**
@@ -408,6 +496,7 @@ final class Explorer
         $labelColumns = ExplorationDefinition::labelColumns($count);
         $dateIndex = array_search('date', $definition->dimensionIds, true);
         $ownKeys = array_map(static fn (array $row): array => self::rowKeys($row, $count), $rows);
+        $ownMatches = array_map(static fn (array $row): array => self::matchKeys($row, $count), $rows);
         $ownTotals = $this->fetchRows($idSite, $window, $definition, $dimensions, $segment, $slot, null, true)[0] ?? [];
 
         $columns = [];
@@ -424,7 +513,7 @@ final class Explorer
                     $values = $rows;
                     $totals = $ownTotals;
                 } else {
-                    $keys = $ownKeys;
+                    $keys = $ownMatches;
                     if ($kind !== ComparisonTable::KIND_SEGMENT && $dateIndex !== false) {
                         // "Date" in a period comparison: day against day by position
                         $shift = ComparisonTable::daysBetween($window->firstDay, $columnWindow->firstDay);
@@ -442,15 +531,17 @@ final class Explorer
                 }
                 // a column with another segment and period changes against that segment in the page's period
                 $reference = $kind === ComparisonTable::KIND_BOTH
-                    ? self::byRow($this->fetchRows($idSite, $window, $definition, $dimensions, $comparison->segment, $slot, $ownKeys))
+                    ? self::byRow($this->fetchRows($idSite, $window, $definition, $dimensions, $comparison->segment, $slot, $ownMatches))
                     : null;
                 $referenceTotals = $kind === ComparisonTable::KIND_BOTH
                     ? ($this->fetchRows($idSite, $window, $definition, $dimensions, $comparison->segment, $slot, null, true)[0] ?? [])
                     : $ownTotals;
+            } catch (NotFast $e) {
+                throw $e;
             } catch (\Throwable $e) {
                 $title = ComparisonTitles::column($idSite, $kind, $comparison->segment, $comparison->period, $comparison->date);
                 $code = $e instanceof ExplorationException && $e->getCode() > 0 ? $e->getCode() : 400;
-                throw new ExplorationException('FeinwerkDataExploration_ErrorComparisonColumn', [$title, $e->getMessage()], $code);
+                throw new ExplorationException('FeinwerkDataExploration_ErrorComparisonColumn', [$title, $e->getMessage()], $code, '', $e);
             }
             $columns[] = [
                 'kind' => $kind, 'values' => $values, 'totals' => $totals, 'reference' => $reference,
@@ -458,7 +549,7 @@ final class Explorer
             ];
         }
 
-        $own = $this->toDataTable($rows, $definition, $dimensions, $idSite, !$readableColumns);
+        $own = $this->toDataTable($rows, $definition, $dimensions, $idSite, !$readableColumns, $segment);
         $table = new DataTable();
         $total = ['label' => Piwik::translate('General_Total')];
         foreach (array_slice($labelColumns, 1) as $labelColumn) {
@@ -597,6 +688,30 @@ final class Explorer
     }
 
     /**
+     * The keys that name a row in another query of the same view, for its rows, its rest or its levels: as rowKeys(),
+     * but a text of the fast copy is named by its number (fwde_n<n>) or key (fwde_h<n>, FastQueryBuilder).
+     *
+     * @return list<int|string|null>
+     */
+    public static function matchKeys(array $row, int $count): array
+    {
+        $keys = [];
+        for ($i = 1; $i <= max(2, $count); $i++) {
+            $keys[] = $i <= $count ? self::matchKey($row, $i) : null;
+        }
+        return $keys;
+    }
+
+    /** The key of the row's $number-th dimension (from 1) as matchKeys() has it. */
+    public static function matchKey(array $row, int $number): int|string|null
+    {
+        if (isset($row['fwde_n' . $number])) {
+            return (int) $row['fwde_n' . $number];
+        }
+        return self::raw($row['fwde_h' . $number] ?? $row['fwde_k' . $number] ?? null);
+    }
+
+    /**
      * The dimension names of the label columns (exports).
      *
      * @param DimensionDefinition[] $dimensions
@@ -693,28 +808,29 @@ final class Explorer
     }
 
     /**
-     * Text filters on coded dimensions (browser, country, ...) match the label users see, so they are turned into the
-     * stored values first. Coded dimensions are all visit dimensions; their values are read from log_visit.
-     *
-     * @return array<int, array{values: list<string>, includeNull: bool}>
-     */
-    /**
      * The cache key's language part: a text condition on translated values compares the labels of one language, so
      * another language's result is not this one's.
      */
-    private static function languageSuffix(ExplorationDefinition $definition, array $dimensions): string
+    private function languageSuffix(ExplorationDefinition $definition, array $dimensions, int $idSite): string
     {
-        return self::readsTranslatedLabels($definition, $dimensions) ? '_' . FilterLanguage::current() : '';
+        return $this->readsTranslatedLabels($definition, $dimensions, $idSite) ? '_' . FilterLanguage::current() : '';
+    }
+
+    /** The dimension a text condition is about: one of the shown ones, or one that only the condition names. */
+    private function conditionDimension(string $target, array $dimensions, int $idSite): ?DimensionDefinition
+    {
+        $at = array_search($target, ExplorationDefinition::LABEL_COLUMNS, true);
+        return $at !== false ? ($dimensions[$at] ?? null) : $this->dimensions->get($idSite, $target);
     }
 
     /** Whether a text condition of the definition compares translated labels (resolveLabelFilters). */
-    private static function readsTranslatedLabels(ExplorationDefinition $definition, array $dimensions): bool
+    private function readsTranslatedLabels(ExplorationDefinition $definition, array $dimensions, int $idSite): bool
     {
         foreach ($definition->filters as $filter) {
             if (!in_array($filter['operator'], ExplorationDefinition::TEXT_OPERATORS, true)) {
                 continue;
             }
-            $dimension = $dimensions[(int) array_search($filter['target'], ExplorationDefinition::LABEL_COLUMNS, true)] ?? null;
+            $dimension = $this->conditionDimension($filter['target'], $dimensions, $idSite);
             if ($dimension !== null && $dimension->filtersByLabel()) {
                 return true;
             }
@@ -723,21 +839,26 @@ final class Explorer
     }
 
     /**
+     * Text filters on coded dimensions (browser, country, ...) match the label users see, so they are turned into the
+     * stored values first. Coded dimensions are all visit dimensions; their values are read from log_visit.
+     *
+     * @param ExplorationQueryBuilder $builder the one of the question: it reads the stored values where the question reads its rows
+     * @param callable(array{sql: string, bind: array}): array $fetchAll
      * @param Remember|null $remember where the stored values of a dimension in the window are kept (Matomo's cache by
      *        default; archiving keeps them for the request only)
+     * @return array<int, array{values: list<string>, includeNull: bool}>
      */
-    private function resolveLabelFilters(ExplorationDefinition $definition, array $dimensions, int $idSite, QueryContext $context, QueryRunner $runner, int $ttl, ?Remember $remember = null): array
+    private function resolveLabelFilters(ExplorationDefinition $definition, array $dimensions, int $idSite, QueryContext $context, ExplorationQueryBuilder $builder, callable $fetchAll, int $ttl, ?Remember $remember = null): array
     {
         $visitContext = new QueryContext(QueryContext::SCOPE_VISIT, $context->timezone, $context->windowStartUtc, $context->windowEndUtc);
         $remember ??= new Remember();
-        $resolver = new LabelFilterResolver(function ($dimension) use ($visitContext, $idSite, $runner, $remember, $ttl): array {
+        // of the fast copy as new as the answer they are for
+        $source = $this->limits->fast === null ? '' : '_fast' . $this->limits->fast->lastAsOf();
+        $resolver = new LabelFilterResolver(function ($dimension) use ($visitContext, $idSite, $builder, $fetchAll, $remember, $ttl, $source): array {
             // the stored values of a dimension in a window are reused, e.g. while the filter text is typed
-            $key = 'fwde_values_' . sha1(json_encode([self::pluginVersion(), $idSite, $visitContext->windowStartUtc, $visitContext->windowEndUtc, $dimension->id]));
-            return $remember->get($key, $ttl, function () use ($dimension, $visitContext, $idSite, $runner): array {
-                $sql = 'SELECT DISTINCT ' . $dimension->keySql($visitContext, 'fwde_k1') . ' AS k FROM ' . Common::prefixTable('log_visit')
-                    . ' AS log_visit WHERE log_visit.idsite = ? AND log_visit.visit_last_action_time >= ?'
-                    . ' AND log_visit.visit_last_action_time <= ?';
-                $rows = $runner->fetchAll(['sql' => $sql, 'bind' => [$idSite, $visitContext->windowStartUtc, $visitContext->windowEndUtc]]);
+            $key = 'fwde_values_' . sha1(json_encode([self::pluginVersion(), $idSite, $visitContext->windowStartUtc, $visitContext->windowEndUtc, $dimension->id])) . $source;
+            return $remember->get($key, $ttl, function () use ($dimension, $visitContext, $idSite, $builder, $fetchAll): array {
+                $rows = $fetchAll($builder->valuesOf($dimension, $idSite, $visitContext));
                 return array_map(static fn (array $row) => $row['k'] === null ? null : (string) $row['k'], $rows);
             });
         });
@@ -752,8 +873,8 @@ final class Explorer
             if (!in_array($filter['operator'], ExplorationDefinition::TEXT_OPERATORS, true)) {
                 continue;
             }
-            $dimension = $dimensions[(int) array_search($filter['target'], ExplorationDefinition::LABEL_COLUMNS, true)];
-            if ($dimension->filtersByLabel()) {
+            $dimension = $this->conditionDimension($filter['target'], $dimensions, $idSite);
+            if ($dimension !== null && $dimension->filtersByLabel()) {
                 $resolved[$i] = $resolver->resolve($dimension, $filter['operator'], (string) $filter['value'], $idSite);
             }
         }
@@ -761,10 +882,15 @@ final class Explorer
     }
 
     /**
-     * @param bool $withSegments add each row's Matomo segment as row metadata (not in exports)
+     * @param bool $withSegments add each row's Matomo segment as row metadata (not in exports; none with a condition on
+     *                           a dimension that is not shown, whose visits the segment would not leave out)
+     * @param string $tableSegment the segment the rows were calculated with: they say when a visits log needs theirs
+     *                             beside it (VisitsLog::MARK)
      */
-    public function toDataTable(array $rows, ExplorationDefinition $definition, array $dimensions, int $idSite, bool $withSegments): DataTable
+    public function toDataTable(array $rows, ExplorationDefinition $definition, array $dimensions, int $idSite, bool $withSegments, string $tableSegment = ''): DataTable
     {
+        $isWhole = $definition->hiddenDimensionIds() === [];
+        $needsBoth = $withSegments && $isWhole && VisitsLog::needsBoth($tableSegment, $idSite, $dimensions);
         $table = new DataTable();
         foreach ($rows as $row) {
             $columns = [];
@@ -776,9 +902,12 @@ final class Explorer
             }
             $tableRow = new DataTable\Row([DataTable\Row::COLUMNS => $columns]);
             if ($withSegments) {
-                $segment = self::rowSegment($row, $dimensions);
+                $segment = $isWhole ? self::rowSegment($row, $dimensions) : null;
                 if ($segment !== null) {
                     $tableRow->setMetadata('segment', $segment);
+                    if ($needsBoth) {
+                        $tableRow->setMetadata(VisitsLog::MARK, true);
+                    }
                 }
                 if (self::hasNoValue($row, count($dimensions))) {
                     // "… not defined": "filter to this value" selects it with "is empty" on the empty columns

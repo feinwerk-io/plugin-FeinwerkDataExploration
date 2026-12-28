@@ -5,10 +5,12 @@
 
 <template>
   <!-- the row limit at the foot of the result, as Matomo's report footer has it -->
-  <label class="fwde-rowlimit">
-    <span>{{ translate('FeinwerkDataExploration_Rows') }}</span>
+  <label :class="['fwde-rowlimit', { 'fwde-rowlimit--after': afterCount }]">
+    <span>{{ translate(afterCount
+      ? 'FeinwerkDataExploration_RowsShow' : 'FeinwerkDataExploration_Rows') }}</span>
     <select
       class="browser-default fwde-select"
+      :aria-label="afterCount ? translate('FeinwerkDataExploration_RowsShowLabel') : undefined"
       :value="String(limit)"
       @change="onChange"
     >
@@ -32,6 +34,8 @@ export default defineComponent({
     limit: { type: Number, required: true },
     /** the instance's largest row limit (setting) */
     maxRows: { type: Number, required: true },
+    /** it follows the number of rows in one sentence: "15 rows, show 100" */
+    afterCount: { type: Boolean, default: false },
   },
   emits: ['limit'],
   computed: {

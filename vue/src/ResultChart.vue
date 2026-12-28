@@ -101,7 +101,7 @@
           />
           <span
             class="fwde-chart__donut-name"
-            :title="sliceName(slice)"
+            :title="titleText(sliceName(slice))"
           >{{ sliceName(slice) }}</span>
           <span class="fwde-chart__donut-value">{{ format(slice.value) }}</span>
           <span class="fwde-chart__donut-share">{{ sharePercent(slice.share) }}</span>
@@ -158,10 +158,17 @@
               <text
                 class="fwde-chart__category"
                 :x="labelX"
-                :y="labelsAbove ? barY(index) + LABEL_LINE / 2 : barY(index) + bandHeight / 2"
+                :y="labelsAbove ? barY(index) + LABEL_MIDDLE : barY(index) + bandHeight / 2"
                 :text-anchor="labelsAbove ? 'start' : 'end'"
                 dominant-baseline="central"
               >{{ shownLabels[index] }}</text>
+              <text
+                v-if="firstLine"
+                class="fwde-chart__category-more"
+                :x="labelX"
+                :y="barY(index) + LABEL_MIDDLE + MORE_LINE"
+                dominant-baseline="central"
+              >{{ moreLabels[index] }}</text>
               <g
                 v-for="(series, seriesIndex) in model.series"
                 :key="`group${index}-${seriesIndex}`"
@@ -195,10 +202,17 @@
             <text
               class="fwde-chart__category"
               :x="labelX"
-              :y="labelsAbove ? barY(index) + LABEL_LINE / 2 : barY(index) + BAR_HEIGHT / 2"
+              :y="labelsAbove ? barY(index) + LABEL_MIDDLE : barY(index) + BAR_HEIGHT / 2"
               :text-anchor="labelsAbove ? 'start' : 'end'"
               dominant-baseline="central"
             >{{ shownLabels[index] }}</text>
+            <text
+              v-if="firstLine"
+              class="fwde-chart__category-more"
+              :x="labelX"
+              :y="barY(index) + LABEL_MIDDLE + MORE_LINE"
+              dominant-baseline="central"
+            >{{ moreLabels[index] }}</text>
             <rect
               class="fwde-chart__bar fwde-chart__series-1"
               :x="Math.min(barX(0), barX(point.value || 0))"
@@ -237,7 +251,7 @@
           </g>
           <text
             v-for="(category, index) in model.categories"
-            v-show="index % categoryStep === 0"
+            v-show="axis.ticks.includes(index)"
             :key="`cat${index}`"
             class="fwde-chart__tick fwde-chart__category-tick"
             :x="axisLabelPlace(lineX(index), axisLabel(category), width).x"
@@ -249,7 +263,7 @@
             :key="`daygrid${index}`"
           >
             <line
-              v-if="index % categoryStep === 0"
+              v-if="axis.ticks.includes(index)"
               class="fwde-chart__grid fwde-chart__day-grid"
               :x1="lineX(index)"
               :x2="lineX(index)"
@@ -257,6 +271,23 @@
               :y2="LINE_HEIGHT - LINE_BOTTOM"
             />
           </template>
+          <!-- from here on the points are counted the new way -->
+          <g
+            v-if="change"
+            class="fwde-chart__change"
+          >
+            <line
+              :x1="change.x"
+              :x2="change.x"
+              :y1="LINE_TOP"
+              :y2="LINE_HEIGHT - LINE_BOTTOM"
+            />
+            <text
+              :x="axisLabelPlace(change.x, change.date, width).x"
+              :y="LINE_TOP - 3"
+              :text-anchor="axisLabelPlace(change.x, change.date, width).anchor"
+            >{{ change.date }}</text>
+          </g>
           <g
             v-for="(series, seriesIndex) in model.series"
             :key="`series${seriesIndex}`"
@@ -265,7 +296,12 @@
           >
             <path
               :class="{ 'fwde-chart__line': true, 'fwde-chart__line--dashed': series.dashed }"
-              :d="linePath(series.points.map((p) => p.value), lineX, lineY)"
+              :d="paths[seriesIndex].whole"
+            />
+            <path
+              v-if="paths[seriesIndex].partial"
+              class="fwde-chart__line fwde-chart__line--partial"
+              :d="paths[seriesIndex].partial"
             />
             <template
               v-for="(point, index) in series.points"
@@ -354,7 +390,7 @@ import {
   Catalog, ChartType, ComparisonColumn, ExplorationState,
 } from './types';
 import { ResultRow, TrendRow } from './api';
-import { compareTimeModel, trendModel } from './trend';
+import { changeAt, compareTimeModel, trendModel } from './trend';
 import { columnLabel } from './comparison';
 import { PivotValue } from './pivot';
 import SegmentedSwitch from './SegmentedSwitch.vue';
@@ -363,12 +399,13 @@ import {
   TrendUnit,
 } from './format';
 import {
-  axisLabelPlace, axisLabelStep, canTrend, ChartModel, chartModel, ChartPoint, ChartSeries,
+  axisLabelPlace, axisTicks, canTrend, ChartModel, chartModel, ChartPoint, ChartSeries,
   compareBarModel,
-  donutArc, DonutModel, donutModel, DonutSlice, linePath, TIME_DIMENSIONS, truncateLabel,
-  truncateLabels,
+  donutArc, DonutModel, donutModel, DonutSlice, firstLineDimensions, linePaths, TIME_DIMENSIONS,
+  truncateLabel, truncateLabels,
 } from './chart';
-import { NARROW_PAGE_QUERY, NARROW_WIDTH } from './labels';
+import { LABEL_JOIN, NARROW_PAGE_QUERY, NARROW_WIDTH } from './labels';
+import { titleText } from './tooltip';
 import { sharedHosts } from './urlHost';
 
 const TOP = 8;
@@ -377,8 +414,13 @@ const BAR_HEIGHT = 26;
 const GROUP_BAR_HEIGHT = 16;
 const GROUP_GAP = 10;
 const AXIS_HEIGHT = 26;
-/** the height of that line */
-const LABEL_LINE = 18;
+/** the height of a label's own line, its text nearer to its own bar than to the one above */
+const LABEL_LINE = 24;
+const LABEL_MIDDLE = 15;
+/** what a label's second line adds */
+const MORE_LINE = 17;
+/** the free space at the end of such a line: wide letters take more than CHAR_WIDTH */
+const LABEL_MARGIN = 8;
 /** where the labels and bars start on a narrow chart */
 const NARROW_LEFT = 4;
 // Matomo's evolution graph: a flat plot, three value ticks, a date label about every 150 pixels
@@ -425,6 +467,8 @@ export default defineComponent({
     trendMissing: { type: Number, default: 0 },
     /** ... and whether a row is not among those the archive keeps at some of them */
     trendCut: { type: Boolean, default: false },
+    /** ... and the first day counted the new way after points counted the earlier way */
+    trendChanged: { type: String as PropType<string|null>, default: null },
     /** lines of a line chart (free: 5) */
     maxLines: { type: Number, default: 5 },
     /**
@@ -453,7 +497,8 @@ export default defineComponent({
       TOP,
       BAR_HEIGHT,
       GROUP_BAR_HEIGHT,
-      LABEL_LINE,
+      MORE_LINE,
+      LABEL_MIDDLE,
       LINE_HEIGHT,
       LINE_LEFT,
       LINE_RIGHT,
@@ -531,15 +576,32 @@ export default defineComponent({
     bandHeight(): number {
       const count = this.model.series.length;
       const bars = count > 1 ? count * GROUP_BAR_HEIGHT + GROUP_GAP : BAR_HEIGHT;
-      return bars + (this.labelsAbove ? LABEL_LINE : 0);
+      return bars + this.labelSpace;
     },
     /**
-     * a bar chart on a phone or tablet (or narrower than a phone line anywhere): each label on its
-     * own line above its bar or group of bars (decided without the chart's model, which reads the
-     * plot width; line charts ignore it)
+     * a bar chart on a phone or tablet (or narrower than a phone line anywhere), or one of more
+     * than three dimensions: each label on its own line above its bar or group of bars (decided
+     * without the chart's model, which reads the plot width; line charts ignore it)
      */
     labelsAbove(): boolean {
-      return this.chartType !== 'trend' && (this.narrowPage || this.width < NARROW_WIDTH);
+      return this.chartType !== 'trend' && (this.narrowPage || this.width < NARROW_WIDTH
+        || this.state.dimensions.length > 3);
+    },
+    /** the height of a label above its bars, 0 beside them */
+    labelSpace(): number {
+      if (!this.labelsAbove) {
+        return 0;
+      }
+      return this.firstLine ? LABEL_LINE + MORE_LINE : LABEL_LINE;
+    },
+    /**
+     * a label of four or five dimensions that does not fit on its line gets two: how many
+     * dimensions stand on the first one, 0 = one line
+     */
+    firstLine(): number {
+      const count = this.state.dimensions.length;
+      return this.labelsAbove && count > 3
+        ? firstLineDimensions(this.drawnLabels, this.labelChars, count) : 0;
     },
     labelX(): number {
       return this.labelsAbove ? NARROW_LEFT : this.labelWidth;
@@ -611,11 +673,22 @@ export default defineComponent({
     },
     /** the bars' labels, shortened per dimension alike in every row where they do not fit */
     shownLabels(): string[] {
-      return truncateLabels(this.model.categories, this.labelChars, this.state.dimensions.length);
+      const { categories } = this.model;
+      if (!this.firstLine) {
+        return truncateLabels(categories, this.labelChars, this.state.dimensions.length);
+      }
+      const lines = categories.map((category) => this.labelLine(category, 0));
+      return truncateLabels(lines, this.labelChars, this.firstLine);
+    },
+    /** the second lines of the bars' labels */
+    moreLabels(): string[] {
+      const count = this.state.dimensions.length - this.firstLine;
+      const lines = this.model.categories.map((category) => this.labelLine(category, 1));
+      return truncateLabels(lines, this.labelChars, count);
     },
     labelChars(): number {
       if (this.labelsAbove) {
-        return Math.max(4, Math.floor((this.width - NARROW_LEFT) / CHAR_WIDTH));
+        return Math.max(4, Math.floor((this.width - NARROW_LEFT - LABEL_MARGIN) / CHAR_WIDTH));
       }
       return Math.max(4, Math.floor((this.labelWidth - 8) / CHAR_WIDTH));
     },
@@ -647,40 +720,94 @@ export default defineComponent({
       const days = this.periodDays || [];
       return this.axisKind === 'hour' && days.length === 1 ? days[0] : '';
     },
-    /** under the axis, when it shows hours: whose hours they are */
+    /** under the axis: whose hours it shows, or that a point is a week or a month */
     axisTitle(): string {
+      if (this.longUnit) {
+        const isDrawn = this.model.series.some((line) => line.points.some((p) => p.value !== null));
+        const isWeek = this.trendUnit === 'week';
+        const title = isDrawn ? translate(isWeek
+          ? 'FeinwerkDataExploration_TrendWeeks' : 'FeinwerkDataExploration_TrendMonths') : '';
+        // what a dotted line means, where the chart draws one
+        return this.paths.some((path) => path.partial !== '') ? `${title} ${translate(isWeek
+          ? 'FeinwerkDataExploration_TrendPartialWeek'
+          : 'FeinwerkDataExploration_TrendPartialMonth')}` : title;
+      }
       return this.hoursOfDay
         ? translate('FeinwerkDataExploration_TrendHours', this.dayLabel(this.hoursOfDay, true))
         : '';
     },
-    tooltipTitle(): string {
-      const category = this.model.categories[this.hoverIndex === null ? 0 : this.hoverIndex] || '';
-      if (this.longUnit) {
-        const row = (this.trendRows || [])[this.hoverIndex === null ? 0 : this.hoverIndex];
-        const span = trendPointSpan(
-          category,
-          String(row?.until || category),
-          this.trendUnit,
-          Matomo.language,
-        );
-        if (span !== null) {
-          return Array.isArray(span) ? translate('General_DateRangeFromTo', span[0], span[1]) : span;
-        }
+    /** each line's ways, the one to a week or month that is not complete apart */
+    paths(): { whole: string, partial: string }[] {
+      return this.model.series.map((series) => linePaths(series.points, this.lineX, this.lineY));
+    },
+    /** the line before the first point counted the new way, and its date */
+    change(): { index: number, x: number, date: string }|null {
+      const index = this.chartType === 'trend'
+        ? changeAt(this.trendRows || [], this.trendChanged) : null;
+      return index === null ? null : {
+        index,
+        x: (this.lineX(index - 1) + this.lineX(index)) / 2,
+        date: formatTrendPoint(this.trendChanged || '', 'week', Matomo.language),
+      };
+    },
+    /** how the earlier points are counted, and that a row without a line has no figures there */
+    earlierNotes(): string[] {
+      const hasValue = (index: number) => this.model.series
+        .some((line) => !!line.points[index] && line.points[index].value !== null);
+      const earlier = this.model.categories.map((_day, index) => index)
+        .filter((index) => this.isEarlier(index) && hasValue(index));
+      if (!earlier.length) {
+        return [];
       }
-      if (this.axisKind !== 'hour') {
-        return this.dayLabel(category, true);
+      const notCounted = this.model.series.some((line) => line.points
+        .some((point) => point.value !== null)
+        && earlier.every((index) => !line.points[index] || line.points[index].value === null));
+      // a day that could not be calculated again can stand between two that were
+      const { change } = this;
+      const isBefore = !!change && !this.model.series.some((line) => line.points
+        .slice(0, change.index)
+        .some((point, index) => point.value !== null && !this.isEarlier(index)));
+      // every point counted so: the note above the result says it already
+      const isAll = this.model.series.every((line) => line.points
+        .every((point, index) => point.value === null || this.isEarlier(index)));
+      return [
+        ...(change && isBefore ? [translate('FeinwerkDataExploration_TrendEarlierBefore', change.date)] : []),
+        ...((change && isBefore) || isAll ? [] : [translate('FeinwerkDataExploration_TrendEarlierNote')]),
+        ...(notCounted ? [translate('FeinwerkDataExploration_TrendEarlierRows')] : []),
+      ];
+    },
+    tooltipTitle(): string {
+      const index = this.hoverIndex === null ? 0 : this.hoverIndex;
+      const category = this.model.categories[index] || '';
+      const row = (this.trendRows || [])[index];
+      const span = this.spanText(category, String(row?.until || category));
+      const text = span
+        || (this.longUnit || this.axisKind !== 'hour' ? this.dayLabel(category, true) : '');
+      if (text !== '') {
+        // the lines of one archived trend share their points, so each note holds for all of them
+        const notes = [
+          ...(this.isPartial(0, index) ? [translate('General_IncompletePeriod')] : []),
+          ...(this.isEarlier(index) ? [translate('FeinwerkDataExploration_TrendEarlierWay')] : []),
+        ];
+        return notes.length ? `${text} (${notes.join(', ')})` : text;
       }
       const hour = formatHour(category);
       return this.hoursOfDay ? `${this.dayLabel(this.hoursOfDay, true)}, ${hour}` : hour;
     },
-    /** every how many days (hours, values) the axis has a label: readable steps that fit */
-    categoryStep(): number {
+    /** which days (hours, values) the axis labels: readable steps that fit, months over a year */
+    axis(): { ticks: number[], months: boolean } {
       const { categories } = this.model;
-      const labels = categories.map((category) => this.axisLabel(category));
       // about 6.5 pixels per character at 11 pixels, and a gap
-      const labelWidth = Math.max(0, ...labels.map((label) => label.length)) * 6.5 + 16;
-      const plotWidth = this.width - LINE_LEFT - LINE_RIGHT;
-      return axisLabelStep(categories.length, plotWidth, labelWidth, this.axisKind);
+      const room = (labels: string[]) => Math.max(0, ...labels.map((l) => l.length)) * 6.5 + 16;
+      const isMonths = this.longUnit && this.trendUnit === 'month';
+      const kind = isMonths ? 'month' : this.axisKind;
+      return axisTicks(
+        categories,
+        this.width - LINE_LEFT - LINE_RIGHT,
+        room(categories.map((category) => this.categoryLabel(category))),
+        kind === 'day' || isMonths ? room(categories.map((c) => this.monthLabel(c))) : 0,
+        kind,
+      );
     },
     /** an archived result's trend without any value yet (a lang key), '' otherwise */
     noPointArchived(): string {
@@ -725,6 +852,7 @@ export default defineComponent({
         if (this.trendCut && this.model.categories.length > 0) {
           notes.push(translate('FeinwerkDataExploration_TrendCutRows'));
         }
+        notes.push(...this.earlierNotes);
         return notes.join(' ');
       }
       if (this.model.incomplete) {
@@ -775,9 +903,16 @@ export default defineComponent({
         if (!point || point.value === null) {
           return [];
         }
+        // the title says it of the page's own week or month, not of a compared one of other days
+        const isNamed = this.isPartial(seriesIndex, index)
+          && (!!point.date || !this.isPartial(0, index));
+        const notes = [
+          ...(point.date ? [this.pointDate(point.date, point.until)] : []),
+          ...(isNamed ? [translate('General_IncompletePeriod')] : []),
+        ];
         return [{
           key: `${seriesIndex}`,
-          label: point.date ? `${series.label} (${this.dayLabel(point.date)})` : series.label,
+          label: notes.length ? `${series.label} (${notes.join(', ')})` : series.label,
           value: this.format(point.value),
           classes: this.seriesClasses(seriesIndex, series),
           colourName: this.seriesColourName(seriesIndex, series),
@@ -816,7 +951,6 @@ export default defineComponent({
       return slice.others ? 'fwde-chart__rest' : `fwde-chart__series-${(index % SERIES_COLOURS) + 1}`;
     },
     translate,
-    linePath,
     /** the chart's model of the rows with an axis of tickCount values (bars, or lines over time) */
     rowsModel(tickCount: number): ChartModel {
       const weekdays = [1, 2, 3, 4, 5, 6, 7]
@@ -863,6 +997,7 @@ export default defineComponent({
       const before = this.donut.slices.slice(0, index).reduce((sum, slice) => sum + slice.share, 0);
       return donutArc(before, this.donut.slices[index].share, 90, 56, 100);
     },
+    titleText,
     sliceName(slice: DonutSlice): string {
       return slice.others ? translate(slice.label) : slice.label;
     },
@@ -879,11 +1014,36 @@ export default defineComponent({
     formatTick(value: number): string {
       return formatMetric(this.metric, value, this.formatters);
     },
+    isPartial(series: number, index: number): boolean {
+      return !!this.model.series[series]?.points[index]?.partial;
+    },
+    /** any line's point: one without a value there does not say how it was counted */
+    isEarlier(index: number): boolean {
+      return this.model.series.some((series) => !!series.points[index]?.earlier);
+    },
+    /** a week or month in full, '' where a point is a day or an hour */
+    spanText(first: string, last: string): string {
+      const span = this.longUnit
+        ? trendPointSpan(first, last, this.trendUnit, Matomo.language) : null;
+      return Array.isArray(span)
+        ? translate('General_DateRangeFromTo', span[0], span[1]) : (span || '');
+    },
+    /** a compared line's own day, or the days of its week or month, at a point */
+    pointDate(date: string, until = date): string {
+      return this.spanText(date, until)
+        || (this.longUnit ? formatTrendPoint(date, 'week', Matomo.language) : this.dayLabel(date));
+    },
     dayLabel(value: string, full = false): string {
       return formatDay(value, Matomo.language, full);
     },
     /** a label of the time axis: a short day, an hour as a time of day, or the value */
     axisLabel(category: string): string {
+      return this.axis.months ? this.monthLabel(category) : this.categoryLabel(category);
+    },
+    monthLabel(category: string): string {
+      return formatTrendPoint(category, 'month', Matomo.language);
+    },
+    categoryLabel(category: string): string {
       if (this.longUnit) {
         return formatTrendPoint(category, this.trendUnit, Matomo.language);
       }
@@ -948,9 +1108,14 @@ export default defineComponent({
     barY(index: number): number {
       return TOP + index * this.bandHeight;
     },
+    /** the first or the second line (0, 1) of a label of two lines */
+    labelLine(label: string, line: number): string {
+      const parts = label.split(LABEL_JOIN);
+      return (line ? parts.slice(this.firstLine) : parts.slice(0, this.firstLine)).join(LABEL_JOIN);
+    },
     /** the top of a row's bars, below its label on a narrow chart */
     barTop(index: number): number {
-      return this.barY(index) + (this.labelsAbove ? LABEL_LINE : 0);
+      return this.barY(index) + this.labelSpace;
     },
     /** the top of a comparison column's bar in its row */
     groupBarY(index: number, seriesIndex: number): number {

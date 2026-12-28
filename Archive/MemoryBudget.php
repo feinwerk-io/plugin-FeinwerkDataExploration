@@ -9,6 +9,8 @@
 
 namespace Piwik\Plugins\FeinwerkDataExploration\Archive;
 
+use Piwik\Plugins\FeinwerkDataExploration\Engine\Spellings;
+
 /**
  * The memory one saved exploration may use for one day while Matomo archives it (patch 6.3.1 / 5.7.1). Running out of
  * memory is fatal in PHP: it ends the archive of the whole day for every plugin, on every run. So the day queries get a
@@ -18,6 +20,9 @@ namespace Piwik\Plugins\FeinwerkDataExploration\Archive;
  *
  * Weeks, months, years and ranges (forPeriod): the sum of the sub-periods may take 70 % of what PHP's memory_limit
  * leaves, checked after each stored table added; without a limit nothing is checked, as in Matomo's own aggregation.
+ *
+ * A sum added up while someone waits for a report (forRequest), or read from the cache: the same share, and
+ * `archive_memory_mb` at most, also where PHP has no limit.
  */
 final class MemoryBudget
 {
@@ -31,11 +36,21 @@ final class MemoryBudget
     /** the share of what PHP's limit leaves that adding up a period may take; the rest is for storing the sum */
     private const PERIOD_SHARE = 0.7;
 
+    /** what unpacking a cached sum takes, per byte: the text and the tables made of it together, 2.0 to 2.2 as measured */
+    private const UNPACKING = 2.5;
+
     /** @var callable(): int */
     private $usage;
 
-    /** @param callable(): int $usage memory in use (bytes) */
-    private function __construct(public readonly int $bytes, private readonly int $start, callable $usage)
+    private const PHP_LEAVES = "PHP's memory_limit leaves for it";
+
+    /**
+     * @param callable(): int $usage memory in use (bytes)
+     * @param string $source what sets the limit, for the refusal
+     * @param bool $hasRoom whether at least half of PHP's limit was free at the start: a refusal then says that the sum is too
+     *                      large, not that this request was already full
+     */
+    private function __construct(public readonly int $bytes, private readonly int $start, callable $usage, private readonly string $source = self::PHP_LEAVES, public readonly bool $hasRoom = true)
     {
         $this->usage = $usage;
     }
@@ -79,15 +94,35 @@ final class MemoryBudget
         return new self((int) (max(0, $limit - $start) * self::PERIOD_SHARE), $start, $php->usage(...));
     }
 
-    /** refuses adding up a period once the memory taken since the start passes the budget (forPeriod) */
+    /** The memory a sum may take that is added up in the request of a report. */
+    public static function forRequest(PhpMemory $php, ArchiveSettings $settings): self
+    {
+        $php->freeCaches();
+        $start = $php->usage();
+        $bytes = $settings->memoryMb * self::MB;
+        $limit = self::parseLimit($php->limit());
+        if ($limit !== null) {
+            $bytes = min($bytes, (int) (max(0, $limit - $start) * self::PERIOD_SHARE));
+        }
+        return new self($bytes, $start, $php->usage(...), "archive_memory_mb and PHP's memory_limit leave for it", $limit === null || $start <= $limit / 2);
+    }
+
+    /** refuses adding up a period once the memory taken since the start passes the budget (forPeriod, forRequest) */
     public function checkSum(): void
     {
         if (($this->usage)() - $this->start > $this->bytes) {
             throw new ArchiveMemoryLimit(sprintf(
-                'adding up the period needs more than the %d MB PHP\'s memory_limit leaves for it',
-                intdiv(max(0, $this->bytes), self::MB)
+                'adding up the period needs more than the %d MB %s',
+                intdiv(max(0, $this->bytes), self::MB),
+                $this->source
             ));
         }
+    }
+
+    /** refuses unpacking a cached sum of so many bytes where it takes more than the budget (forRequest) */
+    public function checkUnpacking(int $bytes): void
+    {
+        $this->fits((int) ($bytes * self::UNPACKING));
     }
 
     /** PHP's memory_limit in bytes ("768M", "1G", "512k", bytes); null: no limit (-1) or none readable */
@@ -140,18 +175,23 @@ final class MemoryBudget
 
     /**
      * Before Matomo's rows are built from the $heldRows query rows: they take about as much again as the query rows
-     * (half of bytesPerRow, as measured), so that share is checked too.
+     * (half of bytesPerRow, as measured), so that share is checked too, and what the index of the spellings of
+     * $spelledRows upper rows takes meanwhile (DayTree::mostSpelledRows).
      */
-    public function checkBuild(int $heldRows, int $values): void
+    public function checkBuild(int $heldRows, int $values, int $spelledRows = 0): void
     {
-        $this->check(intdiv($heldRows + 1, 2), $values);
+        $this->fits(intdiv($heldRows + 1, 2) * self::bytesPerRow($values) + $spelledRows * Spellings::BYTES_PER_PATH);
     }
 
     /** refuses the day when what this day holds now plus the next query's rows would not fit */
     public function check(int $nextRows, int $values): void
     {
+        $this->fits($nextRows * self::bytesPerRow($values));
+    }
+
+    private function fits(int $needed): void
+    {
         $used = ($this->usage)() - $this->start;
-        $needed = $nextRows * self::bytesPerRow($values);
         if ($used + $needed > $this->bytes) {
             throw new ArchiveMemoryLimit(sprintf(
                 'needs about %d MB, more than archive_memory_mb or PHP\'s memory_limit leave (%d MB)',

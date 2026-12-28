@@ -39,16 +39,18 @@
     </template>
     <span
       v-if="feedback.enabled"
+      ref="thanks"
       class="fwde-feedback__thanks"
       :class="{ 'fwde-feedback__thanks--ask': asks }"
       role="status"
-      :title="wholeThanks || undefined"
+      :title="thanksCut ? thanks : undefined"
     >{{ thanks }}<template v-if="asks">{{ ' ' }}<a
       ref="write"
       class="fwde-feedback__write"
       :href="feedback.supportUrl"
       target="_blank"
       rel="noopener noreferrer"
+      @click="keepDoubleClick"
     >{{ tr('FeedbackThanksDownLink') }}</a></template></span>
     <a
       v-if="feedback.supportUrl && !asks"
@@ -58,6 +60,7 @@
       target="_blank"
       rel="noopener noreferrer"
       :title="tr('SupportTitle')"
+      @click="keepDoubleClick"
     ><svg
       viewBox="0 0 24 24"
       width="14"
@@ -78,10 +81,14 @@ import { AjaxHelper, translate } from 'CoreHome';
 import {
   FEEDBACK_PLUGIN, FeedbackSettings, rememberVote, storedVote, Vote,
 } from './feedback';
+import { closeTooltip } from './tooltip';
 
 /** a thumb outline (24 x 24); the down thumb is the same, rotated */
 const THUMB_PATH = 'M3 10h4v10H3zM7 10l4-7c1.3 0 2.2 1.1 2 2.4L12.4 9H19a2 2 0 0 1 2 2.3l-1.2 7A2 2 0 0 1 '
   + '17.8 20H7';
+
+/** a second click so soon after a vote belongs to the first one (milliseconds) */
+const DOUBLE_CLICK = 600;
 
 /** question mark inside the help circle (24 x 24) */
 const HELP_PATH = 'M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .8-1 1.5v.7M12 17h.01';
@@ -110,6 +117,10 @@ export default defineComponent({
     const storage = browserStorage();
     return {
       vote: (storage ? storedVote(this.topic, this.feedback.version, storage) : '') as '' | Vote,
+      /** the row has no room for the whole thanks: only then a tooltip repeats it */
+      thanksCut: false,
+      /** when the thumb was clicked here, in milliseconds */
+      votedAt: 0,
     };
   },
   computed: {
@@ -133,9 +144,9 @@ export default defineComponent({
       }
       return this.tr(this.asks ? 'FeedbackThanksDown' : 'FeedbackThanks');
     },
-    wholeThanks(): string {
-      return this.asks ? `${this.thanks} ${this.tr('FeedbackThanksDownLink')}` : this.thanks;
-    },
+  },
+  mounted() {
+    this.measureThanks();
   },
   methods: {
     tr(key: string): string {
@@ -144,8 +155,23 @@ export default defineComponent({
     label(choice: Vote): string {
       return choice === 'up' ? this.tr('FeedbackYes') : this.tr('FeedbackNo');
     },
+    /** the thanks that ends with the support link wraps, so it is never cut */
+    measureThanks() {
+      const thanks = this.$refs.thanks as HTMLElement | undefined;
+      this.thanksCut = !!thanks && !!this.vote && !this.asks
+        && thanks.scrollWidth > thanks.clientWidth + 1;
+    },
+    /** the support link comes where the thumb was: a double click on the thumb must not open it */
+    keepDoubleClick(click: MouseEvent) {
+      if (Date.now() - this.votedAt < DOUBLE_CLICK) {
+        click.preventDefault();
+      }
+    },
     send(vote: Vote, click: MouseEvent) {
+      closeTooltip(click.currentTarget as HTMLElement);
       this.vote = vote;
+      this.votedAt = Date.now();
+      this.$nextTick(this.measureThanks);
       // the thumb goes: whoever voted by keyboard (counts no mouse clicks) or screen reader (names
       // no pointer) goes on at the link to the support, not at the top of the page
       const byKeyboard = click.detail === 0 || (click as PointerEvent).pointerType === '';

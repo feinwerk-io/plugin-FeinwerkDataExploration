@@ -41,6 +41,10 @@ final class RawDataCoverage
     /** the longest period checked, in days (a year and a leap day) */
     public const MAX_DAYS = 366;
 
+    /** the days one statement looks at, and the most days of a longer period (check(..., $long)) */
+    private const DAYS_PER_STATEMENT = 366;
+    private const MAX_LONG_DAYS = 3660;
+
     /** seconds each statement may take */
     private const TIME_LIMIT = 5;
 
@@ -65,10 +69,11 @@ final class RawDataCoverage
      * @param string $period day, week, month, year or range (one period, never several)
      * @param string $date the period's date as Matomo takes it (e.g. 2026-03-01, or 2026-03-01,2026-03-31 for a range)
      * @param string|null $today Y-m-d in the website's time zone; null: the website's today
-     * @throws ExplorationException 400 for several periods or more than 366 days, 503 when a statement hits its time
+     * @param bool $long whether the period may have more than 366 days: up to ten years since the website's first data
+     * @throws ExplorationException 400 for several periods or too many days, 503 when a statement hits its time
      *         limit
      */
-    public function check(int $idSite, string $period, string $date, ?string $today = null): RawDataCoverageResult
+    public function check(int $idSite, string $period, string $date, ?string $today = null, bool $long = false): RawDataCoverageResult
     {
         $this->db = null;
         PeriodGuard::checkRequest($period, $date);
@@ -76,7 +81,7 @@ final class RawDataCoverage
         $built = PeriodFactory::makePeriodFromQueryParams($timezone, $period, $date);
         $start = $built->getDateStart();
         $end = $built->getDateEnd();
-        if (PeriodGuard::days($start, $end) > self::MAX_DAYS) {
+        if (!$long && PeriodGuard::days($start, $end) > self::MAX_DAYS) {
             throw new ExplorationException('FeinwerkDataExploration_ErrorCoverageTooLong', [self::MAX_DAYS]);
         }
         $first = $start->toString();
@@ -125,13 +130,22 @@ final class RawDataCoverage
             $days[] = $day;
         }
 
-        $archived = self::archivedVisits($idSite, $first, $lastChecked);
-        $missing = $this->missingDays($idSite, $timezone, array_keys($archived));
-
         $firstRaw = $this->firstRawDay($idSite, $timezone);
         $firstArchived = $this->firstArchivedDay($idSite);
         $known = array_filter([$firstRaw, $firstArchived]);
         $dataFrom = $known === [] ? null : min($known);
+
+        $archived = [];
+        if (count($days) <= self::MAX_DAYS) {
+            $archived = self::archivedVisits($idSite, $first, $lastChecked);
+        } elseif ($dataFrom !== null && $dataFrom <= $lastChecked) {
+            $from = max($first, $dataFrom);
+            if ($from < self::addDays($lastChecked, 1 - self::MAX_LONG_DAYS)) {
+                throw new ExplorationException('FeinwerkDataExploration_ErrorCoverageTooLong', [self::MAX_LONG_DAYS]);
+            }
+            $archived = self::archivedVisits($idSite, $from, $lastChecked);
+        }
+        $missing = $this->missingDays($idSite, $timezone, array_keys($archived));
 
         $incomplete = [];
         if ($firstRaw !== null && $firstRaw >= $first && $firstRaw <= $lastChecked && ($archived[$firstRaw] ?? 0) > 0
@@ -213,18 +227,54 @@ final class RawDataCoverage
      */
     private function missingDays(int $idSite, string $timezone, array $days): array
     {
-        if ($days === []) {
-            return [];
-        }
-        [$sql, $bind] = self::probeSql($idSite, $days, $timezone);
-        $row = $this->fetch(static fn ($db, string $limited) => $db->fetchRow($limited, $bind), $sql);
         $missing = [];
-        foreach (array_values($days) as $n => $day) {
-            if ((int) ($row['d' . $n] ?? 0) === 0) {
-                $missing[$day] = true;
+        foreach (array_chunk($days, self::DAYS_PER_STATEMENT) as $some) {
+            [$sql, $bind] = self::probeSql($idSite, $some, $timezone);
+            $row = $this->fetch(static fn ($db, string $limited) => $db->fetchRow($limited, $bind), $sql);
+            foreach ($some as $n => $day) {
+                if ((int) ($row['d' . $n] ?? 0) === 0) {
+                    $missing[$day] = true;
+                }
             }
         }
         return $missing;
+    }
+
+    /** The website's day its raw data begins on, null without raw data; kept for five minutes. */
+    public function rawDataFrom(int $idSite): ?string
+    {
+        $this->db = null;
+        $timezone = Site::getTimezoneFor($idSite);
+        // hashed: Matomo's cache takes neither the "/" of Europe/Berlin nor the "+" of UTC+2
+        $day = (string) $this->remember->get('fwde_rawfrom_' . $idSite . '_' . md5($timezone), self::TTL_RECENT,
+            fn (): string => (string) $this->firstRawDay($idSite, $timezone));
+        return $day === '' ? null : $day;
+    }
+
+    /**
+     * The website's day of the first figure in its raw data, null without raw data; kept for five minutes. A visit counts on
+     * the day of its last action, a page view on its own, so a visit over midnight has figures on the day before its own.
+     */
+    public function figuresFrom(int $idSite): ?string
+    {
+        $this->db = null;
+        $timezone = Site::getTimezoneFor($idSite);
+        $day = (string) $this->remember->get('fwde_figuresfrom_' . $idSite . '_' . md5($timezone), self::TTL_RECENT, function () use ($idSite, $timezone): string {
+            $row = $this->fetch(static fn ($db, string $limited) => $db->fetchRow($limited), self::firstFiguresSql($idSite));
+            $times = array_filter(is_array($row) ? $row : [], static fn ($time): bool => is_string($time) && $time !== '');
+            return $times === [] ? '' : Date::factory(min($times), $timezone)->toString();
+        });
+        return $day === '' ? null : $day;
+    }
+
+    /** The first visit and the first action (UTC): each one the first entry of an index that begins with the website. */
+    public static function firstFiguresSql(int $idSite): string
+    {
+        $columns = [];
+        foreach (['log_visit' => 'visit_last_action_time', 'log_link_visit_action' => 'server_time'] as $table => $time) {
+            $columns[] = '(SELECT MIN(' . $time . ') FROM ' . Common::prefixTable($table) . ' WHERE idsite = ' . $idSite . ') AS first_' . $table;
+        }
+        return 'SELECT ' . implode(', ', $columns);
     }
 
     /** The website's day of its first raw visit, null without raw visits. */

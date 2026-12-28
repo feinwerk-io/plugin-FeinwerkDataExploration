@@ -7,10 +7,10 @@ import { LABEL_COLUMNS } from './labels';
 import { emptyLabels } from './rows';
 
 /**
- * Dimensions whose values are URLs as Matomo keeps them, without their protocol
- * ("shop.example/basket"). Where every value of one of them starts with the same host, the tables
- * show the paths and name the host once in the heading, as Matomo's own Pages report does; titles,
- * filters, segments and exports keep the whole URL.
+ * Dimensions whose values are URLs as Matomo keeps them: pages without their protocol
+ * ("shop.example/basket"), downloads and outlinks with it. Where every value of one of them starts
+ * with the same host, the tables show the paths and name the host once in the heading, as Matomo's
+ * own Pages report does; titles, filters, segments and exports keep the whole URL.
  */
 export const URL_DIMENSIONS = ['pageUrl', 'entryPageUrl', 'exitPageUrl', 'downloadUrl', 'outlinkUrl'];
 
@@ -25,9 +25,13 @@ export function cutAtEnd(narrow: boolean, dimensionIds: string[]): string[] {
     : [];
 }
 
-const HOST = /^([a-z0-9-]+(?:\.[a-z0-9-]+)+(?::\d+)?)(?=[/?#]|$)/i;
+const HOST = /^((?:https?:\/\/)?[a-z0-9-]+(?:\.[a-z0-9-]+)+(?::\d+)?)(?=[/?#]|$)/i;
 
-/** the host a value starts with, null for any other value (a protocol, no dot, "… not defined") */
+/**
+ * the host a value starts with, with the protocol where the value has one (the same path over http
+ * and https are two rows, which would look alike); null for any other value ("mailto:", no dot,
+ * "… not defined")
+ */
 function hostOf(value: unknown): string|null {
   if (typeof value !== 'string') {
     return null;
@@ -94,7 +98,7 @@ export function shownRows<T extends Record<string, unknown>>(
  * a word
  */
 export function hostParts(host: string): string[] {
-  return host.match(/[^.-]+[.-]?|[.-]/g) || [host];
+  return host.match(/^https?:\/\/|[^.-]+[.-]?|[.-]/g) || [host];
 }
 
 /**

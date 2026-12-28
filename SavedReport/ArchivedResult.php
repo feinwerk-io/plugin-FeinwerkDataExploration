@@ -9,6 +9,7 @@
 
 namespace Piwik\Plugins\FeinwerkDataExploration\SavedReport;
 
+use Piwik\Container\StaticContainer;
 use Piwik\DataTable;
 use Piwik\Plugins\FeinwerkDataExploration\API;
 use Piwik\Plugins\FeinwerkDataExploration\Archive\ArchivedExploration;
@@ -16,12 +17,15 @@ use Piwik\Plugins\FeinwerkDataExploration\Archive\ArchivedExplorations;
 use Piwik\Plugins\FeinwerkDataExploration\Archive\ArchivedTrend;
 use Piwik\Plugins\FeinwerkDataExploration\Archive\ArchiveSettings;
 use Piwik\Plugins\FeinwerkDataExploration\Archive\CombinationReader;
+use Piwik\Plugins\FeinwerkDataExploration\Archive\KeptDays;
+use Piwik\Plugins\FeinwerkDataExploration\Archive\KeptPeriod;
 use Piwik\Plugins\FeinwerkDataExploration\Archive\StoredMetrics;
 use Piwik\Plugins\FeinwerkDataExploration\Archive\StoredRow;
 use Piwik\Plugins\FeinwerkDataExploration\Catalog\DimensionCatalog;
 use Piwik\Plugins\FeinwerkDataExploration\Catalog\DimensionDefinition;
 use Piwik\Plugins\FeinwerkDataExploration\Definition\ExplorationDefinition;
 use Piwik\Plugins\FeinwerkDataExploration\Engine\ExplorationException;
+use Piwik\Plugins\FeinwerkDataExploration\Engine\VisitsLog;
 use Piwik\Plugins\FeinwerkDataExploration\Saved\ReportVisibility;
 use Piwik\Plugins\FeinwerkDataExploration\Saved\SavedReportTable;
 
@@ -45,6 +49,13 @@ class ArchivedResult
     {
     }
 
+    /** The saved exploration when Matomo archives it and the page can show its archived result: a table without a pivot. */
+    public static function tableOf(int $idSite, int $idSaved): ?ArchivedExploration
+    {
+        $archived = ArchivedExplorations::cachedFind($idSite, $idSaved, ArchiveSettings::fromConfig());
+        return $archived === null || !empty($archived->definition->pivot) ? null : $archived;
+    }
+
     /**
      * @return array{source: string, rows: list<array<string, mixed>>, leftOut: list<string>, notes: list<array<string, mixed>>}
      * @throws ExplorationException 400 (ErrorArchivedResultLive, naming period) for a period the archive holds no day of
@@ -52,7 +63,7 @@ class ArchivedResult
      */
     public function read(int $idSite, string $period, string $date, int $idSaved, ExplorationDefinition $definition): array
     {
-        [$first, $archived, $leftOut, $answered] = self::answer($idSite, $period, $date, $idSaved, $definition);
+        [$first, $archived, $leftOut, $answered, $kept] = self::answer($idSite, $period, $date, $idSaved, $definition);
         $dimensions = [];
         foreach ($definition->dimensionIds as $id) {
             $dimensions[] = $this->dimensions->get($idSite, $id);
@@ -60,13 +71,20 @@ class ArchivedResult
 
         // the archive that answered the report
         [$fromPeriod, $fromDate, $segment] = $first->getMetadata(SavedReportTable::ARCHIVE_SOURCE);
-        $combinations = (new CombinationReader($this->dimensions))->best($archived, $fromPeriod, $fromDate, $segment, $definition, $definition->limit);
+        $combinations = $kept !== null ? $kept->combinations($this->dimensions)->best($kept->exploration, $fromPeriod, $fromDate, $segment, $definition, $definition->limit)
+            : (new CombinationReader($this->dimensions))->best($archived, $fromPeriod, $fromDate, $segment, $definition, $definition->limit);
+        // the page shows the result with the exploration's own segment
+        $needsBoth = $kept === null && VisitsLog::needsBoth($archived->segment, $idSite, $dimensions);
 
         return [
             'source' => 'archive',
-            'rows' => array_map(fn (StoredRow $row): array => $this->row($row, $dimensions, $answered, $idSite, $fromPeriod === 'day'), $combinations),
+            'rows' => array_map(fn (StoredRow $row): array => $this->row($row, $dimensions, $answered, $idSite, $fromPeriod === 'day', $needsBoth), $combinations),
             'leftOut' => $leftOut,
-            'notes' => ProcessedReportNotes::notesOf($idSite, $idSaved, $period, $date, $first)['notes'] ?? [],
+            'notes' => array_map(static function (array $note) use ($idSite): array {
+                $links = SavedReportNotes::pageLinks($idSite, $note);
+                $parts = SavedReportNotes::parts((string) $note['text'], array_column($links, 'days'));
+                return $note + ($links === [] ? [] : ['links' => $links]) + (count($parts) < 2 ? [] : ['parts' => $parts]);
+            }, ProcessedReportNotes::notesOf($idSite, $idSaved, $period, $date, $first)['notes'] ?? []),
         ];
     }
 
@@ -74,23 +92,23 @@ class ArchivedResult
      * The table's first rows over time, from the archives of the period's days, weeks or months (ArchivedTrend).
      *
      * @param int $lines the number of rows
-     * @return array{unit: string, points: int, missing: int, cut: int, rows: list<array<string, int|float|string|null>>}
+     * @return array{unit: string, points: int, missing: int, cut: int, changed: string|null, rows: list<array<string, int|float|string|bool|null>>}
      * @throws ExplorationException as read()
      */
     public function trend(int $idSite, string $period, string $date, int $idSaved, ExplorationDefinition $definition, int $lines): array
     {
-        [$first, $archived, , $answered] = self::answer($idSite, $period, $date, $idSaved, $definition);
+        [$first, $archived, , $answered, $kept] = self::answer($idSite, $period, $date, $idSaved, $definition);
         $source = $first->getMetadata(SavedReportTable::ARCHIVE_SOURCE);
         // a point without an archive must not be judged by the request's segment, which is not the trend's
         return self::withOwnRequest(fn () => (new ArchivedTrend($this->dimensions))
-            ->read($archived, $period, $date, $source, $definition, $answered, $lines));
+            ->read($archived, $period, $date, $source, $definition, $answered, $lines, null, $kept));
     }
 
     /**
-     * The report's first level when its archive answers the period, the archived exploration, and the metrics the archive
-     * leaves out and answers.
+     * The report's first level when its archive answers the period, the archived exploration, the metrics the archive
+     * leaves out and answers, and the period's days kept in the earlier way of counting when those answered.
      *
-     * @return array{0: DataTable, 1: ArchivedExploration, 2: list<string>, 3: list<string>}
+     * @return array{0: DataTable, 1: ArchivedExploration, 2: list<string>, 3: list<string>, 4: KeptPeriod|null}
      */
     private static function answer(int $idSite, string $period, string $date, int $idSaved, ExplorationDefinition $definition): array
     {
@@ -108,7 +126,11 @@ class ArchivedResult
         }
         /** @var DataTable $first */
         $leftOut = array_values(array_intersect($definition->metricIds, (array) ($first->getMetadata(SavedReportTable::LEFT_OUT) ?: [])));
-        return [$first, $archived, $leftOut, array_values(array_diff($definition->metricIds, $leftOut))];
+        $kept = null;
+        if ($first->getMetadata(SavedReportTable::EARLIER_COUNTING)) {
+            $kept = StaticContainer::get(KeptDays::class)->find($archived, ...$first->getMetadata(SavedReportTable::ARCHIVE_SOURCE));
+        }
+        return [$first, $archived, $leftOut, array_values(array_diff($definition->metricIds, $leftOut)), $kept];
     }
 
     /** a single table the archive answered (several periods, or a live answer, are none) */
@@ -124,7 +146,7 @@ class ArchivedResult
      *
      * @param list<DimensionDefinition|null> $dimensions
      */
-    private function row(StoredRow $stored, array $dimensions, array $answered, int $idSite, bool $isDay): array
+    private function row(StoredRow $stored, array $dimensions, array $answered, int $idSite, bool $isDay, bool $needsBoth): array
     {
         $row = [];
         $segments = [];
@@ -144,6 +166,9 @@ class ArchivedResult
         }
         if (!in_array(null, $segments, true)) {
             $row['segment'] = implode(';', $segments);
+            if ($needsBoth) {
+                $row[VisitsLog::MARK] = true;
+            }
         }
         $row += $values;
         if ($empty !== []) {

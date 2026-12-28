@@ -2,7 +2,7 @@
  * Matomo - free/libre analytics platform
  * @license https://www.gnu.org/licenses/gpl-3.0.html GPL v3 or later
  */
-import { formatLongDate } from './format';
+import { formatDate } from './format';
 import { ComparisonColumn, RawCoverage } from './types';
 
 type Translate = (key: string, ...args: string[]) => string;
@@ -63,8 +63,8 @@ export function coverageRequests(
 /** days and runs of days; "; " between them, as a date in English holds a comma itself */
 function dayList(ranges: [string, string][], language: string, translate: Translate): string {
   return ranges.map(([from, to]) => (from === to
-    ? formatLongDate(from, language)
-    : translate(`${KEY}RawCoverageRange`, formatLongDate(from, language), formatLongDate(to, language))
+    ? formatDate(from, language)
+    : translate(`${KEY}RawCoverageRange`, formatDate(from, language), formatDate(to, language))
   )).join('; ');
 }
 
@@ -79,7 +79,7 @@ export function coverageLine(entry: CoverageEntry, language: string, translate: 
     return translate(`${KEY}RawCoverageNone`, label);
   }
   const incomplete = result.incompleteDays
-    .map((day) => translate(`${KEY}RawCoverageIncomplete`, formatLongDate(day, language)))
+    .map((day) => translate(`${KEY}RawCoverageIncomplete`, formatDate(day, language)))
     .join('; ');
   if (result.missingDays === 0) {
     return `${label}: ${incomplete}`;
@@ -113,7 +113,7 @@ function coverageSentence(result: RawCoverage, language: string, translate: Tran
     ? [dayList(result.missingRanges, language, translate)]
     : [];
   result.incompleteDays.forEach((day) => {
-    parts.push(translate(`${KEY}RawCoverageIncomplete`, formatLongDate(day, language)));
+    parts.push(translate(`${KEY}RawCoverageIncomplete`, formatDate(day, language)));
   });
   const affected = result.missingDays + result.incompleteDays.length;
   const days = daysOf(result.first, result.last);
@@ -136,7 +136,7 @@ export function coverageLines(
 ): { intro: string, lines: string[], beforeData: string|null } {
   const lines = entries.map((entry) => coverageLine(entry, language, translate)).filter((line) => line !== '');
   const from = entries.find((entry) => entry.result.dataFrom)?.result.dataFrom || null;
-  const beforeData = from ? translate(`${KEY}RawCoverageBeforeData`, formatLongDate(from, language)) : null;
+  const beforeData = from ? translate(`${KEY}RawCoverageBeforeData`, formatDate(from, language)) : null;
   if (entries.length === 1 && entries[0].own && lines.length === 1) {
     const intro = entries[0].result.noRawData
       ? translate(`${KEY}RawCoverageNoneNote`)
@@ -186,7 +186,7 @@ export function cutButton(
 ): { label: string, title: string } {
   if (results.length <= 1) {
     return {
-      label: translate(`${KEY}RawCoverageShowFrom`, formatLongDate(addDays(results[0].first, n), language)),
+      label: translate(`${KEY}RawCoverageShowFrom`, formatDate(addDays(results[0].first, n), language)),
       title: '',
     };
   }
@@ -196,8 +196,8 @@ export function cutButton(
       : translate(`${KEY}RawCoverageCutMany`, String(n)),
     title: results.map((result) => translate(
       `${KEY}RawCoverageRange`,
-      formatLongDate(addDays(result.first, n), language),
-      formatLongDate(result.last, language),
+      formatDate(addDays(result.first, n), language),
+      formatDate(result.last, language),
     )).join('; '),
   };
 }

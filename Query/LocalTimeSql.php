@@ -48,8 +48,15 @@ final class LocalTimeSql
         return self::addSeconds($utcColumn, $case);
     }
 
+    /** A time some days later or earlier, for its day only. */
+    public static function shifted(string $expression, int $days): string
+    {
+        return $days === 0 ? $expression : self::addSeconds($expression, (string) ($days * 86400));
+    }
+
     private static function addSeconds(string $column, string $seconds): string
     {
-        return 'DATE_ADD(' . $column . ', INTERVAL ' . $seconds . ' SECOND)';
+        // in brackets: MariaDB's DuckDB engine reads a negative number or a CASE only so
+        return 'DATE_ADD(' . $column . ', INTERVAL (' . $seconds . ') SECOND)';
     }
 }

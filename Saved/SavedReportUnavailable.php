@@ -20,4 +20,9 @@ use Piwik\Plugins\FeinwerkDataExploration\Engine\ExplorationException;
  */
 final class SavedReportUnavailable extends ExplorationException
 {
+    /** The same refusal as this class, a client's error (400). */
+    public static function of(ExplorationException $e): self
+    {
+        return new self($e->getTranslationKey(), $e->getParams(), 400, $e->getMore());
+    }
 }

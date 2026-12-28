@@ -61,7 +61,7 @@ final class DayTree
                 $upper = implode(self::SEPARATOR, $path);
                 if (!isset($parents[$upper]) && $complete) {
                     // the query of the level above may name the same group by a spelling only the database takes for this one
-                    $spellings ??= self::spellings(array_keys($parents));
+                    $spellings ??= self::spellings($parents);
                     $upper = (string) ($spellings->find($path) ?? $upper);
                 }
                 $parent = $parents[$upper] ?? null;
@@ -98,11 +98,29 @@ final class DayTree
         return $root;
     }
 
-    /** @param list<int|string> $paths the labels of the rows above, joined */
-    private static function spellings(array $paths): Spellings
+    /**
+     * The most upper rows whose spellings build() may hold at once: those of the largest level above another one, down to
+     * the first that its query's row limit cut.
+     *
+     * @param list<list<array<string, mixed>>> $levels as build()
+     */
+    public static function mostSpelledRows(array $levels, int $maxRows): int
+    {
+        $most = 0;
+        foreach (array_slice($levels, 0, -1) as $rows) {
+            if (count($rows) >= $maxRows) {
+                break;
+            }
+            $most = max($most, count($rows));
+        }
+        return $most;
+    }
+
+    /** @param array<int|string, DataTable|Row> $parents the rows above by their labels, joined */
+    private static function spellings(array $parents): Spellings
     {
         $spellings = new Spellings();
-        foreach ($paths as $path) {
+        foreach ($parents as $path => $row) {
             $spellings->add($path, explode(self::SEPARATOR, (string) $path));
         }
         return $spellings;

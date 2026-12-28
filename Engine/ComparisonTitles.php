@@ -20,21 +20,26 @@ use Piwik\Site;
  */
 final class ComparisonTitles
 {
+    /**
+     * A stored segment is found as Matomo's own comparison finds it: the definition encoded or not on either side ("+" is a
+     * plus sign, no space), and of two segments with one definition the last one.
+     */
     public static function segment(int $idSite, string $definition): string
     {
         if ($definition === '') {
             return Piwik::translate('SegmentEditor_DefaultAllVisits');
         }
+        $name = $definition;
         try {
             foreach (SegmentEditorApi::getInstance()->getAll($idSite) as $stored) {
-                if (in_array($definition, [$stored['definition'], urldecode($stored['definition'])], true)) {
-                    return (string) $stored['name'];
+                if (in_array($stored['definition'], [$definition, rawurldecode($definition)], true) || rawurldecode($stored['definition']) === $definition) {
+                    $name = (string) $stored['name'];
                 }
             }
         } catch (\Throwable $e) {
             // without the segment list the definition names the column
         }
-        return $definition;
+        return $name;
     }
 
     public static function period(int $idSite, string $period, string $date): string

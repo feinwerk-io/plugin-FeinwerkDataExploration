@@ -9,11 +9,14 @@ import { toFunnelDefinition } from './funnelState';
 
 /**
  * A download link for the current exploration, built like Matomo's own report export links.
+ *
+ * @param source the source of the table shown ('live': Matomo's own tables alone)
  */
 export function exportUrl(
   state: ExplorationState,
   format: 'CSV'|'TSV',
   columns: ComparisonColumn[] = [],
+  source: ''|'live' = '',
 ): string {
   const parsed = MatomoUrl.parsed.value;
   const params: Record<string, unknown> = {
@@ -32,6 +35,9 @@ export function exportUrl(
     token_auth: Matomo.token_auth,
     force_api_session: 1,
   };
+  if (source) {
+    params.dataSource = source;
+  }
   if (columns.length > 1) {
     // all comparison columns in one request
     params.comparisons = JSON.stringify(columns.slice(1)

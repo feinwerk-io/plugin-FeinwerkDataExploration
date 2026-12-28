@@ -48,11 +48,26 @@
             :value="row.target"
             @change="setTarget(index, $event)"
           >
-            <option
-              v-for="target in targets"
-              :key="target.key"
-              :value="target.key"
-            >{{ target.label }}</option>
+            <template v-if="targetGroups.length === 1">
+              <option
+                v-for="target in targetGroups[0].targets"
+                :key="target.key"
+                :value="target.key"
+              >{{ target.label }}</option>
+            </template>
+            <template v-else>
+              <optgroup
+                v-for="targetGroup in targetGroups"
+                :key="targetGroup.group"
+                :label="targetGroup.title"
+              >
+                <option
+                  v-for="target in targetGroup.targets"
+                  :key="target.key"
+                  :value="target.key"
+                >{{ target.label }}</option>
+              </optgroup>
+            </template>
           </select>
         </label>
         <label class="fwde-filters__field fwde-filters__field--operator">
@@ -129,17 +144,20 @@
           </datalist>
         </label>
         <div
-          v-if="isCoded(row) && openValues === row.id"
+          v-if="isCoded(row) && openValues === row.id && !valuesAwaited"
           ref="valueList"
           class="fwde-picker__panel fwde-filters__valuelist"
           role="group"
           :aria-labelledby="`fwde-filter-value-${row.id}`"
+          @mouseenter="valuesTouched = true"
+          @focusin="valuesTouched = true"
         >
           <SearchableList
             :items="values"
             :selected="splitCodes(row.value)"
             :multiple="true"
             :searchable="values.length > SHORT_LIST"
+            :search-groups="false"
             :search-label="translate('FeinwerkDataExploration_SearchValues')"
             @toggle="toggleValue(index, $event)"
             @close="closeList"
@@ -152,6 +170,13 @@
           ) }}</p>
         </div>
         <p
+          v-if="row.problem"
+          :id="`fwde-filter-error-${row.id}`"
+          :class="['fwde-filters__error', {
+            'fwde-filters__error--value': row.problem !== HIDDEN_WITH_NUMBER,
+          }]"
+        >{{ problemText(row) }}</p>
+        <p
           v-if="row.operator === 'matches'"
           :id="`fwde-filter-help-${row.id}`"
           class="fwde-filters__help"
@@ -160,11 +185,6 @@
           v-if="VALUELESS_OPERATORS.includes(row.operator)"
           class="fwde-filters__help"
         >{{ translate('FeinwerkDataExploration_FilterEmptyHelp') }}</p>
-        <p
-          v-if="row.problem"
-          :id="`fwde-filter-error-${row.id}`"
-          class="fwde-filters__error"
-        >{{ problemText(row) }}</p>
         <button
           type="button"
           class="fwde-icon-button fwde-filters__remove"
@@ -186,7 +206,7 @@
         class="fwde-button fwde-filters__add"
         :disabled="atConditionLimit"
         :title="atConditionLimit ? conditionLimitText : undefined"
-        @click="add(group.index)"
+        @click="add(group.index, true)"
       >
         <span
           class="icon-add"
@@ -202,7 +222,7 @@
         class="fwde-button fwde-filters__add"
         :disabled="atConditionLimit"
         :title="atConditionLimit ? conditionLimitText : undefined"
-        @click="add(groups.length ? groups[0].index : 0)"
+        @click="add(groups.length ? groups[0].index : 0, true)"
       >
         <span
           class="icon-add"
@@ -242,18 +262,19 @@ import { isRate, isSeconds } from './metricMeta';
 import SearchableList, { ListItem } from './SearchableList.vue';
 import SegmentedSwitch from './SegmentedSwitch.vue';
 import {
-  codeChoices, codeLabels, codesOf, filterTargets, hasUnknownRow, namesInShort, OPERATOR_KEYS,
-  splitCodes, toggledCodes,
+  codeChoices, codeLabels, codeOfName, codesOf, FilterTarget, filterTargetGroups, hasUnknownRow,
+  nameOfCode, namesInShort, OPERATOR_KEYS, splitCodes, toggledCodes, VISITED_FIRST,
 } from './filterSummary';
 import { SHORT_LIST, showList } from './lists';
 import { SuggestionSource, suggestsFor } from './suggestions';
-import { labelColumns } from './labels';
+import { GROUP_KEYS } from './labels';
+import { LIVE_LIMITS, SetupLimits } from './setupLimits';
 import {
   Catalog, ExplorationState, FilterMatch, FilterOperator, RowFilter,
 } from './types';
 import {
-  CODE_OPERATORS, isValidFilter, MAX_FILTERS, MAX_FILTER_TEXT, MAX_GROUPS, MAX_PATTERN,
-  NUMBER_OPERATORS, TEXT_OPERATORS, VALUELESS_OPERATORS,
+  CODE_OPERATORS, Condition, filterDimension, hiddenBesideNumber, isValidFilter, MAX_FILTER_TEXT,
+  MAX_GROUPS, MAX_PATTERN, NUMBER_OPERATORS, TEXT_OPERATORS, VALUELESS_OPERATORS,
 } from './filterGroups';
 
 export interface Row extends RowFilter {
@@ -265,6 +286,12 @@ export interface Row extends RowFilter {
 }
 
 const DEBOUNCE_MS = 600;
+/** how long an open list waits for the values it starts with */
+const LIST_WAIT = 500;
+/** the conditions that compare a value's whole name */
+const NAME_OPERATORS: FilterOperator[] = ['equals', 'notEquals'];
+/** a condition on a dimension the table does not show, as the alternative to a number */
+const HIDDEN_WITH_NUMBER = 'FeinwerkDataExploration_FilterHiddenWithNumber';
 let lastRowId = 0;
 
 function nextRowId(): number {
@@ -280,6 +307,8 @@ export default defineComponent({
     actionScope: { type: Boolean, required: true },
     /** without filters, start with one empty row to fill (the filter panel) */
     startWithRow: { type: Boolean, default: false },
+    /** how much the setup offers (more with fast data) */
+    limits: { type: Object as PropType<SetupLimits>, default: () => LIVE_LIMITS },
   },
   emits: ['change', 'match', 'groupMatch'],
   data() {
@@ -294,13 +323,18 @@ export default defineComponent({
       openValues: 0,
       /** its values, in an order that stays while the list is open */
       values: [] as ListItem[],
+      /** a value was ticked, the pointer or the focus is in the list: its order stays as it is */
+      valuesTouched: false,
+      /** the open list waits for the values it starts with */
+      valuesAwaited: false,
+      listTimer: 0 as number,
       SHORT_LIST,
+      HIDDEN_WITH_NUMBER,
       OPERATOR_KEYS,
       VALUELESS_OPERATORS,
       /** suggestions for each row's value, by row id */
       suggestions: {} as Record<number, string[]>,
       source: null as SuggestionSource|null,
-      MAX_FILTERS,
       MAX_FILTER_TEXT,
       MAX_PATTERN,
     };
@@ -318,9 +352,10 @@ export default defineComponent({
   },
   beforeUnmount() {
     window.clearTimeout(this.timer);
+    window.clearTimeout(this.listTimer);
     // a value typed just before the panel closed asks nothing any more
     if (this.source) {
-      this.source.cancel();
+      this.source.stop();
     }
   },
   computed: {
@@ -336,8 +371,17 @@ export default defineComponent({
         { value: 'any', label: translate('FeinwerkDataExploration_FilterGroupsMatchAny') },
       ];
     },
-    targets(): { key: string, label: string }[] {
-      return filterTargets(this.state, this.catalog, this.actionScope);
+    /**
+     * the columns to choose from: the table's own, with fast data every other dimension too, under
+     * the headings of the dimension lists
+     */
+    targetGroups(): { group: string, title: string, targets: FilterTarget[] }[] {
+      return filterTargetGroups(this.state, this.catalog, this.actionScope, this.limits.hidden)
+        .map((entry) => ({ ...entry, title: this.groupTitle(entry.group) }));
+    },
+    /** every dimension: a condition may be about one the table does not show */
+    dimensionIds(): string[] {
+      return this.catalog.dimensions.map((d) => d.id);
     },
     /** the groups in order, each with its rows and their index in this.rows */
     groups(): { index: number, number: number, rows: { row: Row, index: number }[] }[] {
@@ -355,16 +399,20 @@ export default defineComponent({
       return this.groups.length > 1;
     },
     atConditionLimit(): boolean {
-      return this.rows.length >= MAX_FILTERS;
+      return this.rows.length >= this.limits.filters;
     },
     atGroupLimit(): boolean {
       return this.groups.length >= MAX_GROUPS || this.atConditionLimit;
     },
     countText(): string {
-      return translate('FeinwerkDataExploration_FilterConditionCount', this.rows.length, MAX_FILTERS);
+      return translate(
+        'FeinwerkDataExploration_FilterConditionCount',
+        this.rows.length,
+        this.limits.filters,
+      );
     },
     conditionLimitText(): string {
-      return translate('FeinwerkDataExploration_FilterLimitConditions', MAX_FILTERS);
+      return translate('FeinwerkDataExploration_FilterLimitConditions', this.limits.filters);
     },
     groupLimitText(): string {
       return this.groups.length >= MAX_GROUPS
@@ -374,6 +422,12 @@ export default defineComponent({
   },
   methods: {
     translate,
+    groupTitle(group: string): string {
+      if (group === 'shown') {
+        return translate('FeinwerkDataExploration_FilterGroupShown');
+      }
+      return GROUP_KEYS[group] ? translate(GROUP_KEYS[group]) : group;
+    },
     isNumberTarget(target: string): boolean {
       return this.state.metrics.includes(target);
     },
@@ -415,19 +469,66 @@ export default defineComponent({
     },
     /** the row's values to tick, the only list open then */
     openList(row: Row) {
-      const choices = codeChoices(row, this.state, this.catalog, translate('General_Unknown'));
-      this.values = choices.map(({ key, label }) => ({
-        key, label, group: '', reason: null,
-      }));
+      window.clearTimeout(this.listTimer);
+      this.values = this.choicesOf(row, []);
+      this.valuesTouched = false;
       this.openValues = row.id;
+      const dimension = filterDimension(row.target, this.state.dimensions);
+      if (dimension !== VISITED_FIRST || !this.source) {
+        this.showValues();
+        return;
+      }
+      // the list comes with the values it starts with, or without them when they take too long
+      this.valuesAwaited = true;
+      this.source.mostVisited(dimension, (visited) => this.startWith(row, dimension, visited));
+      if (this.valuesAwaited) {
+        this.listTimer = window.setTimeout(() => this.showValues(), LIST_WAIT);
+      }
+    },
+    /** the open list on the page, and into view */
+    showValues() {
+      window.clearTimeout(this.listTimer);
+      this.valuesAwaited = false;
       // one at a time, so the ref of the rows' loop has one entry
-      this.$nextTick(() => showList((this.$refs.valueList as HTMLElement[]|undefined)?.[0]));
+      this.$nextTick(() => showList(this.openListElement()));
+    },
+    /** the open list starts with the values of the period, unless the user is at work in it */
+    startWith(row: Row, dimension: string, visited: string[]) {
+      if (this.openValues !== row.id
+        || filterDimension(row.target, this.state.dimensions) !== dimension) {
+        return;
+      }
+      if (this.valuesAwaited) {
+        this.values = this.choicesOf(row, visited);
+        this.showValues();
+        return;
+      }
+      const scrolled = this.openListElement()?.querySelector('.fwde-list__groups')?.scrollTop;
+      if (!this.valuesTouched && !scrolled && visited.length) {
+        this.values = this.choicesOf(row, visited);
+      }
+    },
+    choicesOf(row: Row, visited: string[]): ListItem[] {
+      const choices = codeChoices(row, this.state, this.catalog, translate('General_Unknown'), visited);
+      const inParts = choices.some((choice) => choice.part === 'visited');
+      const names = {
+        ticked: '',
+        visited: translate('FeinwerkDataExploration_FilterCountriesOfPeriod'),
+        other: translate('FeinwerkDataExploration_FilterCountriesOther'),
+      };
+      return choices.map(({ key, label, part }) => ({
+        key, label, group: inParts ? names[part] : '', reason: null,
+      }));
+    },
+    openListElement(): HTMLElement|undefined {
+      return (this.$refs.valueList as HTMLElement[]|undefined)?.[0];
     },
     toggleValue(index: number, code: string) {
       const row = this.rows[index];
       const domain = Object.keys(codesOf(row.target, this.state, this.catalog) || {});
       const unknown = this.values.map((item) => item.key).filter((key) => !domain.includes(key));
       row.value = toggledCodes(row.value, code, domain.concat(unknown));
+      this.valuesTouched = true;
       row.touched = true;
       row.problem = '';
       this.emitNow();
@@ -450,18 +551,34 @@ export default defineComponent({
       return id !== 0;
     },
     problemText(row: Row): string {
+      if (row.problem === HIDDEN_WITH_NUMBER) {
+        // the switch that makes it an alternative: the one between the groups, or its group's own
+        const between = this.outer === 'any' && this.groups.length > 1;
+        const options = between ? this.groupsMatchOptions : this.matchOptions;
+        return translate(row.problem, this.targetLabel(row.target), options[0].label);
+      }
       return row.problem === 'FeinwerkDataExploration_FilterPatternTooLong'
         ? translate(row.problem, MAX_PATTERN)
         : translate(row.problem);
     },
+    targetLabel(target: string): string {
+      return this.catalog.dimensions.find((dimension) => dimension.id === target)?.name || target;
+    },
+    /** another switch answers what its conditions were told */
+    clearSwitchProblems() {
+      this.rows.filter((row) => row.problem === HIDDEN_WITH_NUMBER).forEach((row) => {
+        row.problem = '';
+      });
+    },
     describedBy(row: Row): string|undefined {
       const ids = [
-        row.operator === 'matches' ? `fwde-filter-help-${row.id}` : '',
         row.problem ? `fwde-filter-error-${row.id}` : '',
+        row.operator === 'matches' ? `fwde-filter-help-${row.id}` : '',
       ].filter((id) => id !== '');
       return ids.length ? ids.join(' ') : undefined;
     },
-    add(group: number) {
+    /** @param meant the user added it: ticking nothing in its list is asked for, not dropped */
+    add(group: number, meant = false) {
       if (this.atConditionLimit) {
         return;
       }
@@ -484,6 +601,7 @@ export default defineComponent({
         touched: false,
         problem: '',
       });
+      this.rows[at].touched = meant && this.isCoded(this.rows[at]);
       this.openIfCoded(this.rows[at]);
     },
     /** a condition just chosen: its values are the next step */
@@ -499,7 +617,7 @@ export default defineComponent({
       }
       const group = this.rows.reduce((max, row) => Math.max(max, row.group + 1), 0);
       this.groupSwitches[group] = 'all';
-      this.add(group);
+      this.add(group, true);
       // the focus goes to the new group's first field
       this.$nextTick(() => {
         const groups = (this.$el as HTMLElement).querySelectorAll<HTMLElement>('.fwde-filters__group');
@@ -525,6 +643,7 @@ export default defineComponent({
         });
         this.groupSwitches.splice(group, 1);
       }
+      this.clearSwitchProblems();
       this.emitNow();
       // the focus stays in the editor (the removed button took it along): the next row, the one
       // before, or "Add filter"
@@ -554,28 +673,36 @@ export default defineComponent({
       if (!known || (row.operator === 'contains' && row.value.trim() === '')) {
         [row.operator] = operators;
       }
-      this.openIfCoded(row);
+      // a text typed for the column left asks nothing any more
       if (this.source) {
         this.source.cancel();
       }
       this.suggestions[row.id] = [];
+      this.openIfCoded(row);
+      this.clearSwitchProblems();
       this.emitNow();
     },
     setOperator(index: number, event: Event) {
-      const wasCoded = this.isCoded(this.rows[index]);
-      this.rows[index].operator = (event.target as HTMLSelectElement).value as FilterOperator;
-      if (wasCoded !== this.isCoded(this.rows[index])) {
-        // codes are no text, and a text is no code
-        this.rows[index].value = '';
-        this.openIfCoded(this.rows[index]);
+      const row = this.rows[index];
+      const wasCoded = this.isCoded(row);
+      // the name of the one ticked value: "is" asks for the same rows with it
+      const unknownName = translate('General_Unknown');
+      const name = wasCoded ? nameOfCode(row, this.state, this.catalog, unknownName) : '';
+      row.operator = (event.target as HTMLSelectElement).value as FilterOperator;
+      if (!wasCoded && this.isCoded(row)) {
+        // a text is no code, but the name of a value ticks it
+        row.value = codeOfName(row, this.state, this.catalog, unknownName);
+      } else if (wasCoded !== this.isCoded(row) || VALUELESS_OPERATORS.includes(row.operator)) {
+        // codes are no text; "is empty" and "is not empty" have no value
+        row.value = NAME_OPERATORS.includes(row.operator) ? name : '';
       }
-      if (VALUELESS_OPERATORS.includes(this.rows[index].operator)) {
-        // "is empty" and "is not empty" have no value field
-        this.rows[index].value = '';
+      // asks for the typed text's suggestions or takes back what was asked
+      this.suggest(row);
+      if (wasCoded !== this.isCoded(row)) {
+        this.openIfCoded(row);
       }
-      this.suggest(this.rows[index]);
-      this.rows[index].touched = true;
-      this.rows[index].problem = '';
+      row.touched = true;
+      row.problem = '';
       this.emitNow();
     },
     /**
@@ -583,20 +710,18 @@ export default defineComponent({
      * so the browser opens the list as soon as its options arrive
      */
     listId(row: Row): string|undefined {
-      const onDimension = labelColumns(this.state.dimensions.length).includes(row.target);
-      return onDimension && suggestsFor(row.operator) ? `fwde-suggest-${row.id}` : undefined;
+      return !this.isNumberTarget(row.target) && suggestsFor(row.operator) ? `fwde-suggest-${row.id}` : undefined;
     },
     /** asks for suggestions for a row's value: a text condition on a dimension only */
     suggest(row: Row) {
-      const index = labelColumns(this.state.dimensions.length).indexOf(row.target);
-      if (index < 0 || !suggestsFor(row.operator) || !this.source) {
+      if (this.isNumberTarget(row.target) || !suggestsFor(row.operator) || !this.source) {
         if (this.source) {
           this.source.cancel();
         }
         this.suggestions[row.id] = [];
         return;
       }
-      this.source.ask(this.state.dimensions[index], row.value, (values) => {
+      this.source.ask(filterDimension(row.target, this.state.dimensions), row.value, (values) => {
         this.suggestions[row.id] = values;
       });
     },
@@ -611,23 +736,25 @@ export default defineComponent({
     },
     setGroupMatch(group: number, value: FilterMatch) {
       this.groupSwitches[group] = value;
+      this.clearSwitchProblems();
       this.emitNow();
     },
     setOuter(value: FilterMatch) {
       this.outer = value;
+      this.clearSwitchProblems();
       this.$emit('match', value);
     },
     /**
      * Marks every row the user changed but left without a usable value, says what is missing and
-     * moves the focus there (the panel's Apply). An untouched empty row (the
-     * starter row, or one just added) is no filter yet and passes. A regular expression is checked
-     * for its length only: its syntax is the database's, the server checks it. Returns
-     * true when nothing is missing.
+     * moves the focus there (the panel's Apply). An untouched empty row (the starter row, or one
+     * just added for a text) is no filter yet and passes. A regular expression is checked for its
+     * length only: its syntax is the database's, the server checks it. Returns true when nothing is
+     * missing.
      */
     checkComplete(): boolean {
       this.rows.forEach((row) => {
         const filter = { target: row.target, operator: row.operator, value: row.value.trim() };
-        const usable = isValidFilter(filter, this.state.dimensions.length, this.state.metrics);
+        const usable = this.isUsable(filter);
         const meant = row.touched || row.value.trim() !== '';
         let problem = '';
         if (row.operator === 'matches' && filter.value.length > MAX_PATTERN) {
@@ -641,15 +768,21 @@ export default defineComponent({
         }
         row.problem = problem;
       });
+      const complete = this.rows
+        .filter((row) => this.isUsable({ ...row, value: row.value.trim() }));
+      hiddenBesideNumber(complete, this.groupSwitches, this.outer).forEach((index) => {
+        complete[index].problem = complete[index].problem || HIDDEN_WITH_NUMBER;
+      });
       const first = this.rows.findIndex((row) => row.problem !== '');
       if (first < 0) {
         return true;
       }
       this.$nextTick(() => {
+        // a condition without a value ("is empty") has no input: its column's choice then
         const row = (this.$el as HTMLElement).querySelectorAll('.fwde-filters__row')[first];
-        const field = row && row.querySelector<HTMLElement>(
+        const field = row && (row.querySelector<HTMLElement>(
           '.fwde-filters__field--value input, .fwde-filters__values',
-        );
+        ) || row.querySelector<HTMLElement>('select'));
         if (field) {
           field.focus();
         }
@@ -659,6 +792,10 @@ export default defineComponent({
     /** hands over what is typed now, without waiting for the typing pause (the panel's Apply) */
     flush() {
       this.emitNow();
+    },
+    isUsable(filter: Condition): boolean {
+      const { dimensions, metrics } = this.state;
+      return isValidFilter(filter, dimensions, metrics, this.dimensionIds);
     },
     /**
      * The usable conditions with their groups numbered from 0 in order (a group left without a
@@ -670,7 +807,7 @@ export default defineComponent({
         .map((row) => ({
           target: row.target, operator: row.operator, value: row.value.trim(), group: row.group,
         }))
-        .filter((f) => isValidFilter(f, this.state.dimensions.length, this.state.metrics));
+        .filter((f) => this.isUsable(f));
       const kept = Array.from(new Set(valid.map((f) => f.group))).sort((a, b) => a - b);
       const filters = valid.map((f) => ({ ...f, group: kept.indexOf(f.group) }));
       const groupMatch = kept.map((group) => this.groupSwitches[group] || 'all');
