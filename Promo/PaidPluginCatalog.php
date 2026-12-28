@@ -14,11 +14,11 @@ namespace Piwik\Plugins\FeinwerkDataExploration\Promo;
  * (missing, older than its paidPluginRecommendations() helper, or not connected to the store): free plugins are there
  * to reach users, so their recommendations must not depend on a Marketplace or store connection.
  *
- * The list is what the store sells today, in its order; never parked plugins (FeinwerkAdCostImport). Like the
+ * The list is what the store sells today, in its order. Like the
  * connector, it recommends only what this Matomo can install: per plugin the lowest Matomo version of its stable build
  * on the 5 and the 6 line ('' = no stable build on that line yet; so far every paid plugin has one for Matomo 6) and
  * the lowest PHP version of those builds (plugin.json require.php). Names and one-liners live in lang/*.json (keys
- * PaidPlugin<Stem>Name / PaidPlugin<Stem>Text), the store URLs only here (the Matomo Marketplace allows no URL in the
+ * PaidPlugin<Stem>Name, PaidPlugin<Stem>Text and the short PaidPlugin<Stem>Card), the store URLs only here (the Matomo Marketplace allows no URL in the
  * translation files). No prices (they change), no pictures, nothing requested from outside. Refresh the list and the
  * texts from the store with each release; when the connector is connected its live list wins.
  */
@@ -30,17 +30,18 @@ final class PaidPluginCatalog
      * betas and release candidates count.
      */
     public const PLUGINS = [
-        'FeinwerkChannelGrouping' => ['ChannelGrouping', '5.3.0', '6.0.0-b1', '8.1.0'],
-        'FeinwerkSearchReport' => ['SearchReport', '5.0.0', '6.0.0-b1', '8.1.0'],
-        'FeinwerkConversionsApi' => ['ConversionsApi', '5.0.0', '6.0.0-b1', '8.1.0'],
+        'FeinwerkChannelGrouping' => ['ChannelGrouping', '5.12.0', '6.0.0-b1', '8.1.0'],
+        'FeinwerkSearchReport' => ['SearchReport', '5.12.0', '6.0.0-b1', '8.1.0'],
+        'FeinwerkConversionsApi' => ['ConversionsApi', '5.12.0', '6.0.0-b1', '8.1.0'],
+        'FeinwerkSeoInsights' => ['SeoInsights', '5.12.0', '6.0.0-b1', '8.1.0'],
         'FeinwerkTrackingSpamScore' => ['TrackingSpamScore', '5.0.0', '6.0.0-b1', '8.1.0'],
-        'FeinwerkTrackingRouter' => ['TrackingRouter', '5.0.0', '6.0.0-b1', '7.4.0'],
+        'FeinwerkTrackingRouter' => ['TrackingRouter', '5.12.0', '6.0.0-b1', '8.1.0'],
         'FeinwerkSentinelPro' => ['SentinelPro', '5.0.0', '6.0.0-b1', '8.1.0'],
-        'FeinwerkUptimeMonitorPro' => ['UptimeMonitorPro', '5.0.0', '6.0.0-b1', '8.1.0'],
-        'FeinwerkTrackingAdvisorPro' => ['TrackingAdvisorPro', '5.0.0', '6.0.0-b1', '8.1.0'],
+        'FeinwerkUptimeMonitorPro' => ['UptimeMonitorPro', '5.12.0', '6.0.0-b1', '8.1.0'],
+        'FeinwerkTrackingAdvisorPro' => ['TrackingAdvisorPro', '5.12.0', '6.0.0-b1', '8.1.0'],
         'FeinwerkVisitJourney' => ['VisitJourney', '5.12.0', '6.0.0-b1', '8.1.0'],
-        'FeinwerkEmailReportsPro' => ['EmailReportsPro', '5.0.0', '6.0.0-b1', '8.1.0'],
-        'FeinwerkAuthSaml' => ['AuthSaml', '5.0.0', '6.0.0-b1', '8.1.0'],
+        'FeinwerkEmailReportsPro' => ['EmailReportsPro', '5.12.0', '6.0.0-b1', '8.1.0'],
+        'FeinwerkAuthSaml' => ['AuthSaml', '5.12.0', '6.0.0-b1', '8.1.0'],
     ];
 
     /** the store's public plugin pages: STORE . {de|en} . '/plugins/' . slug */
@@ -115,6 +116,19 @@ final class PaidPluginCatalog
         }
 
         return $out;
+    }
+
+    /**
+     * One short sentence on a plugin of the list, whatever source the entry came from, for a place where the description is
+     * cut; '' for a plugin the list does not know, so the store's text stays.
+     *
+     * @param callable(string): string $translate
+     */
+    public static function cardText(string $slug, callable $translate): string
+    {
+        return isset(self::PLUGINS[$slug])
+            ? (string) $translate('FeinwerkDataExploration_PaidPlugin' . self::PLUGINS[$slug][0] . 'Card')
+            : '';
     }
 
     /**

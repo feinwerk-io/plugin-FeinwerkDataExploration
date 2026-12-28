@@ -32,7 +32,7 @@
 <script lang="ts">
 import { defineComponent } from 'vue';
 import {
-  ScrollEdges, scrollEdges, StickyColumns, stickyColumns,
+  ScrollEdges, scrollEdges, StickyColumns, stickyColumns, TableLayout,
 } from './scrollEdges';
 
 export default defineComponent({
@@ -40,7 +40,7 @@ export default defineComponent({
   data() {
     return {
       edges: { left: false, right: false } as ScrollEdges,
-      /** the last layout reported ("overflow|width") */
+      /** the last layout reported, its values joined */
       reported: '',
       observer: null as ResizeObserver|null,
       sticky: { count: 0, lefts: [], width: 0 } as StickyColumns,
@@ -93,19 +93,22 @@ export default defineComponent({
       }
     },
     /**
-     * which dimension columns stay in view, from the first row of values (each cell is its column;
-     * a total row still to come has one cell for all of them)
+     * the columns' widths, from the first row of values (each cell is its column; a total row still
+     * to come has one cell for all dimensions)
      */
-    measureSticky(scroller: HTMLElement, overflow: boolean) {
+    columnWidths(scroller: HTMLElement): (name: string) => number[] {
       const row = scroller.querySelector('tbody tr:not(.fwde-table__total)');
       const cells = row ? Array.from(row.children) as HTMLElement[] : [];
-      const widths = (name: string) => cells.filter((cell) => cell.classList.contains(name))
+      return (name) => cells.filter((cell) => cell.classList.contains(name))
         .map((cell) => cell.getBoundingClientRect().width);
+    },
+    /** which dimension columns stay in view */
+    measureSticky(widths: (name: string) => number[], boxWidth: number, overflow: boolean) {
       const numbers = widths('fwde-table__number');
       const menu = widths('fwde-table__menu').reduce((sum, width) => sum + width, 0);
       // the widest number column, or the last one with the row menu after it at the table's end
       const room = Math.max(0, ...numbers, numbers.length ? numbers[numbers.length - 1] + menu : 0);
-      const next = stickyColumns(widths('fwde-table__dimension'), room, scroller.clientWidth, overflow);
+      const next = stickyColumns(widths('fwde-table__dimension'), room, boxWidth, overflow);
       if (JSON.stringify(next) !== JSON.stringify(this.sticky)) {
         this.sticky = next;
       }
@@ -116,14 +119,21 @@ export default defineComponent({
         return;
       }
       this.measureEdges();
-      const layout = {
+      const widths = this.columnWidths(scroller);
+      const layout: TableLayout = {
         overflow: scroller.scrollWidth - scroller.clientWidth > 1,
         width: scroller.clientWidth,
+        dimensions: Math.round(widths('fwde-table__dimension').reduce((sum, width) => sum + width, 0)),
+        number: Math.round(widths('fwde-table__number')[0] || 0),
       };
-      this.measureSticky(scroller, layout.overflow);
-      // the table's own width too: new rows at their natural width may overflow a box that the
-      // shrunk table overflowed already
-      const key = `${layout.overflow}|${layout.width}|${scroller.scrollWidth}`;
+      this.measureSticky(widths, layout.width, layout.overflow);
+      // the table's own width and its columns' too: new rows at their natural width may overflow a
+      // box that the shrunk table overflowed already; while it overflows its classes as well, since
+      // what it tried last may have changed no width
+      const key = [
+        layout.overflow, layout.width, scroller.scrollWidth, layout.dimensions, layout.number,
+        layout.overflow ? scroller.firstElementChild?.className : '',
+      ].join('|');
       if (key !== this.reported) {
         this.reported = key;
         this.$emit('layout', layout);

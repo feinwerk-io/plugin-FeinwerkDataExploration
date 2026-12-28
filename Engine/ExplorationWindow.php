@@ -80,6 +80,23 @@ final class ExplorationWindow
             $whole->firstDay, $whole->lastDay, $whole->long);
     }
 
+    /** The last $days days of a period as a range ("from,to"), ending with the period or today; the whole period when it is shorter. */
+    public static function lastDays(int $idSite, string $period, string $date, int $days): string
+    {
+        $timezone = Site::getTimezoneFor($idSite);
+        $built = PeriodFactory::makePeriodFromQueryParams($timezone, $period, $date);
+        $end = $built->getDateEnd();
+        $today = Date::factoryInTimezone('today', $timezone);
+        if ($end->isLater($today)) {
+            $end = $today;
+        }
+        $start = $end->subDay($days - 1);
+        if ($built->getDateStart()->isLater($start)) {
+            $start = $built->getDateStart();
+        }
+        return $start->toString() . ',' . $end->toString();
+    }
+
     /** Seconds results of this window may be reused: one hour, five minutes while today's data still changes. */
     public function cacheTtl(): int
     {

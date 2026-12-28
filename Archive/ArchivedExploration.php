@@ -10,7 +10,9 @@
 namespace Piwik\Plugins\FeinwerkDataExploration\Archive;
 
 use Piwik\Plugins\FeinwerkDataExploration\Catalog\DimensionCatalog;
+use Piwik\Plugins\FeinwerkDataExploration\Catalog\MetricCatalog;
 use Piwik\Plugins\FeinwerkDataExploration\Definition\ExplorationDefinition;
+use Piwik\Plugins\FeinwerkDataExploration\Engine\WholeVisits;
 use Piwik\Plugins\FeinwerkDataExploration\Saved\ConditionLanguage;
 use Piwik\Plugins\FeinwerkDataExploration\Saved\KpiCardSettings;
 use Piwik\Plugins\FeinwerkDataExploration\Saved\SavedExplorationRules;
@@ -24,10 +26,23 @@ use Piwik\Plugins\FeinwerkDataExploration\Saved\SavedExplorationRules;
  */
 final class ArchivedExploration
 {
+    /** of the names beside the table: markerName, incompleteRawName, memoryRefusedName, pivotTotalsName */
+    private const SUFFIXES = ['_days', '_rawshort', '_mem', '_pt'];
+
     /** raised when the stored shape of every record changes (a new version for every exploration) */
     public const FORMAT = 1;
 
     private const PREFIX = 'FeinwerkDataExploration_saved';
+
+    /**
+     * the versions of its records: counting the matching actions alone (1), and counting whole visits under a segment on
+     * actions (2, only where the exploration reads actions)
+     * @var list<string>
+     */
+    private array $versions = [];
+
+    /** @var callable(string, int): bool whether whole visits count under a segment of a website */
+    private $wholeVisits;
 
     private function __construct(
         public readonly int $idSaved,
@@ -49,8 +64,11 @@ final class ArchivedExploration
      * @param array<string, mixed> $row a saved exploration as SavedExplorationStore lists it
      * @param callable(array<string, string>, int): ExplorationDefinition $definitionOf a saved state as a definition
      *                                                                                  (throws when it is unusable)
+     * @param callable(string, int): bool|null $wholeVisits whether whole visits count under a segment of a website
+     *                                                      (default: Engine/WholeVisits.php)
+     * @param DimensionCatalog|null $dimensions the website's dimensions (default: a new catalog)
      */
-    public static function fromSavedRow(array $row, callable $definitionOf): ?self
+    public static function fromSavedRow(array $row, callable $definitionOf, ?callable $wholeVisits = null, ?DimensionCatalog $dimensions = null): ?self
     {
         $state = is_array($row['state'] ?? null) ? $row['state'] : [];
         if (($state['fwdeKind'] ?? '') === SavedExplorationRules::KIND_FUNNEL || KpiCardSettings::isCard($state)) {
@@ -66,7 +84,12 @@ final class ArchivedExploration
             return null;
         }
         $segment = (string) ($row['segment'] ?? '');
-        return new self(
+        $versions = [self::versionOf($definition, $segment)];
+        if (self::readsActions($definition, $idSite, $dimensions)) {
+            $versions[] = self::versionOf($definition, $segment, true);
+        }
+        $wholeVisits ??= [WholeVisits::class, 'applies'];
+        $exploration = new self(
             (int) ($row['idsaved'] ?? 0),
             $idSite,
             (string) ($row['login'] ?? ''),
@@ -74,10 +97,81 @@ final class ArchivedExploration
             (string) ($row['ts_updated'] ?? ''),
             $definition,
             $segment,
-            self::versionOf($definition, $segment),
+            isset($versions[1]) && $wholeVisits($segment, $idSite) ? $versions[1] : $versions[0],
             SavedExplorationRules::archivesSegments($state),
             ConditionLanguage::conditionsKey($state)
         );
+        $exploration->versions = $versions;
+        $exploration->wholeVisits = $wholeVisits;
+        return $exploration;
+    }
+
+    /**
+     * The exploration as archived for a segment of the website: under one on pages, events or other actions its records
+     * have a name of their own, because they count differently from the ones kept from before.
+     */
+    public function under(string $segment): self
+    {
+        $other = $this->versions[1] ?? $this->version;
+        if ($this->version === $other || !($this->wholeVisits)($segment, $this->idSite)) {
+            return $this;
+        }
+        $under = new self($this->idSaved, $this->idSite, $this->owner, $this->shared, $this->updated, $this->definition,
+            $this->segment, $other, $this->archiveSegments, $this->conditionsKey);
+        $under->versions = $this->versions;
+        $under->wholeVisits = $this->wholeVisits;
+        return $under;
+    }
+
+    /**
+     * The exploration with the records of its days archived before whole visits counted under its segment, which count the
+     * matching actions alone; null where it counts as it did then. Ask it of under(): a segment of the website decides too.
+     */
+    public function earlier(): ?self
+    {
+        if (!isset($this->versions[1]) || $this->version !== $this->versions[1]) {
+            return null;
+        }
+        $earlier = new self($this->idSaved, $this->idSite, $this->owner, $this->shared, $this->updated, $this->definition,
+            $this->segment, $this->versions[0], $this->archiveSegments, $this->conditionsKey);
+        // its one version: it stays the earlier one under any segment
+        $earlier->versions = [$this->versions[0]];
+        $earlier->wholeVisits = $this->wholeVisits;
+        return $earlier;
+    }
+
+    /** @return list<string> every version its records can have: counting matching actions alone, then whole visits */
+    public function versions(): array
+    {
+        return $this->versions;
+    }
+
+    /** @return list<string> the names of all its records, in every version */
+    public function recordNames(): array
+    {
+        $names = [];
+        foreach ($this->versions as $version) {
+            $record = self::recordNameOf($this->idSaved, $version);
+            array_push($names, $record, ...array_map(static fn (string $suffix): string => $record . $suffix, self::SUFFIXES));
+        }
+        return $names;
+    }
+
+    /** Whether a dimension, the pivot or a metric is about actions: visits alone are the same under every segment. */
+    private static function readsActions(ExplorationDefinition $definition, int $idSite, ?DimensionCatalog $dimensions): bool
+    {
+        foreach ($definition->metricIds as $id) {
+            if (MetricCatalog::byId($id)?->scope === MetricCatalog::SCOPE_ACTION) {
+                return true;
+            }
+        }
+        $ids = array_filter([...$definition->dimensionIds, $definition->pivot['dimension'] ?? null]);
+        if (array_filter($ids, [DimensionCatalog::class, 'isAboutActions']) !== []) {
+            return true;
+        }
+        // only the website knows what a custom dimension is about: its catalog is asked where the ids leave it open
+        return array_filter($ids, [DimensionCatalog::class, 'mayBeAboutActions']) !== []
+            && ($dimensions ?? new DimensionCatalog())->hasActionDimension($idSite, array_values($ids));
     }
 
     /** @return list<string> its distinct metrics whose days cannot be added up (unique visitors) */
@@ -101,7 +195,7 @@ final class ArchivedExploration
     /** a numeric record per day (1), added up by Matomo: the number of a period's days that are archived */
     public function markerName(): string
     {
-        return $this->recordName() . '_days';
+        return $this->recordName() . self::SUFFIXES[0];
     }
 
     /**
@@ -111,7 +205,7 @@ final class ArchivedExploration
      */
     public function incompleteRawName(): string
     {
-        return $this->recordName() . '_rawshort';
+        return $this->recordName() . self::SUFFIXES[1];
     }
 
     /**
@@ -120,13 +214,13 @@ final class ArchivedExploration
      */
     public function memoryRefusedName(): string
     {
-        return $this->recordName() . '_mem';
+        return $this->recordName() . self::SUFFIXES[2];
     }
 
     /** the exact totals per pivot value, from which reading picks a period's top values */
     public function pivotTotalsName(): string
     {
-        return $this->recordName() . '_pt';
+        return $this->recordName() . self::SUFFIXES[3];
     }
 
     /** only the conditions the archive applies (Archive/FilterSplit.php); the rest is applied when reading */
@@ -143,7 +237,7 @@ final class ArchivedExploration
         return FilterSplit::split($this->definition, FilterSplit::isMetricTarget(...))[1];
     }
 
-    private static function versionOf(ExplorationDefinition $definition, string $segment): string
+    private static function versionOf(ExplorationDefinition $definition, string $segment, bool $wholeVisits = false): string
     {
         $stored = [];
         foreach ($definition->metricIds as $metricId) {
@@ -175,11 +269,18 @@ final class ArchivedExploration
         if (array_filter($definition->metricIds, [StoredMetrics::class, 'isAddedUpDistinct']) !== []) {
             $shape[] = 'uniqPageviewsAddedUp';
         }
+        if ($wholeVisits) {
+            $shape[] = 'wholeVisits';
+        }
         return substr(sha1((string) json_encode($shape)), 0, 8);
     }
 
     private static function archivable(ExplorationDefinition $definition): bool
     {
+        if ($definition->needsFastData()) {
+            // Matomo's tables, from which the archive is built, do not answer it
+            return false;
+        }
         $distinct = static fn (string $id): bool => !StoredMetrics::addsUpAcrossDays($id);
         if ($definition->metricIds === [] || count(array_filter($definition->metricIds, $distinct)) === count($definition->metricIds)) {
             return false;

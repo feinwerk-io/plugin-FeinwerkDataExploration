@@ -178,7 +178,9 @@ Privacy → Anonymize data) or by hand, and reports imported without raw data. T
 counts as incomplete when it lost visits. A warning above the result names each affected period with its missing days,
 and the header of its comparison column carries a mark. When every period begins with the gap, a button moves all of
 them to the same later day, so they stay equally long: **Show from** with the new first day, or while comparing periods
-**Leave out the first days of each period** with their number (the new periods show when you point at it). Days before the website's first data are not
+**Leave out the first days of each period** with their number (the new periods show when you point at it). For an open saved
+exploration whose report, read from Matomo's archive, has more of the period's days than the raw data, **Show the report's
+figures** shows them on the same page, marked "From the archive"; **Calculate from the raw data** leads back. Days before the website's first data are not
 missing; a line below the warning names the first day with data. Not seen: raw data missing for only some hours of a
 later day, and visits deleted with Matomo's GDPR tools, which Matomo also takes out of its reports. The check reads
 Matomo's day archives and looks up one row per day in the raw data, so it takes about the same time on any website size.
@@ -292,8 +294,6 @@ The same line in the section `[FeinwerkMarketplaceConnector]` hides it for all F
 - Saved reports: a condition on a metric is applied after the archive's rows per day are cut (1,000 on the first level,
   100 below it), so a row cut on every day cannot come back.
 
-- The sum and the average of event values can be too high when a segment combines a goal condition and an action
-  condition with OR (for example "converted goal 1 OR event category is Video").
 - Where the browser does not let a page copy (for example Matomo without HTTPS), "Copy link" shows the link in a field
   to copy by hand.
 - A text filter you type matches the value as Matomo stores it: page URLs keep characters like "ü" percent-encoded

@@ -57,7 +57,8 @@ final class RecordCleanup
         // per website, the records of its archives without a segment (0) and with one (1)
         $keep = [];
         foreach ($current as $exploration) {
-            foreach ([$exploration->recordName(), $exploration->markerName(), $exploration->incompleteRawName(), $exploration->pivotTotalsName(), $exploration->memoryRefusedName()] as $name) {
+            // also the days archived before segments on actions counted whole visits: their raw data may be gone
+            foreach ($exploration->recordNames() as $name) {
                 $keep[$exploration->idSite][0][] = $name;
                 // switched off for the instance (archive_segments = 0): their history may be gone for good, it stays
                 if ($exploration->archiveSegments || $settings->segments !== ArchiveSettings::SEGMENTS_CHOSEN) {

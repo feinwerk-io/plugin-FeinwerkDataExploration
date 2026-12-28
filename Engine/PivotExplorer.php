@@ -73,11 +73,12 @@ final class PivotExplorer
             $cut = !$weekday && count($found) > $limit;
             $values = $weekday ? self::weekdays($found, $pivotKey) : array_slice($found, 0, $limit);
             $pivotKeys = array_map(static fn (array $value): ?string => $value[$pivotKey] === null ? null : (string) $value[$pivotKey], $values);
-            $rowKeys = array_map(static fn (array $row): array => Explorer::rowKeys($row, $count), $rows);
+            $rowMatches = array_map(static fn (array $row): array => Explorer::matchKeys($row, $count), $rows);
+            $pivotMatches = array_map(static fn (array $value): int|string|null => Explorer::matchKey($value, $count + 1), $values);
 
             $cells = [];
             if ($rows !== [] && $pivotKeys !== []) {
-                foreach ($explorer->fetchPivot('cells', $idSite, $window, $definition, $dimensions, $pivot, $segment, $slot, $rowKeys, $pivotKeys) as $cell) {
+                foreach ($explorer->fetchPivot('cells', $idSite, $window, $definition, $dimensions, $pivot, $segment, $slot, $rowMatches, $pivotMatches) as $cell) {
                     if ($cell['fwde_p'] !== null) {
                         $cells[(int) $cell['fwde_row']][(int) $cell['fwde_p']] = $cell;
                     }
@@ -88,11 +89,11 @@ final class PivotExplorer
             $withOthers = $cut && $othersMetrics !== [];
             if ($withOthers) {
                 if ($rows !== []) {
-                    foreach ($explorer->fetchPivot('others', $idSite, $window, $definition, $dimensions, $pivot, $segment, $slot, $rowKeys, $pivotKeys) as $rest) {
+                    foreach ($explorer->fetchPivot('others', $idSite, $window, $definition, $dimensions, $pivot, $segment, $slot, $rowMatches, $pivotMatches) as $rest) {
                         $others[(int) $rest['fwde_row']] = $rest;
                     }
                 }
-                $othersTotal = $explorer->fetchPivot('othersTotal', $idSite, $window, $definition, $dimensions, $pivot, $segment, $slot, [], $pivotKeys)[0] ?? [];
+                $othersTotal = $explorer->fetchPivot('othersTotal', $idSite, $window, $definition, $dimensions, $pivot, $segment, $slot, [], $pivotMatches)[0] ?? [];
             }
         } finally {
             $slot->release();
@@ -141,14 +142,15 @@ final class PivotExplorer
                     'values' => array_map(static fn (?string $key): array => [
                         'label' => (string) $pivot->formatLabel($key, $idSite),
                         'value' => $key,
-                        'segment' => $pivot->segmentFor($key),
+                        // none with a condition on a dimension that is not shown: its visits would be more than counted
+                        'segment' => $definition->hiddenDimensionIds() === [] ? $pivot->segmentFor($key) : null,
                     ], $pivotKeys),
                     'others' => $withOthers,
                 ],
             ] + self::visits($totals, $values),
         ]));
 
-        $own = $explorer->toDataTable($rows, $plain, $dimensions, $idSite, !$readableColumns);
+        $own = $explorer->toDataTable($rows, $plain, $dimensions, $idSite, !$readableColumns, $segment);
         foreach ($own->getRows() as $index => $row) {
             $values = $row->getColumns();
             $labels = array_intersect_key($values, array_flip($labelColumns));

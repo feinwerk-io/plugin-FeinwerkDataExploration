@@ -12,6 +12,8 @@
           'fwde-table__table--natural': natural,
           'fwde-table__table--full': state.fullValues,
           'fwde-table__table--joined': joined,
+          'fwde-table__table--crowded': crowded && !hostWraps,
+          'fwde-table__table--wraps': wraps,
         }"
       >
         <thead>
@@ -35,7 +37,7 @@
               <button
                 type="button"
                 class="fwde-table__sort"
-                :title="translate('FeinwerkDataExploration_SortBy', sortLabel(column))"
+                :title="titleText(translate('FeinwerkDataExploration_SortBy', sortLabel(column)))"
                 @click="$emit('sort', sortKey(column))"
               >
                 <DimensionHeading
@@ -117,7 +119,7 @@
             <td class="fwde-table__menu">
               <RowMenu
                 :label="rowLabel(row)"
-                :can-break-down="state.dimensions.length < MAX_DIMENSIONS"
+                :can-break-down="state.dimensions.length < maxDimensions"
                 :visits-reason="visitsReason(row)"
                 :filter-reason="filterReason(row)"
                 @filter="$emit('row-filter', row)"
@@ -153,7 +155,9 @@
       @add="$emit('add-visits')"
     />
     <p class="fwde-table__footer">
-      {{ translate(rowCountKey(dataRows.length), formatNumber(dataRows.length)) }}
+      {{ translate(rowCountKey(dataRows.length), formatNumber(dataRows.length)) }}{{
+        $slots.limit ? ',' : ''
+      }}
       <!-- the row limit, put here by the page -->
       <slot name="limit" />
       <!-- long values in full on request, quietly at the foot -->
@@ -190,8 +194,10 @@ import FewVisitsNote from './FewVisitsNote.vue';
 import RowMenu from './RowMenu.vue';
 import SummaryRow, { SummaryLayout } from './SummaryRow.vue';
 import TableScroller from './TableScroller.vue';
-import { roomyAfter, TableLayout } from './scrollEdges';
-import { canFilterTo } from './rows';
+import {
+  crowdedAfter, mayCrowd, roomyAfter, TableLayout, wrapsAfter,
+} from './scrollEdges';
+import { canFilterTo, visitsReason } from './rows';
 import {
   barMaximum, cellBarWidth, fittingDimensions, headAndTail, naturalWidth,
 } from './cellBars';
@@ -203,7 +209,8 @@ import {
   cutAtEnd, headingHosts, joinedHosts, sharedHosts, shownRows, withoutHost,
 } from './urlHost';
 import { anyValueCut, opensOnClick, selectingIn } from './valueCut';
-import { MAX_DIMENSIONS } from './state';
+import { LIVE_LIMITS } from './setupLimits';
+import { titleText } from './tooltip';
 import { addsUp, overcountUnit } from './additivity';
 import { hasNumberCondition } from './filterGroups';
 
@@ -227,10 +234,14 @@ export default defineComponent({
     rows: { type: Array as PropType<ResultRow[]>, required: true },
     state: { type: Object as PropType<ExplorationState>, required: true },
     catalog: { type: Object as PropType<Catalog>, required: true },
+    /** how many dimensions the setup offers: a row can be broken down below that */
+    maxDimensions: { type: Number, default: LIVE_LIMITS.dimensions },
     actionScope: { type: Boolean, required: true },
     currencySymbol: { type: String, required: true },
     /** Matomo's visits log is on for this site */
     visitsLogEnabled: { type: Boolean, default: false },
+    /** it takes a row's segment beside the page's (Matomo 6) */
+    visitsLogTakesRow: { type: Boolean, default: false },
     /** the metric the note of the grey values offers to add ('' = none) */
     visitsToAdd: { type: String, default: '' },
     /** why no row can be filtered or broken down here (an archived result); '' when rows can */
@@ -252,11 +263,14 @@ export default defineComponent({
   ],
   data() {
     return {
-      MAX_DIMENSIONS,
       /** two dimensions: the first at its natural width while the table fits */
       roomy: true,
       /** the scroller's last width; a shrunk table tries again only when it widens */
       boxWidth: 0,
+      /** the dimensions share one column, their own left no room for a number (crowdedAfter) */
+      crowded: false,
+      /** the headings of the number columns take several lines (wrapsAfter) */
+      wraps: false,
       /** a shortened value is cut on screen (measureCut) */
       valuesCut: false,
       /** the link stays after shortening again (toggleFullValues) */
@@ -335,7 +349,7 @@ export default defineComponent({
     },
     /** on a phone the dimensions of a row share one column (joinsDimensions) */
     joined(): boolean {
-      return joinsDimensions(this.boxWidth, this.state.dimensions.length);
+      return this.crowded || joinsDimensions(this.boxWidth, this.state.dimensions.length);
     },
     cutEnds(): string[] {
       return cutAtEnd(onPhone(this.boxWidth), this.state.dimensions);
@@ -391,7 +405,7 @@ export default defineComponent({
       return fittingDimensions(
         this.shownRows,
         this.dimensionColumns.map((column) => column.key),
-        this.roomy,
+        this.roomy && !mayCrowd(this.state.dimensions.length),
         this.state.fullValues,
       );
     },
@@ -400,7 +414,7 @@ export default defineComponent({
       return naturalWidth(
         this.shownRows,
         this.dimensionColumns.map((column) => column.key),
-        this.roomy,
+        this.roomy && !mayCrowd(this.state.dimensions.length),
         this.state.fullValues,
       );
     },
@@ -439,11 +453,18 @@ export default defineComponent({
     // a new result tries the natural width again
     rows() {
       this.roomy = true;
+      this.crowded = false;
+      this.wraps = false;
       this.holdCut = false;
       this.openValues = {};
     },
+    // other dimensions are measured anew
+    'state.dimensions': function dimensionsChanged() {
+      this.crowded = false;
+    },
     // full values on or off: values opened one by one follow (shortened again)
     'state.fullValues': function fullValuesChanged() {
+      this.wraps = false;
       this.openValues = {};
     },
   },
@@ -457,8 +478,9 @@ export default defineComponent({
     cellKeys(key: string): string[] {
       return this.joined ? this.valueKeys : [key];
     },
+    titleText,
     cellTitle(row: Record<string, unknown>, key: string): string {
-      return this.cellKeys(key).map((part) => String(row[part])).join(LABEL_JOIN);
+      return titleText(this.cellKeys(key).map((part) => String(row[part])).join(LABEL_JOIN));
     },
     /** what a heading sorts by: the joined one by joinedSortKey */
     sortKey(column: Column): string {
@@ -472,7 +494,12 @@ export default defineComponent({
         : column.label;
     },
     onLayout(layout: TableLayout) {
-      this.roomy = roomyAfter(this.roomy, this.natural, layout, this.boxWidth);
+      const { natural, crowded } = this;
+      this.roomy = roomyAfter(this.roomy, natural, layout, this.boxWidth);
+      const { length } = this.state.dimensions;
+      this.crowded = crowdedAfter(crowded, length, layout, this.boxWidth);
+      const isSettled = this.natural === natural && this.crowded === crowded;
+      this.wraps = wrapsAfter(this.wraps, isSettled, layout, this.boxWidth);
       if (layout.width !== this.boxWidth) {
         this.holdCut = false;
       }
@@ -538,10 +565,8 @@ export default defineComponent({
       return canFilterTo(row) ? '' : translate('FeinwerkDataExploration_NoFilterForRow');
     },
     visitsReason(row: ResultRow): string {
-      if (!this.visitsLogEnabled) {
-        return translate('FeinwerkDataExploration_VisitsLogDisabled');
-      }
-      return row.segment ? '' : translate('FeinwerkDataExploration_NoVisitsForRow');
+      const reason = visitsReason(row, this.visitsLogEnabled, this.visitsLogTakesRow);
+      return reason ? translate(`FeinwerkDataExploration_${reason}`) : '';
     },
     translate,
     rowCountKey,

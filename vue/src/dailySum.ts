@@ -2,7 +2,7 @@
  * Matomo - free/libre analytics platform
  * @license https://www.gnu.org/licenses/gpl-3.0.html GPL v3 or later
  */
-import { MAX_METRICS } from './state';
+import { LIVE_LIMITS } from './setupLimits';
 
 const UNIQUE = 'nb_uniq_visitors';
 const DAILY_SUM = 'sum_daily_nb_uniq_visitors';
@@ -30,10 +30,13 @@ interface NamedMetric {
 export function dailySumOffer(
   metricIds: string[],
   catalog: NamedMetric[],
-  options: { actionScope?: boolean, reasons?: Record<string, string|null> } = {},
+  options: {
+    actionScope?: boolean, reasons?: Record<string, string|null>, maxMetrics?: number,
+  } = {},
 ): DailySumOffer|null {
   if (!metricIds.includes(UNIQUE) || metricIds.includes(DAILY_SUM)
-    || metricIds.length >= MAX_METRICS || (options.reasons && options.reasons[DAILY_SUM])) {
+    || metricIds.length >= (options.maxMetrics || LIVE_LIMITS.metrics)
+    || (options.reasons && options.reasons[DAILY_SUM])) {
     return null;
   }
   const shown = (metric: NamedMetric) => (

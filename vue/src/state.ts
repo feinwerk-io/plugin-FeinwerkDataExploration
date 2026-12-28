@@ -8,8 +8,9 @@ import {
 import {
   filterGroupsDefinition, filterParam, matchParam, parseFilterParam,
 } from './filterGroups';
-import { labelColumns } from './labels';
+import { LABEL_COLUMNS, labelColumns } from './labels';
 import { parsePivot } from './pivot';
+import { MOST_LIMITS } from './setupLimits';
 
 // the filter rules live in filterGroups.ts; the page imports them here
 export {
@@ -36,10 +37,6 @@ export function limitOptions(maxRows: number, ...extra: number[]): number[] {
   });
   return options.sort((a, b) => a - b);
 }
-/** ExplorationDefinition::MAX_METRICS */
-export const MAX_METRICS = 10;
-/** row dimensions (ExplorationDefinition::MAX_DIMENSIONS; three since rows and pivot) */
-export const MAX_DIMENSIONS = 3;
 export const VIEWS: ChartView[] = ['table', 'chart', 'both'];
 export const CHART_TYPES: ChartType[] = ['bar', 'trend', 'donut'];
 
@@ -127,7 +124,33 @@ export const STATE_HASH_KEYS = [
 ];
 
 /**
- * The exploration state from the hash parameters; invalid parts fall back to valid values.
+ * The order after the dimensions changed from `before` to `after`: an order by a dimension goes
+ * with it to the column where it is now. When the dimension left, one that took its place keeps
+ * the order of that column; else the table is sorted by its first metric, the largest first.
+ */
+export function sortFollowsDimensions(
+  state: Pick<ExplorationState, 'sort' | 'sortOrder' | 'metrics'>,
+  before: string[],
+  after: string[],
+): Pick<ExplorationState, 'sort' | 'sortOrder'> {
+  const { sort, sortOrder, metrics } = state;
+  const column = LABEL_COLUMNS.indexOf(sort);
+  if (column < 0) {
+    return { sort, sortOrder };
+  }
+  const now = after.indexOf(before[column]);
+  if (now >= 0) {
+    return { sort: LABEL_COLUMNS[now], sortOrder };
+  }
+  return after[column] && !before.includes(after[column])
+    ? { sort, sortOrder }
+    : { sort: metrics[0], sortOrder: 'desc' };
+}
+
+/**
+ * The exploration state from the hash parameters; invalid parts fall back to valid values. What
+ * only fast data answers stays (MOST_LIMITS): the setup offers less without it, but takes nothing
+ * away.
  */
 export function parseState(
   rawHash: Record<string, unknown>,
@@ -138,7 +161,7 @@ export function parseState(
   const metricIds = catalog.metrics.map((m) => m.id);
   const hash = withGoalMetrics(rawHash, metricIds);
 
-  let dimensions = knownIds(hash.fwdeDims, dimensionIds, MAX_DIMENSIONS);
+  let dimensions = knownIds(hash.fwdeDims, dimensionIds, MOST_LIMITS.dimensions);
   if (!dimensions.length) {
     // the pair is what the bare page starts with; a link that sets something else but no dimension
     // opens with the first one, as it always did
@@ -146,13 +169,13 @@ export function parseState(
     dimensions = knownIds(
       (bare ? DEFAULT_DIMENSIONS : DEFAULT_DIMENSIONS.slice(0, 1)).join(','),
       dimensionIds,
-      MAX_DIMENSIONS,
+      MOST_LIMITS.dimensions,
     );
     if (!dimensions.length && dimensionIds.length) {
       dimensions = [dimensionIds[0]];
     }
   }
-  let metrics = knownIds(hash.fwdeMetrics, metricIds, MAX_METRICS);
+  let metrics = knownIds(hash.fwdeMetrics, metricIds, MOST_LIMITS.metrics);
   if (!metrics.length) {
     metrics = defaultMetricsFor(dimensions[0] || '', catalog);
   }
@@ -170,7 +193,7 @@ export function parseState(
     limit: limitOptions(limits.maxRows, limits.defaultRows).includes(limit)
       ? limit
       : limits.defaultRows,
-    ...parseFilterParam(hash.fwdeFilters, hash.fwdeMatch, dimensions.length, metrics),
+    ...parseFilterParam(hash.fwdeFilters, hash.fwdeMatch, dimensions, metrics, dimensionIds),
     view: VIEWS.includes(view) ? view : null,
     chartMetric: metrics.includes(String(hash.fwdeChart)) ? String(hash.fwdeChart) : null,
     chartType: CHART_TYPES.includes(hash.fwdeChartType as ChartType)

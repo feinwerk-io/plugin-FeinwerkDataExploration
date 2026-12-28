@@ -13,7 +13,7 @@ use Piwik\DataTable;
 
 /**
  * The notes of a saved report in API.getProcessedReport, which Matomo's e-mail plugins and API clients read: the
- * report's `metadata` gets `fwdeSource` ("archive" or "live") and `fwdeNotes` (SavedReportNotes) for the first-level
+ * report's `metadata` gets `fwdeSource` ("archive", "live" or "fast", then with `fwdeAsOf`) and `fwdeNotes` (SavedReportNotes) for the first-level
  * table of a single period (also with flat=1). An e-mail run asks the same report for several periods in one request,
  * so the notes belong to one call: each call opens a frame, the report's first-level answer fills it, and the call's
  * end takes it out again. Opened rows (idSubtable) and several periods get no notes.
@@ -55,7 +55,7 @@ final class ProcessedReportNotes
      * The notes of a saved report's answer for one period: what answered (source) and what its figures lack, from the
      * metadata of its first level (getSavedReport's table).
      *
-     * @return array{source: string, notes: list<array<string, mixed>>}|null null when they cannot be built (the report
+     * @return array{source: string, notes: list<array<string, mixed>>, asOf?: string}|null null when they cannot be built (the report
      *     goes out without notes rather than not at all)
      */
     public static function notesOf(int $idSite, int $idSaved, string $period, string $date, DataTable $table): ?array
@@ -91,6 +91,9 @@ final class ProcessedReportNotes
             return;
         }
         $returnedValue['metadata']['fwdeSource'] = $built['source'];
+        if (isset($built['asOf'])) {
+            $returnedValue['metadata']['fwdeAsOf'] = $built['asOf'];
+        }
         $returnedValue['metadata']['fwdeNotes'] = $built['notes'];
     }
 }

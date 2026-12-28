@@ -14,6 +14,8 @@ use Piwik\Http\HttpCodeException;
 use Piwik\Piwik;
 
 /**
+ * @phpstan-consistent-constructor
+ *
  * An error the user can act on; the message is translated. API clients get its HTTP status (an HttpCodeException):
  * 400 for invalid input by default, 403 and 404 where the API passes them. The plugin's own page (Matomo's UI session)
  * gets no status, so the message stays in the body: Matomo's AjaxHelper replaces the body of an HTTP error with a
@@ -24,9 +26,11 @@ class ExplorationException extends \Exception implements HttpCodeException
     public function __construct(
         private readonly string $translationKey,
         private readonly array $params = [],
-        int $httpCode = 400
+        int $httpCode = 400,
+        private readonly string $more = '',
+        ?\Throwable $previous = null
     ) {
-        parent::__construct(self::translate($translationKey, $params), self::statusFor($httpCode));
+        parent::__construct(trim(self::translated($translationKey, $params) . ' ' . $more), self::statusFor($httpCode), $previous);
     }
 
     /**
@@ -47,6 +51,18 @@ class ExplorationException extends \Exception implements HttpCodeException
         }
     }
 
+    /** The same error with another sentence after its message. */
+    public function followedBy(string $sentence): static
+    {
+        return new static($this->translationKey, $this->params, $this->getCode(), $sentence, $this->getPrevious());
+    }
+
+    /** The sentence after the message (followedBy), empty for none. */
+    public function getMore(): string
+    {
+        return $this->more;
+    }
+
     public function getTranslationKey(): string
     {
         return $this->translationKey;
@@ -57,7 +73,8 @@ class ExplorationException extends \Exception implements HttpCodeException
         return $this->params;
     }
 
-    private static function translate(string $key, array $params): string
+    /** A translation, or its key with the parameters where Matomo has no translator. */
+    public static function translated(string $key, array $params = []): string
     {
         try {
             return Piwik::translate($key, $params);

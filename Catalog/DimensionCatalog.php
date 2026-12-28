@@ -20,6 +20,8 @@ use Piwik\Plugins\FeinwerkDataExploration\Query\QueryContext;
  */
 final class DimensionCatalog
 {
+    /** a Monday */
+    public const WEEKS_FROM = '2000-01-03';
     public const SCOPE_VISIT = 'visit';
     public const SCOPE_ACTION = 'action';
 
@@ -188,7 +190,34 @@ final class DimensionCatalog
      */
     public static function mayBeAboutActions(string $id): bool
     {
-        return in_array($id, self::CORE_ACTION_DIMENSIONS, true) || str_starts_with($id, 'customDimension');
+        return self::isAboutActions($id) || str_starts_with($id, 'customDimension');
+    }
+
+    /** Whether a dimension id is about actions on every website: a core action dimension. */
+    public static function isAboutActions(string $id): bool
+    {
+        return in_array($id, self::CORE_ACTION_DIMENSIONS, true);
+    }
+
+    /**
+     * Whether one of these dimensions is about actions on this website; one it does not have counts as such.
+     *
+     * @param list<string> $ids
+     */
+    public function hasActionDimension(int $idSite, array $ids): bool
+    {
+        foreach ($ids as $id) {
+            if (($this->get($idSite, $id)->scope ?? self::SCOPE_ACTION) === self::SCOPE_ACTION) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Whether this is the id of a dimension some website can have: one of the list or any custom dimension. */
+    public static function isDimensionId(string $id): bool
+    {
+        return preg_match('/^customDimension\d+$/D', $id) === 1 || in_array($id, array_column(self::positiveList(), 0), true);
     }
 
     /** The segment a report's link adds (see REPORT_SCOPES), or null. */
@@ -577,14 +606,44 @@ final class DimensionCatalog
     }
 
     /**
+     * The week of the dimension "Date", for the points of a long trend: the days from WEEKS_FROM to its Monday (a fast copy
+     * cannot take days off a date). Not offered as a dimension.
+     *
+     * @param int $shift the days from a day to the one whose week counts (a compared period's weeks are the own ones)
+     */
+    public function week(int $shift = 0): DimensionDefinition
+    {
+        $key = self::timeKey("DATEDIFF(%1\$s, '" . self::WEEKS_FROM . "') - WEEKDAY(%1\$s)", 'visit_last_action_time', $shift);
+        return new DimensionDefinition(self::shiftedId('week', $shift), 'time', self::SCOPE_VISIT, '', 'raw', $key, null, $this->labels);
+    }
+
+    /**
+     * The month of the dimension "Date" by its first day, for the points of a long trend; not offered as a dimension.
+     *
+     * @param int $shift as for the week
+     */
+    public function month(int $shift = 0): DimensionDefinition
+    {
+        $key = self::timeKey("CONCAT(LEFT(CONCAT(DATE(%s), ''), 7), '-01')", 'visit_last_action_time', $shift);
+        return new DimensionDefinition(self::shiftedId('month', $shift), 'time', self::SCOPE_VISIT, '', 'raw', $key, null, $this->labels);
+    }
+
+    /** Rows are kept by the id: those of weeks or months cut elsewhere are other rows. */
+    private static function shiftedId(string $id, int $shift): string
+    {
+        return $shift === 0 ? $id : $id . sprintf('%+d', $shift);
+    }
+
+    /**
      * Time keys in the site timezone: in visit scope from the given log_visit column, in action scope from the
      * time of the action.
      */
-    private static function timeKey(string $pattern, string $visitColumn): \Closure
+    private static function timeKey(string $pattern, string $visitColumn, int $shift = 0): \Closure
     {
-        return static function (QueryContext $c, string $alias) use ($pattern, $visitColumn): string {
+        return static function (QueryContext $c, string $alias) use ($pattern, $visitColumn, $shift): string {
             $utcColumn = $c->scope === self::SCOPE_ACTION ? self::ACTION . '.server_time' : self::VISIT . '.' . $visitColumn;
-            return sprintf($pattern, LocalTimeSql::expression($utcColumn, $c->timezone, $c->windowStartUtc, $c->windowEndUtc));
+            $local = LocalTimeSql::expression($utcColumn, $c->timezone, $c->windowStartUtc, $c->windowEndUtc);
+            return sprintf($pattern, LocalTimeSql::shifted($local, $shift));
         };
     }
 

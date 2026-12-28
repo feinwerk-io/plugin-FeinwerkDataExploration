@@ -11,18 +11,20 @@ namespace Piwik\Plugins\FeinwerkDataExploration;
 
 use Piwik\Site;
 use Piwik\Common;
-use Piwik\Date;
 use Piwik\Period;
 use Piwik\Period\Factory as PeriodFactory;
 use Piwik\Plugins\FeinwerkDataExploration\Archive\ArchiveSettings;
-use Piwik\Plugins\FeinwerkDataExploration\Archive\ArchivedExplorations;
 use Piwik\Plugins\FeinwerkDataExploration\Archive\HistoryQueue;
+use Piwik\Plugins\FeinwerkDataExploration\Archive\KeptDays;
 use Piwik\Plugins\FeinwerkDataExploration\Engine\CostGuard;
 use Piwik\Plugins\FeinwerkDataExploration\Engine\ExplorationWindow;
 use Piwik\Plugins\FeinwerkDataExploration\Engine\Limits;
 use Piwik\Plugins\FeinwerkDataExploration\Engine\LimitsProvider;
+use Piwik\Plugins\FeinwerkDataExploration\Fast\FastPath;
+use Piwik\Plugins\FeinwerkDataExploration\Fast\FastSources;
 use Piwik\Plugins\FeinwerkDataExploration\Query\QueryRunner;
 use Piwik\Plugins\FeinwerkDataExploration\Saved\SavedReportTable;
+use Piwik\Plugins\FeinwerkDataExploration\SavedReport\ArchivedResult;
 use Piwik\Container\StaticContainer;
 use Piwik\Nonce;
 use Piwik\Piwik;
@@ -68,7 +70,8 @@ class Controller extends \Piwik\Plugin\Controller
             Common::getRequestVar('date', 'yesterday', 'string'));
         $params = ['idSite' => $idSite, 'period' => $period, 'date' => $date];
         $hash = $params + ['category' => 'FeinwerkDataExploration_Explorations', 'subcategory' => 'FeinwerkDataExploration_FreeFormTable',
-            'fwdeSaved' => $idSaved] + ($shortened ? ['fwdeShortened' => $date] : []);
+            'fwdeSaved' => $idSaved] + ($shortened ? ['fwdeShortened' => $date] : [])
+            + (self::opensWithArchive($idSite, $idSaved, $period, $date) ? ['fwdeArchived' => $idSaved . ',' . $period . ',' . $date] : []);
         $view = new View('@FeinwerkDataExploration/reportFooter');
         $view->idSite = $idSite;
         $view->exploreUrl = 'index.php?' . Url::getQueryStringFromParameters(['module' => 'CoreHome', 'action' => 'index'] + $params)
@@ -139,7 +142,8 @@ class Controller extends \Piwik\Plugin\Controller
      * The period "Open in exploration" opens: a report's period, or for one longer than an
      * exploration covers (archived reports answer any period) its last days as a range, ending with the period or today;
      * several periods (a KPI card's line) and anything Matomo cannot read stay as they are. A period over maxDays that an
-     * exploration covers as a longer period (up to longPeriodDays and within its visit threshold) stays too, and so does
+     * exploration covers as a longer period (up to longPeriodDays and within its visit threshold) or from the fast copy
+     * stays too, and so does
      * a period of an archived saved table without a pivot that ends within the archive's reach: the page shows its
      * archived result for it.
      *
@@ -156,43 +160,56 @@ class Controller extends \Piwik\Plugin\Controller
             $limits = (new LimitsProvider())->get();
             $maxDays = $limits->maxDays;
             $days = SavedReportTable::periodDays($idSite, $period, $date);
-            if ($days <= $maxDays || ($days <= $limits->allowedDays() && self::fitsAsLongPeriod($idSite, $period, $date, $limits))) {
+            if ($days <= $maxDays || ($days <= $limits->allowedDays() && self::fitsAsLongPeriod($idSite, $period, $date, $limits))
+                || FastPath::covers($limits, $idSite, $period, $date)) {
                 return [$period, $date, false];
             }
             if ($mayBeArchived && self::showsArchivedResult($idSite, $idSaved, $period, $date)) {
                 return [$period, $date, false];
             }
-            $timezone = Site::getTimezoneFor($idSite);
-            $built = PeriodFactory::makePeriodFromQueryParams($timezone, $period, $date);
-            $end = $built->getDateEnd();
-            $today = Date::factoryInTimezone('today', $timezone);
-            if ($end->isLater($today)) {
-                $end = $today;
-            }
-            $start = $end->subDay($maxDays - 1);
-            if ($built->getDateStart()->isLater($start)) {
-                $start = $built->getDateStart();
-            }
-            return ['range', $start->toString() . ',' . $end->toString(), true];
+            return ['range', ExplorationWindow::lastDays($idSite, $period, $date, $maxDays), true];
         } catch (\Throwable $e) {
             return [$period, $date, false];
         }
     }
 
     /**
+     * Whether the page shall open the period with the exploration's archived result, as the report shows it, although a
+     * fast copy may have the period: days of it have lost their raw data, so the copy lacks them too and has fewer days than
+     * the archive. Hash key
+     * fwdeArchived with the exploration and the period, valid while the page shows both. A period of up to maxDays days opens from the raw data
+     * with the page's warning, whose link leads to the same result.
+     */
+    private static function opensWithArchive(int $idSite, int $idSaved, string $period, string $date): bool
+    {
+        try {
+            $limits = (new LimitsProvider())->get();
+            if (!StaticContainer::get(FastSources::class)->exist() || Period::isMultiplePeriod($date, $period)
+                || SavedReportTable::periodDays($idSite, $period, $date) <= $limits->maxDays) {
+                return false;
+            }
+            $archived = ArchivedResult::tableOf($idSite, $idSaved);
+            return $archived !== null && SavedReportTable::reportHasMore($archived, $period, $date, $limits);
+        } catch (\Throwable $e) {
+            return false;
+        }
+    }
+
+    /**
      * Whether the page shows the saved exploration's archived result for the period: an archived table without a pivot,
-     * and a period that ends within the archive's reach (before it, the archive holds none of its days).
+     * and a period that ends within the archive's reach (before it, the archive holds none of its days, unless they are
+     * kept in the earlier way of counting).
      */
     private static function showsArchivedResult(int $idSite, int $idSaved, string $period, string $date): bool
     {
         try {
-            $settings = ArchiveSettings::fromConfig();
-            $archived = ArchivedExplorations::cachedFind($idSite, $idSaved, $settings);
-            if ($archived === null || !empty($archived->definition->pivot)) {
+            $archived = ArchivedResult::tableOf($idSite, $idSaved);
+            if ($archived === null) {
                 return false;
             }
             $end = PeriodFactory::makePeriodFromQueryParams(Site::getTimezoneFor($idSite), $period, $date)->getDateEnd()->toString();
-            return $end >= HistoryQueue::reachOf($archived, $settings);
+            return $end >= HistoryQueue::reachOf($archived, ArchiveSettings::fromConfig())
+                || StaticContainer::get(KeptDays::class)->find($archived->under(''), $period, $date, '') !== null;
         } catch (\Throwable $e) {
             return false;
         }
@@ -270,33 +287,68 @@ class Controller extends \Piwik\Plugin\Controller
                 ? $this->renderConnectorInstaller($env, ['ok' => false, 'message' => $nonceError, 'html' => true])
                 : $this->renderConnectorInstaller($env, null, true);
         }
-        Nonce::discardNonce(ConnectorInstaller::NONCE);
+        $turn = ConnectorInstaller::claimTurn();
+        if ($turn === ConnectorInstaller::BUSY) {
+            // the other installation takes longer than a click may wait: nothing is done, the button stays
+            return $this->renderConnectorInstaller($env, null, false, true);
+        }
+        try {
+            Nonce::discardNonce(ConnectorInstaller::NONCE);
+            if ($turn === ConnectorInstaller::DONE) {
+                ConnectorInstaller::endTurn();
+                Url::redirectToUrl(ConnectorInstaller::CONNECTOR_URL);
 
+                return '';
+            }
+
+            return $this->installConnector();
+        } finally {
+            ConnectorInstaller::endTurn();
+        }
+    }
+
+    /**
+     * Kit: the click's work, while no other click installs.
+     */
+    private function installConnector(): string
+    {
+        // another click may have installed the connector, or removed half of one, while this one waited for its turn
+        ConnectorInstaller::forgetEnvironment();
+        $env = ConnectorInstaller::environment();
+        $state = ConnectorInstaller::decide($env);
+        if ($state !== ConnectorInstaller::INSTALL && $state !== ConnectorInstaller::ACTIVATE) {
+            return $this->renderConnectorInstaller($env, null);
+        }
         $result = ConnectorInstaller::run(
-            ConnectorInstaller::usableFiles($env),
+            $state === ConnectorInstaller::ACTIVATE,
             static function (): void {
-                ConnectorInstaller::pluginInstaller()->installOrUpdatePluginFromMarketplace(ConnectorInstaller::CONNECTOR);
+                ConnectorInstaller::install();
             },
             static function (): void {
                 PluginManager::getInstance()->activatePlugin(ConnectorInstaller::CONNECTOR);
             }
         );
         if ($result['ok']) {
+            ConnectorInstaller::forgetInterruption();
+            // the redirect ends the request
+            ConnectorInstaller::endTurn();
             Url::redirectToUrl(ConnectorInstaller::CONNECTOR_URL);
         }
 
+        ConnectorInstaller::removeLeftovers($result);
         // the snapshot is from before the click: read the situation the attempt left (downloaded but not activated)
         ConnectorInstaller::forgetEnvironment();
 
-        return $this->renderConnectorInstaller(ConnectorInstaller::environment(), $result);
+        return $this->renderConnectorInstaller(ConnectorInstaller::environment($result['failed'] === 'activate'), $result);
     }
 
     /**
      * @param array<string, bool> $env
-     * @param array{ok: bool, message: string, html: bool}|null $result
+     * @param array{ok: bool, message: string, html: bool, failed?: string}|null $result
      * @param bool $clickAgain the nonce no longer matched: a fresh button and a short note
+     * @param bool $busy another click's installation still runs
      */
-    private function renderConnectorInstaller(array $env, ?array $result, bool $clickAgain = false): string
+    private function renderConnectorInstaller(array $env, ?array $result, bool $clickAgain = false, bool $busy = false): string
     {
         $view = new View('@FeinwerkDataExploration/connectorInstaller');
         // an admin page without a website: setGeneralVariablesView() needs idSite (the menu entry is reached from
@@ -314,8 +366,12 @@ class Controller extends \Piwik\Plugin\Controller
         $view->installerConnectorUrl = ConnectorInstaller::CONNECTOR_URL;
         $view->installerPhpFloor = ConnectorInstaller::PHP_FLOOR;
         $view->installerPluginsAdmin = $env['pluginsAdmin'];
+        // unzipping into it would write over the files it comes from, so no steps by hand either
+        $view->installerLinkedFolder = $env['checkout'] ?? false;
         $view->installerConsoleCommand = ConnectorInstaller::CONSOLE_COMMAND;
         $view->installerClickAgain = $clickAgain;
+        $view->installerBusy = $busy;
+        $view->installerInterrupted = ConnectorInstaller::interrupted();
         // <html lang> and piwik.language: setBasicVariablesView() does not set them on this page
         $view->language = ConnectorInstaller::pageLanguage();
 

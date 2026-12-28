@@ -15,11 +15,12 @@ use Piwik\Plugins\FeinwerkDataExploration\Catalog\MetricCatalog;
 use Piwik\Plugins\FeinwerkDataExploration\Definition\ExplorationDefinition;
 
 /**
- * An exploration as the levels of a Matomo report (saved reports; up to four levels since rows and pivot):
- * one level per row dimension, then the pivot dimension (the pivot as rows, not columns).
+ * An exploration as the levels of a Matomo report (saved reports): one level per row dimension, then the pivot
+ * dimension (the pivot as rows, not columns).
  *
  * - The deepest row level holds the explored combinations as the page shows them (sort, row limit, filters), with
- *   their metrics and row metadata (segment, stored values).
+ *   their metrics and row metadata (segment, stored values; no segment with a condition on a dimension that is not
+ *   shown).
  * - Each upper level holds the prefixes of those combinations in their order, each with its totals over what the text
  *   filters let through (number filters, sorting and the row limit apply to the combinations only). The database
  *   decides which prefixes are one: "Shoes" and "shoes" of one collation group are one value even when two
@@ -58,23 +59,27 @@ final class ReportLevels
         try {
             $rows = $pivot !== null ? $pivot['rows'] : $explorer->fetchRows($idSite, $window, $plain, $dimensions, $segment, $slot);
             $rowKeys = array_map(static fn (array $row): array => Explorer::rowKeys($row, $count), $rows);
-            // per upper level: the distinct prefixes in order, each row's prefix, the totals the database grouped
+            $rowMatches = array_map(static fn (array $row): array => Explorer::matchKeys($row, $count), $rows);
+            // per upper level: the distinct prefixes in order (as the query names them, and their texts), each row's
+            // prefix, the totals the database grouped
             $levels = [];
             for ($depth = 1; $depth < $count; $depth++) {
+                $matches = [];
                 $prefixes = [];
                 $prefixOf = [];
-                foreach ($rowKeys as $index => $keys) {
-                    $prefix = array_slice($keys, 0, $depth);
-                    $at = array_search($prefix, $prefixes, true);
+                foreach ($rowMatches as $index => $keys) {
+                    $match = array_slice($keys, 0, $depth);
+                    $at = array_search($match, $matches, true);
                     if ($at === false) {
-                        $at = count($prefixes);
-                        $prefixes[] = $prefix;
+                        $at = count($matches);
+                        $matches[] = $match;
+                        $prefixes[] = array_slice($rowKeys[$index], 0, $depth);
                     }
                     $prefixOf[$index] = $at;
                 }
                 $totals = [];
                 if ($prefixes !== []) {
-                    foreach ($explorer->fetchRows($idSite, $window, $plain, $dimensions, $segment, $slot, null, false, null, null, $prefixes) as $total) {
+                    foreach ($explorer->fetchRows($idSite, $window, $plain, $dimensions, $segment, $slot, null, false, null, null, $matches) as $total) {
                         $totals[(int) $total['fwde_row']] = $total;
                     }
                 }

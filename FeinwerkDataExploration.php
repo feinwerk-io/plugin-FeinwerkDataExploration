@@ -165,6 +165,7 @@ class FeinwerkDataExploration extends \Piwik\Plugin
     public function getJavaScriptFiles(&$files)
     {
         $files[] = 'plugins/FeinwerkDataExploration/javascripts/exploreAction.js';
+        $files[] = 'plugins/FeinwerkDataExploration/javascripts/periodLinks.js';
         $files[] = 'plugins/FeinwerkDataExploration/javascripts/promo.js';
         $files[] = 'plugins/FeinwerkDataExploration/javascripts/promocard.js';
         $files[] = 'plugins/FeinwerkDataExploration/javascripts/connectorinstaller.js';
@@ -251,13 +252,15 @@ class FeinwerkDataExploration extends \Piwik\Plugin
     {
         $keys = [
             'General_Unknown', 'CoreHome_ThereIsNoDataForThisReport', 'General_Export', 'General_More',
+            // a request that failed without a message
+            'General_ErrorRequest',
             'General_Save', 'General_Cancel', 'General_Delete', 'General_LoadingData',
             // the side panel's close button and the filter panel's Apply
             'General_Close', 'General_Apply',
             // the funnel table names its visits column as Matomo does
             'General_ColumnNbVisits',
             // the tooltip of a trend's week or month
-            'General_DateRangeFromTo',
+            'General_DateRangeFromTo', 'General_IncompletePeriod',
             // the comparison table's total row, the rest of a cut table and the donut's last slice
             'General_Total', 'General_Others',
             // comparing in the setup

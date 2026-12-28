@@ -57,8 +57,14 @@
               :title="savedDescription(item)"
             >{{ savedDescription(item) }}</span>
           </div>
-          <div class="fwde-manage__controls">
-            <template v-if="item.kind === 'table' && menuSections.length">
+          <div
+            :class="['fwde-manage__controls',
+                     { 'fwde-manage__controls--asks': confirming === item.id }]"
+          >
+            <!-- the question whether to delete it takes the line -->
+            <template
+              v-if="item.kind === 'table' && menuSections.length && confirming !== item.id"
+            >
               <select
                 v-if="item.canPlace && place"
                 class="browser-default fwde-select fwde-manage__menu"
@@ -129,7 +135,7 @@
 import { defineComponent, PropType } from 'vue';
 import { Matomo, translate } from 'CoreHome';
 import { MenuSection, SavedExploration } from './api';
-import { formatLongDate, localDay } from './format';
+import { formatDate, localDay } from './format';
 import { manageGroups, savedDescription } from './saved';
 import ownerName from './ownerName';
 
@@ -189,7 +195,7 @@ export default defineComponent({
       if (!history) {
         return '';
       }
-      const from = history.from ? formatLongDate(history.from, Matomo.language) : '';
+      const from = history.from ? formatDate(history.from, Matomo.language) : '';
       switch (history.state) {
         case 'archived':
           return from
@@ -203,13 +209,15 @@ export default defineComponent({
           return translate('FeinwerkDataExploration_ManageHistoryCap', String(history.limit));
         case 'live':
           return translate('FeinwerkDataExploration_ManageHistoryLive');
+        case 'fast':
+          return translate('FeinwerkDataExploration_ManageHistoryFast');
         case 'off':
           return translate('FeinwerkDataExploration_ManageHistoryOff');
         default:
           return '';
       }
     },
-    /** not archived: its report is calculated live, as an exploration */
+    /** not archived and calculated live: its report covers only short periods */
     isShort(item: SavedExploration): boolean {
       return !!item.history && ['cap', 'live', 'off'].includes(item.history.state);
     },
@@ -217,7 +225,7 @@ export default defineComponent({
       return translate(
         'FeinwerkDataExploration_ManageChanged',
         // the API's time is UTC: the user's own day (a change at 00:30 in Berlin is that day)
-        formatLongDate(localDay(item.updated), Matomo.language),
+        formatDate(localDay(item.updated), Matomo.language),
       );
     },
     kindKey(item: SavedExploration): string {

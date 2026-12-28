@@ -12,6 +12,7 @@ namespace Piwik\Plugins\FeinwerkDataExploration\Widgets;
 use Piwik\Plugins\FeinwerkDataExploration\Saved\SavedExplorationRules;
 use Piwik\Piwik;
 use Piwik\Common;
+use Piwik\Container\StaticContainer;
 use Piwik\Plugins\FeinwerkDataExploration\Archive\ArchiveSettings;
 use Piwik\Plugins\FeinwerkDataExploration\Archive\HistoryQueue;
 use Piwik\Plugins\FeinwerkDataExploration\Archive\SegmentChoice;
@@ -19,6 +20,8 @@ use Piwik\Plugins\FeinwerkDataExploration\Definition\ComparisonList;
 use Piwik\Plugins\FeinwerkDataExploration\Engine\AccessPolicy;
 use Piwik\Plugins\FeinwerkDataExploration\Engine\LimitsProvider;
 use Piwik\Plugins\FeinwerkDataExploration\Engine\TrendExplorer;
+use Piwik\Plugins\FeinwerkDataExploration\Engine\VisitsLog;
+use Piwik\Plugins\FeinwerkDataExploration\Fast\FastSources;
 use Piwik\Site;
 use Piwik\Widget\Widget;
 use Piwik\Widget\WidgetConfig;
@@ -79,6 +82,9 @@ class GetExploration extends Widget
             'archiveHistoryFrom' => self::archiveHistoryFrom($idSite),
             // the website's segments come when the page opens (getSegmentChoice): this runs for every menu
             'segmentChoice' => SegmentChoice::offeredTo($idSite),
+            'visitsLogTakesRow' => VisitsLog::takesRowSegment(),
+            // only whether this Matomo can have fast data: the page asks for the website's (getFastData)
+            'fastData' => StaticContainer::get(FastSources::class)->exist(),
         ]);
     }
 

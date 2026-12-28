@@ -9,6 +9,8 @@
 
 namespace Piwik\Plugins\FeinwerkDataExploration\Engine;
 
+use Piwik\Plugins\FeinwerkDataExploration\Fast\FastView;
+
 /**
  * The limits that protect the instance, with their defaults.
  */
@@ -50,8 +52,56 @@ final class Limits
          * visits than this (never more than maxVisits) and the archive holds a day of it; 0: only when a live run is
          * refused. Explorations of visits alone stay live up to maxVisits.
          */
-        public readonly int $archiveVisits = 200000
+        public readonly int $archiveVisits = 200000,
+        /** page views, events and other actions of a website and period that one question to the fast copy may read */
+        public readonly int $maxHits = 100000000,
+        /** the view that is answered from the fast copy of the raw data (fast()); null: from Matomo's tables */
+        public readonly ?FastView $fast = null,
+        /** whether this Matomo has a fast copy at all, so a definition may ask what only the copy answers */
+        public readonly bool $fastData = false,
+        /** in a view answered from the fast copy: the most days that Matomo's own tables would answer instead */
+        public readonly int $tableDays = 0
     ) {
+    }
+
+    /** The longest period asked of the fast copy, longer than any raw data. */
+    private const FAST_DAYS = 36525;
+    private const FAST_SECONDS = 60;
+
+    /**
+     * The limits of a view answered from the fast copy: any period, bounded by maxHits. The database's own guards
+     * (visits, slots) are not needed, no figure comes from Matomo's tables.
+     */
+    public function fast(FastView $view): self
+    {
+        $values = get_object_vars($this);
+        $values['fast'] = $view;
+        $values['fastData'] = true;
+        $values['tableDays'] = $this->maxDays;
+        $values['maxDays'] = self::FAST_DAYS;
+        $values['longPeriodVisits'] = 0;
+        $values['timeoutSeconds'] = self::FAST_SECONDS;
+        $limits = new self(...$values);
+        if ($this->deadline <= 0.0) {
+            return $limits;
+        }
+        // a scheduler run waits for its turn outside the time for its questions
+        $now = microtime(true);
+        return $limits->startingAt($now, max(0, (int) ceil($this->deadline - $now - $this->requestSeconds())));
+    }
+
+    /** Seconds a call may wait for its turn: slotWait, never past its budget, leaving a second for a statement. */
+    public function waitSeconds(float $now): int
+    {
+        return $this->deadline > 0.0 ? min($this->slotWait, max(0, (int) floor($this->deadline - $now) - 1)) : $this->slotWait;
+    }
+
+    /** The same limits on a Matomo with (or without) a fast copy. */
+    public function withFastData(bool $fastData): self
+    {
+        $values = get_object_vars($this);
+        $values['fastData'] = $fastData;
+        return new self(...$values);
     }
 
     /**
@@ -103,10 +153,13 @@ final class Limits
     /**
      * Seconds one call may take for its statements and its wait for a slot: twice the time limit (a table and its
      * totals, or a cost check and the table), so a web request ends near that (proxies often give up after 60
-     * seconds). 0 without a time limit.
+     * seconds). 0 without a time limit. A view from the fast copy has its one time limit for all its questions.
      */
     public function requestSeconds(): int
     {
+        if ($this->fast !== null) {
+            return $this->timeoutSeconds;
+        }
         return $this->timeoutSeconds > 0 ? 2 * $this->timeoutSeconds : 0;
     }
 

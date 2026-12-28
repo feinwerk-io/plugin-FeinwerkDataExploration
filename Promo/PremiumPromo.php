@@ -335,7 +335,10 @@ final class PremiumPromo
         }
 
         return [
-            'plugins' => array_values($plugins),
+            'plugins' => array_map(
+                static fn (array $plugin): array => $plugin + ['cardText' => PaidPluginCatalog::cardText($plugin['slug'], $translate)],
+                array_values($plugins)
+            ),
             'days' => $demo ? PromoLine::dismissDays(true) : self::ITEM_DAYS,
             'pauseDays' => $demo ? 0 : self::PAUSE_DAYS,
             'demo' => $demo,

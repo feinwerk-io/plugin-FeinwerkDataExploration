@@ -8,8 +8,8 @@ import {
 import { isRate } from './metricMeta';
 import { LABEL_COLUMNS, labelColumns } from './labels';
 
-/** conditions in all groups together */
-export const MAX_FILTERS = 10;
+/** the most conditions a link keeps, in all groups together (setupLimits.ts: what is offered) */
+export const MAX_FILTERS = 20;
 export const MAX_GROUPS = 5;
 /** Long enough for a stored URL ("filter to this value" in the row menu). */
 export const MAX_FILTER_TEXT = 1000;
@@ -42,19 +42,37 @@ export interface ParsedFilters {
   match: FilterMatch;
 }
 
+/**
+ * The dimension a condition is about: the one shown in its label column, or the one its target
+ * names (a dimension the table does not show); a metric's target comes back as it is.
+ */
+export function filterDimension(target: string, dimensions: string[]): string {
+  const column = LABEL_COLUMNS.indexOf(target);
+  return column < 0 ? target : dimensions[column] || '';
+}
+
+/**
+ * Whether a condition can be applied.
+ *
+ * @param dimensions the table's dimensions
+ * @param known every dimension a condition may name by its id without being shown (none: only the
+ *        table's own columns)
+ */
 export function isValidFilter(
   filter: Condition,
-  dimensionCount: number,
+  dimensions: string[],
   metrics: string[],
+  known: string[] = [],
 ): boolean {
+  const onDimension = labelColumns(dimensions.length).includes(filter.target)
+    || known.includes(filter.target);
   if (VALUELESS_OPERATORS.includes(filter.operator)) {
-    return labelColumns(dimensionCount).includes(filter.target);
+    return onDimension;
   }
   if (TEXT_OPERATORS.includes(filter.operator)) {
     const text = filter.value.trim();
     const max = filter.operator === 'matches' ? MAX_PATTERN : MAX_FILTER_TEXT;
-    return labelColumns(dimensionCount).includes(filter.target)
-      && text !== '' && text.length <= max;
+    return onDimension && text !== '' && text.length <= max;
   }
   if (NUMBER_OPERATORS.includes(filter.operator)) {
     return metrics.includes(filter.target)
@@ -62,7 +80,7 @@ export function isValidFilter(
   }
   if (CODE_OPERATORS.includes(filter.operator)) {
     // the server keeps the codes the dimension has
-    return labelColumns(dimensionCount).includes(filter.target) && filter.value.trim() !== '';
+    return onDimension && filter.value.trim() !== '';
   }
   return false;
 }
@@ -104,13 +122,17 @@ function parseCondition(entry: string): Condition|null {
  * The filters of a link: groups joined by "|", each "[any:]condition;condition" ("all" without a
  * prefix), fwdeMatch the switch between the groups. A value with neither "|" nor a prefix is a
  * link from before filter groups: one group whose switch is fwdeMatch. Broken conditions, the
- * groups they empty and what passes the limits are dropped.
+ * groups they empty and what passes the limits are dropped. A condition that names a dimension of
+ * the table by its id gets the dimension's label column.
+ *
+ * @param known the ids of every dimension, for conditions on ones the table does not show
  */
 export function parseFilterParam(
   value: unknown,
   match: unknown,
-  dimensionCount: number,
+  dimensions: string[],
   metrics: string[],
+  known: string[] = [],
 ): ParsedFilters {
   const raw = String(value || '');
   const parts = raw === '' ? [] : raw.split('|');
@@ -131,8 +153,14 @@ export function parseFilterParam(
     (prefix ? part.substring(prefix[0].length) : part).split(';').forEach((entry) => {
       const condition = parseCondition(entry);
       if (condition && filters.length < MAX_FILTERS
-        && isValidFilter(condition, dimensionCount, metrics)) {
-        filters.push({ ...condition, value: condition.value.trim(), group });
+        && isValidFilter(condition, dimensions, metrics, known)) {
+        const shown = dimensions.indexOf(condition.target);
+        filters.push({
+          ...condition,
+          target: shown < 0 ? condition.target : LABEL_COLUMNS[shown],
+          value: condition.value.trim(),
+          group,
+        });
         kept += 1;
       }
     });
@@ -149,28 +177,52 @@ export function parseFilterParam(
 
 /**
  * The conditions after the dimensions changed from `before` to `after`: a condition on a dimension
- * column goes with its dimension (to the column where it is now) and goes away when the dimension
- * left; conditions on metrics stay. Without this, replacing a dimension in its place would apply
- * its conditions to the new one ("Browser is Safari" becoming "Country is Safari").
+ * column goes with its dimension (to the column where it is now); when the dimension left, it stays
+ * as a condition on a dimension the table does not show where that works (`hidden`), else it goes
+ * away. A condition on a dimension not shown moves into its column once the table shows it;
+ * conditions on metrics stay. Without this, replacing a dimension in its place would apply its
+ * conditions to the new one ("Browser is Safari" becoming "Country is Safari").
  */
 export function filtersFollowDimensions(
   filters: RowFilter[],
   before: string[],
   after: string[],
+  hidden = false,
 ): RowFilter[] {
   const result: RowFilter[] = [];
   filters.forEach((filter) => {
-    const column = LABEL_COLUMNS.indexOf(filter.target);
-    if (column < 0) {
-      result.push(filter);
-      return;
-    }
-    const moved = after.indexOf(before[column]);
-    if (moved >= 0) {
-      result.push({ ...filter, target: LABEL_COLUMNS[moved] });
+    const wasShown = LABEL_COLUMNS.includes(filter.target);
+    const dimension = filterDimension(filter.target, before);
+    const column = after.indexOf(dimension);
+    if (column >= 0) {
+      result.push({ ...filter, target: LABEL_COLUMNS[column] });
+    } else if (!wasShown || (hidden && dimension !== '')) {
+      result.push({ ...filter, target: dimension });
     }
   });
   return result;
+}
+
+/**
+ * The conditions (by index) on a dimension the table does not show that are the alternative to a
+ * condition on a number: in a group on "any", or in any group while the groups are on "any". Such a
+ * filter cannot be answered: numbers are tested on the finished rows, which know nothing of that
+ * dimension (FilterClauses in PHP).
+ */
+export function hiddenBesideNumber(
+  filters: RowFilter[],
+  groupMatch: FilterMatch[],
+  match: FilterMatch,
+): number[] {
+  const isNumber = (filter: RowFilter) => NUMBER_OPERATORS.includes(filter.operator);
+  const groups = new Set(filters.map((filter) => filter.group));
+  const anyGroup = match === 'any' && groups.size > 1;
+  return filters.map((_, index) => index).filter((index) => {
+    const { target, group } = filters[index];
+    return !isNumber(filters[index]) && !LABEL_COLUMNS.includes(target)
+      && filters.some((other) => isNumber(other)
+        && (anyGroup || (other.group === group && groupMatch[group] === 'any')));
+  });
 }
 
 /** The groups in order, each with its switch and its conditions. */

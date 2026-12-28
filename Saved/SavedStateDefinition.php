@@ -13,6 +13,7 @@ use Piwik\Plugins\FeinwerkDataExploration\Catalog\CodedDomain;
 use Piwik\Plugins\FeinwerkDataExploration\Catalog\DimensionCatalog;
 use Piwik\Plugins\FeinwerkDataExploration\Catalog\MetricCatalog;
 use Piwik\Plugins\FeinwerkDataExploration\Definition\ExplorationDefinition;
+use Piwik\Plugins\FeinwerkDataExploration\Definition\NeedsFastData;
 use Piwik\Plugins\FeinwerkDataExploration\Engine\Limits;
 
 /**
@@ -20,7 +21,8 @@ use Piwik\Plugins\FeinwerkDataExploration\Engine\Limits;
  * the server's twin of vue/src/state.ts (parseState, withGoalMetrics, toDefinition) and vue/src/filterGroups.ts
  * (parseFilterParam, filterGroupsDefinition), so a report shows the table its page shows. Unlike the page, which falls
  * back to defaults, a dimension the website no longer offers or no metric left refuses the report: it never shows a
- * different table under the saved name.
+ * different table under the saved name. For the same reason an exploration only a fast copy of the raw data answers is
+ * refused where there is none, never cut to what Matomo's tables answer.
  */
 final class SavedStateDefinition
 {
@@ -29,7 +31,6 @@ final class SavedStateDefinition
     /** vue/src/state.ts ALL_GOALS_METRICS: what an older link narrowed with fwdeGoal */
     private const ALL_GOALS_METRICS = ['nb_conversions', 'conversion_rate', 'revenue'];
     /** vue/src/filterGroups.ts */
-    private const MAX_FILTERS = 10;
     private const MAX_GROUPS = 5;
     private const MAX_FILTER_TEXT = 1000;
     private const MAX_PATTERN = 200;
@@ -40,13 +41,13 @@ final class SavedStateDefinition
     /**
      * @param array<string, string> $state a saved exploration's state
      * @return array{dimensions: string[], metrics: string[], sort: string, sortOrder: string, limit: int, filterGroups?: array}
-     * @throws SavedReportUnavailable when a dimension is gone or no metric is left
+     * @throws SavedReportUnavailable when a dimension is gone, no metric is left or a fast copy is needed
      */
     public static function toDefinition(array $state, int $idSite, DimensionCatalog $dimensions, MetricCatalog $metrics, Limits $limits): array
     {
         $state = self::withGoalMetrics($state, $idSite, $metrics);
 
-        $dimensionIds = self::ids($state['fwdeDims'] ?? '', ExplorationDefinition::MAX_DIMENSIONS);
+        $dimensionIds = self::ids($state['fwdeDims'] ?? '');
         if ($dimensionIds === []) {
             throw new SavedReportUnavailable('FeinwerkDataExploration_ErrorSavedDimensionGone', ['']);
         }
@@ -57,8 +58,8 @@ final class SavedStateDefinition
         }
 
         $metricIds = [];
-        foreach (self::ids($state['fwdeMetrics'] ?? '', PHP_INT_MAX) as $id) {
-            if (count($metricIds) < ExplorationDefinition::MAX_METRICS && $metrics->get($id, $idSite) !== null) {
+        foreach (self::ids($state['fwdeMetrics'] ?? '') as $id) {
+            if ($metrics->get($id, $idSite) !== null) {
                 $metricIds[] = $id;
             }
         }
@@ -76,16 +77,52 @@ final class SavedStateDefinition
             'sortOrder' => ($state['fwdeOrder'] ?? '') === 'asc' ? 'asc' : 'desc',
             'limit' => in_array($limit, self::LIMIT_OPTIONS, true) && $limit <= $limits->maxRows ? $limit : $limits->defaultRows,
         ];
-        $coded = ExplorationDefinition::codedTargets($dimensionIds, $idSite, $dimensions);
-        $groups = self::filterGroups((string) ($state['fwdeFilters'] ?? ''), (string) ($state['fwdeMatch'] ?? ''), $labels, $metricIds, $coded);
+        if (count($dimensionIds) > ExplorationDefinition::MAX_DIMENSIONS) {
+            throw new SavedReportUnavailable('FeinwerkDataExploration_ErrorDimensionCount', [$limits->fastData ? ExplorationDefinition::MAX_DIMENSIONS : ExplorationDefinition::LIVE_DIMENSIONS]);
+        }
+        $targets = ExplorationDefinition::conditionTargets($dimensionIds, $idSite, $dimensions, true);
+        $coded = ExplorationDefinition::codedTargets($dimensionIds, $idSite, $dimensions, true);
+        $groups = self::filterGroups((string) ($state['fwdeFilters'] ?? ''), (string) ($state['fwdeMatch'] ?? ''), $targets, $metricIds, $coded);
         if ($groups !== null) {
             $definition['filterGroups'] = $groups;
+        }
+        $conditions = array_merge(...array_column($groups['groups'] ?? [], 'filters'));
+        $hidden = array_diff(array_column($conditions, 'target'), $labels, $metricIds);
+        if (!$limits->fastData && ($hidden !== [] || ExplorationDefinition::isBeyondLive(count($dimensionIds), count($metricIds), count($conditions)))) {
+            throw SavedReportUnavailable::of(NeedsFastData::refusal([
+                'dimensions' => count($dimensionIds), 'metrics' => count($metricIds), 'conditions' => count($conditions), 'hidden' => $hidden !== [],
+            ]));
         }
         $pivot = self::pivot($state, $dimensionIds, count($metricIds), $idSite, $dimensions);
         if ($pivot !== null) {
             $definition['pivot'] = $pivot;
         }
         return $definition;
+    }
+
+    /**
+     * The metric chosen for the chart, by the id the exploration's metrics have ('' without one).
+     *
+     * @param array<string, string> $state a saved exploration's state
+     */
+    public static function chartMetric(array $state, int $idSite, MetricCatalog $metrics): string
+    {
+        return (string) (self::withGoalMetrics($state, $idSite, $metrics)['fwdeChart'] ?? '');
+    }
+
+    /**
+     * Whether only a fast copy of the raw data answers the saved exploration: Matomo then never archives it.
+     *
+     * @param array<string, string> $state a saved exploration's state
+     */
+    public static function needsFastData(array $state, int $idSite, DimensionCatalog $dimensions, MetricCatalog $metrics, Limits $limits): bool
+    {
+        try {
+            self::toDefinition($state, $idSite, $dimensions, $metrics, $limits->withFastData(false));
+            return false;
+        } catch (SavedReportUnavailable $e) {
+            return $e->getTranslationKey() === 'FeinwerkDataExploration_ErrorNeedsFastData';
+        }
     }
 
     /**
@@ -114,12 +151,12 @@ final class SavedStateDefinition
         return null;
     }
 
-    /** Unique ids of a comma list, at most $max. */
-    private static function ids(string $value, int $max): array
+    /** Unique ids of a comma list. */
+    private static function ids(string $value): array
     {
         $ids = [];
         foreach (explode(',', $value) as $id) {
-            if ($id !== '' && !in_array($id, $ids, true) && count($ids) < $max) {
+            if ($id !== '' && !in_array($id, $ids, true)) {
                 $ids[] = $id;
             }
         }
@@ -158,18 +195,18 @@ final class SavedStateDefinition
     /**
      * The API's filterGroups of fwdeFilters and fwdeMatch, null without a valid condition: groups by "|", each
      * "[all:|any:]condition;condition"; a value with neither "|" nor a prefix is a link from before filter groups (one
-     * group whose switch is fwdeMatch). Broken conditions, the groups they empty and what passes the limits are dropped;
-     * rates are entered in percent and sent as fractions.
+     * group whose switch is fwdeMatch). Broken conditions, the groups they empty and groups beyond the limit are
+     * dropped, but a broken one on a dimension the table does not show is refused; rates are entered in percent and sent as fractions.
      *
-     * @param string[] $labels label targets of the dimensions
+     * @param array<string, string> $targets what a text condition may name => its target
      * @param string[] $metricIds
+     * @param array<string, list<string>> $coded target => every code of its dimension
      */
-    private static function filterGroups(string $raw, string $match, array $labels, array $metricIds, array $coded = []): ?array
+    private static function filterGroups(string $raw, string $match, array $targets, array $metricIds, array $coded): ?array
     {
         $parts = $raw === '' ? [] : explode('|', $raw);
         $legacy = count($parts) === 1 && preg_match('/^(all|any):/', $parts[0]) !== 1;
         $groups = [];
-        $count = 0;
         foreach ($parts as $part) {
             if (count($groups) >= self::MAX_GROUPS) {
                 break;
@@ -178,10 +215,13 @@ final class SavedStateDefinition
             $switch = $legacy ? ($match === 'any' ? 'any' : 'all') : ($prefixed && $m[1] === 'any' ? 'any' : 'all');
             $filters = [];
             foreach (explode(';', $prefixed ? substr($part, strlen($m[0])) : $part) as $entry) {
-                $condition = self::condition($entry, $labels, $metricIds, $coded);
-                if ($condition !== null && $count < self::MAX_FILTERS) {
+                $condition = self::condition($entry, $targets, $metricIds, $coded);
+                $name = explode('~', $entry, 2)[0];
+                if ($condition !== null) {
                     $filters[] = $condition;
-                    $count++;
+                } elseif (isset($targets[$name]) && !in_array($targets[$name], ExplorationDefinition::LABEL_COLUMNS, true)) {
+                    // the table does not show this dimension, so nobody would see that the condition is missing
+                    throw new SavedReportUnavailable('FeinwerkDataExploration_ErrorSavedCondition', [$name]);
                 }
             }
             if ($filters !== []) {
@@ -198,18 +238,24 @@ final class SavedStateDefinition
      * One condition "target~operator~value" (value URI-encoded, only the first two "~" separate), null when invalid;
      * codes ("in", "notIn", joined by ",") only on a dimension with a full list of codes, unknown ones left out.
      *
-     * @param array<string, list<string>> $coded label column => every code of its dimension
+     * @throws SavedReportUnavailable when it is about a dimension the website no longer has
      */
-    private static function condition(string $entry, array $labels, array $metricIds, array $coded = []): ?array
+    private static function condition(string $entry, array $targets, array $metricIds, array $coded): ?array
     {
         $parts = explode('~', $entry, 3);
         if (count($parts) < 3 || !self::decodable($parts[2])) {
             return null;
         }
         [$target, $operator, $encoded] = $parts;
+        $isText = isset($targets[$target]);
+        if (!$isText && !in_array($target, $metricIds, true) && DimensionCatalog::isDimensionId($target)) {
+            // without the condition the report would show other figures
+            throw new SavedReportUnavailable('FeinwerkDataExploration_ErrorSavedDimensionGone', [$target]);
+        }
+        $target = $isText ? $targets[$target] : $target;
         if (in_array($operator, ExplorationDefinition::VALUELESS_OPERATORS, true)) {
             // "is empty" and "is not empty": no value, one given is ignored
-            return in_array($target, $labels, true) ? ['target' => $target, 'operator' => $operator, 'value' => ''] : null;
+            return $isText ? ['target' => $target, 'operator' => $operator, 'value' => ''] : null;
         }
         $value = trim(rawurldecode($encoded));
         if (in_array($operator, ExplorationDefinition::CODE_OPERATORS, true)) {
@@ -218,7 +264,7 @@ final class SavedStateDefinition
         }
         if (in_array($operator, self::TEXT_OPERATORS, true)) {
             $max = $operator === 'matches' ? self::MAX_PATTERN : self::MAX_FILTER_TEXT;
-            if (!in_array($target, $labels, true) || $value === '' || mb_strlen($value) > $max) {
+            if (!$isText || $value === '' || mb_strlen($value) > $max) {
                 return null;
             }
             // a pattern the server cannot compile is broken as well

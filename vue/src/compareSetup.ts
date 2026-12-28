@@ -97,8 +97,8 @@ function decoded(definition: string): string {
 /**
  * The saved segments as Matomo lists them on the page ("All visits" first, with an empty
  * definition): its names, its order, only what the user may see. Two with the same definition would
- * be the same column: only the first one. Empty while there is none, or while a search in Matomo's
- * list leaves some out.
+ * be the same column: only the last one, whose name Matomo's comparison takes. Empty while there is
+ * none, or while a search in Matomo's list leaves some out.
  */
 export function listedSegments(): SavedSegment[] {
   const search = document.querySelector<HTMLInputElement>(
@@ -108,17 +108,11 @@ export function listedSegments(): SavedSegment[] {
     return [];
   }
   const items = document.querySelectorAll('.segmentListContainer .segmentList li[data-definition]');
-  const seen = new Set<string>();
   const listed = Array.from(items).map((item) => ({
     definition: item.getAttribute('data-definition') || '',
     name: (item.querySelector('.segname')?.textContent || '').trim(),
-  })).filter((segment) => {
-    const known = seen.has(decoded(segment.definition));
-    if (segment.name !== '') {
-      seen.add(decoded(segment.definition));
-    }
-    return segment.name !== '' && !known;
-  });
+  })).filter((segment) => segment.name !== '').filter((segment, index, named) => !named
+    .slice(index + 1).some((later) => decoded(later.definition) === decoded(segment.definition)));
   return listed.some((segment) => segment.definition !== '') ? listed : [];
 }
 

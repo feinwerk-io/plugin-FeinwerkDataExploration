@@ -16,12 +16,15 @@
     />
     <div class="fwde-list__groups">
       <div
-        v-for="group in groups"
+        v-for="(group, i) in groups"
         :key="group.name"
         class="fwde-list__group"
+        :role="group.name ? 'group' : undefined"
+        :aria-labelledby="group.name ? `${inputName}-group-${i}` : undefined"
       >
         <div
           v-if="group.name"
+          :id="`${inputName}-group-${i}`"
           class="fwde-list__group-name"
         >{{ group.name }}</div>
         <ul>
@@ -71,6 +74,7 @@
 <script lang="ts">
 import { defineComponent, PropType } from 'vue';
 import { SearchInput, translate } from 'CoreHome';
+import { titleText } from './tooltip';
 
 export interface ListItem {
   key: string;
@@ -98,6 +102,8 @@ export default defineComponent({
     multiple: { type: Boolean, default: false },
     /** a short list needs no search */
     searchable: { type: Boolean, default: true },
+    /** a search also finds the items of a group by the group's name */
+    searchGroups: { type: Boolean, default: true },
     searchLabel: { type: String, required: true },
   },
   emits: ['toggle', 'close'],
@@ -110,7 +116,8 @@ export default defineComponent({
       const needle = this.query.trim().toLowerCase();
       const groups: { name: string, items: ListItem[] }[] = [];
       this.items.forEach((item) => {
-        if (needle && !`${item.label} ${item.group}`.toLowerCase().includes(needle)) {
+        const text = this.searchGroups ? `${item.label} ${item.group}` : item.label;
+        if (needle && !text.toLowerCase().includes(needle)) {
           return;
         }
         let group = groups.find((g) => g.name === item.group);
@@ -125,13 +132,8 @@ export default defineComponent({
   },
   methods: {
     itemTitle(item: ListItem): string {
-      if (item.reason) {
-        return `${item.label}: ${translate(item.reason)}`;
-      }
-      if (item.note) {
-        return `${item.label}: ${item.note}`;
-      }
-      return item.description ? `${item.label}: ${item.description}` : item.label;
+      const more = item.reason ? translate(item.reason) : item.note || item.description;
+      return titleText(more ? `${item.label}: ${more}` : item.label);
     },
     translate,
     isDisabled(item: ListItem): boolean {
@@ -170,9 +172,9 @@ export default defineComponent({
         let target: HTMLInputElement|null = null;
         if (index >= 0) {
           target = inputs[index];
-        } else if (focused === search) {
+        } else if (focused === search && this.query.trim() !== '') {
           // from the search Enter adds: the first match not chosen yet (a focused item toggles,
-          // like Space)
+          // like Space); without a search nothing is a match
           target = inputs.find((input) => !input.checked) || null;
         }
         const itemKey = target ? target.getAttribute('data-key') : null;

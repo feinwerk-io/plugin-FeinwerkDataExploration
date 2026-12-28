@@ -9,8 +9,11 @@
 
 namespace Piwik\Plugins\FeinwerkDataExploration;
 
+use Piwik\Container\StaticContainer;
 use Piwik\Db;
 use Piwik\Piwik;
+use Piwik\Plugins\FeinwerkDataExploration\Engine\Limits;
+use Piwik\Plugins\FeinwerkDataExploration\Fast\FastSources;
 use Piwik\Settings\FieldConfig;
 use Piwik\Settings\Plugin\SystemSetting;
 
@@ -34,6 +37,8 @@ class SystemSettings extends \Piwik\Settings\Plugin\SystemSettings
     public $longPeriodVisits;
     /** @var SystemSetting */
     public $archiveVisits;
+    /** @var SystemSetting|null only where this Matomo has fast data */
+    public $maxHits;
     /** @var SystemSetting */
     public $useReader;
     /** @var SystemSetting */
@@ -52,6 +57,9 @@ class SystemSettings extends \Piwik\Settings\Plugin\SystemSettings
         $this->longPeriodVisits = $this->makeWholeNumberSetting('longPeriodVisits', 200000, 0, 100000000);
         // saved reports of large periods read the archive above it; 0: only when a live run is refused
         $this->archiveVisits = $this->makeWholeNumberSetting('archiveVisits', 200000, 0, 100000000);
+        if (StaticContainer::get(FastSources::class)->exist()) {
+            $this->maxHits = $this->makeWholeNumberSetting('maxHits', (new Limits())->maxHits, 1000000, 1000000000);
+        }
 
         $this->useReader = $this->makeSetting('useReader', true, FieldConfig::TYPE_BOOL, function (FieldConfig $field) {
             $field->introduction = Piwik::translate('FeinwerkDataExploration_SettingsDatabaseIntro');
@@ -81,6 +89,8 @@ class SystemSettings extends \Piwik\Settings\Plugin\SystemSettings
         return $this->makeSetting($name, $default, FieldConfig::TYPE_INT, function (FieldConfig $field) use ($name, $min, $max) {
             if ($name === 'maxDays') {
                 $field->introduction = Piwik::translate('FeinwerkDataExploration_SettingsLimitsIntro');
+            } elseif ($name === 'maxHits') {
+                $field->introduction = Piwik::translate('FeinwerkDataExploration_FastDataChip');
             }
             $field->title = Piwik::translate('FeinwerkDataExploration_Setting' . ucfirst($name));
             $field->inlineHelp = Piwik::translate('FeinwerkDataExploration_Setting' . ucfirst($name) . 'Help');

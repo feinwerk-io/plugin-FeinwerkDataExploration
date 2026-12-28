@@ -54,6 +54,7 @@
           v-if="plugin.description"
           class="fwde-premium__text"
           :title="plugin.description"
+          :data-fwpromo-short="plugin.cardText || undefined"
         >{{ plugin.description }}</div>
         <div
           v-if="plugin.external === '1' && premium.note && !plugin.trialDays"

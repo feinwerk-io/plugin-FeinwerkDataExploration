@@ -17,7 +17,8 @@ use Piwik\Segment;
  * How saved explorations are archived, from the plugin's own section `[FeinwerkDataExploration]` of config.ini.php, so
  * they can differ from Matomo's own archiving settings. Matomo's own `rearchive_reports_in_past_last_n_months` and row
  * limits do not apply. An invalid value falls back to its default. `archive_memory_mb` (patch 6.3.1 / 5.7.1): the
- * memory one exploration may use for one day while Matomo archives it (Archive/MemoryBudget.php).
+ * memory one exploration may use for one day while Matomo archives it, and adding up kept days in a request
+ * (Archive/MemoryBudget.php).
  */
 final class ArchiveSettings
 {

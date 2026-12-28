@@ -10,7 +10,9 @@
 namespace Piwik\Plugins\FeinwerkDataExploration\Categories;
 
 use Piwik\Category\Subcategory;
+use Piwik\Container\StaticContainer;
 use Piwik\Piwik;
+use Piwik\Plugins\FeinwerkDataExploration\Fast\FastSources;
 
 class FreeFormTableSubcategory extends Subcategory
 {
@@ -21,6 +23,10 @@ class FreeFormTableSubcategory extends Subcategory
 
     public function getHelp()
     {
-        return '<p>' . Piwik::translate('FeinwerkDataExploration_FreeFormTableHelp') . '</p>';
+        $help = '<p>' . Piwik::translate('FeinwerkDataExploration_FreeFormTableHelp') . '</p>';
+        if (StaticContainer::get(FastSources::class)->exist()) {
+            $help .= '<p>' . Piwik::translate('FeinwerkDataExploration_FreeFormTableHelpFastData') . '</p>';
+        }
+        return $help;
     }
 }

@@ -25,10 +25,43 @@ export function scrollEdges(
   return { left: scrollLeft > 1, right: scrollLeft < hidden - 1 };
 }
 
-/** What the table scroller reports: is the table wider than its box, and the box width (px). */
+/** What the table scroller reports: is the table wider than its box, and widths (px). */
 export interface TableLayout {
   overflow: boolean;
+  /** the box */
   width: number;
+  /** all dimension columns together */
+  dimensions?: number;
+  /** the first number column */
+  number?: number;
+}
+
+/** up to this many dimensions always have a column of their own beside the numbers */
+const OWN_COLUMNS = 3;
+
+/** Whether an exploration has so many dimensions that their columns can crowd out the numbers. */
+export function mayCrowd(dimensions: number): boolean {
+  return dimensions > OWN_COLUMNS;
+}
+
+/**
+ * Whether the dimensions of a row share one column because their own columns leave no room for one
+ * whole number column beside them (four and five dimensions only). They keep sharing it until the
+ * box gets wider, then their own columns are tried again, so the two never alternate.
+ */
+export function crowdedAfter(
+  crowded: boolean,
+  dimensions: number,
+  layout: TableLayout,
+  lastWidth: number,
+): boolean {
+  if (!mayCrowd(dimensions)) {
+    return false;
+  }
+  if (crowded) {
+    return layout.width <= lastWidth + 1;
+  }
+  return layout.overflow && (layout.dimensions || 0) + (layout.number || 0) > layout.width;
 }
 
 /**
@@ -51,6 +84,24 @@ export function roomyAfter(
     return true;
   }
   return roomy;
+}
+
+/**
+ * Whether the headings of the number columns take several lines: once the table still scrolls
+ * sideways after its other means (isSettled: this layout made neither the first dimension shrink
+ * nor the dimensions share a column). They keep their lines until the box gets wider, then one line
+ * is tried again, so the two never alternate.
+ */
+export function wrapsAfter(
+  wraps: boolean,
+  isSettled: boolean,
+  layout: TableLayout,
+  lastWidth: number,
+): boolean {
+  if (wraps) {
+    return layout.width <= lastWidth + 1;
+  }
+  return isSettled && layout.overflow;
 }
 
 /** The leading dimension columns that stay in view while a wide table scrolls sideways. */

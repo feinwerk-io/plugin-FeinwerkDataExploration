@@ -39,6 +39,10 @@ class QueryRunner
             return $limits->timeoutSeconds;
         }
         $left = (int) floor($limits->deadline - $now);
+        if ($left < 1 && $limits->fast !== null) {
+            // the fast copy has a time of its own: neither the setting nor a read replica gives it more
+            throw new ExplorationException('FeinwerkDataExploration_ErrorFastTimeout', [$limits->timeoutSeconds], 503);
+        }
         if ($left < 1) {
             throw new ExplorationException(RoleText::key('FeinwerkDataExploration_ErrorTimeout'), [$limits->timeoutSeconds], 503);
         }

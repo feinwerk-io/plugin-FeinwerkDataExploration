@@ -185,18 +185,18 @@ final class SavedReports
 
     private function apply(SavedReport $report, array $entry, int $idSite): void
     {
-        ['levels' => $levels, 'metrics' => $metrics] = $this->resolved($entry['row']['state'], $idSite);
+        ['levels' => $levels, 'metrics' => $metrics, 'sort' => $sort, 'chart' => $chart] = $this->resolved($entry['row']['state'], $idSite);
         $dimensions = $levels === null ? null : array_map(static fn (array $level): SavedReportDimension => new SavedReportDimension($level['id'], $level['name']), $levels);
-        $report->configureFor($entry['row'], $entry['name'], $entry['category'], $entry['placed'], $entry['order'], $dimensions, $metrics);
+        $report->configureFor($entry['row'], $entry['name'], $entry['category'], $entry['placed'], $entry['order'], $dimensions, $metrics, $sort, $chart);
     }
 
     /**
-     * What a saved state is called on the website: its levels and metrics, read once per request, state and language.
+     * What a saved state is called on the website: its levels and metrics, its sort and chart metric, read once per request, state and language.
      * Matomo creates a report object again for every row of a flat report, so reading the catalogs each time took most
      * of a wide one.
      *
      * @param array<string, string> $state
-     * @return array{levels: list<array{id: string, name: string}>|null, metrics: array<string, array{name: string, unit: string, description: string, goal: bool}>}
+     * @return array{levels: list<array{id: string, name: string}>|null, metrics: array<string, array{name: string, unit: string, description: string, goal: bool}>, sort: string, chart: string}
      *     levels null: the state no longer resolves (the API method says why)
      */
     private function resolved(array $state, int $idSite): array
@@ -213,7 +213,7 @@ final class SavedReports
         return $resolved;
     }
 
-    /** @return array{levels: list<array{id: string, name: string}>|null, metrics: array<string, array{name: string, unit: string, description: string, goal: bool}>} */
+    /** @return array{levels: list<array{id: string, name: string}>|null, metrics: array<string, array{name: string, unit: string, description: string, goal: bool}>, sort: string, chart: string} */
     private function resolve(array $state, int $idSite): array
     {
         // one set of catalogs for every exploration of the request (no catalog reads per exploration)
@@ -254,12 +254,12 @@ final class SavedReports
                     'goal' => $metric->goalKey !== null,
                 ];
             }
-            return ['levels' => $levels, 'metrics' => $metrics];
+            return ['levels' => $levels, 'metrics' => $metrics, 'sort' => $definition->sortColumn, 'chart' => SavedStateDefinition::chartMetric($state, $idSite, $metricCatalog)];
         } catch (ExplorationException $e) {
             // still a report: the API method answers with the reason (Email Reports Pro shows it); any other refusal of
             // the saved state (also SavedReportUnavailable) never breaks Matomo's report and widget lists for the
             // website
-            return ['levels' => null, 'metrics' => []];
+            return ['levels' => null, 'metrics' => [], 'sort' => '', 'chart' => ''];
         }
     }
 }

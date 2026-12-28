@@ -270,14 +270,19 @@ html.fwde-sidepanel-open body {
     }
 }
 
-/* A filter the user changed but left without a usable value: the panel's Apply names what is missing below the row and
-   frames the field (Matomo 6's danger colours, which Matomo 5 does not have) */
+/* A filter the user changed but left without a usable value: the panel's Apply names what is missing below the value (the
+   row's last column) and frames the field (Matomo 6's danger colours, which Matomo 5 does not have). A message about the
+   column or the switch takes the whole row. */
 .fwde-sidepanel .fwde-filters__error {
     grid-column: 1 / -1;
     margin: 0;
     color: var(--fwde-ui-danger, #c0322e);
     font-size: 13px;
     line-height: 1.4;
+}
+
+.fwde-sidepanel .fwde-filters__error--value {
+    grid-column: -2 / -1;
 }
 
 .fwde-page input.fwde-input[aria-invalid="true"] {

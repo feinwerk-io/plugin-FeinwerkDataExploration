@@ -31,8 +31,8 @@ final class StoredCombinations
      * @param (callable(): void)|null $check called after each table read (may throw to end it)
      * @param (callable(list<StoredRow>): list<StoredRow>)|null $first picks the first-level rows to follow
      * @param bool $withShort whether an upper row that the archive holds without a next level counts as a combination
-     * @return array{rows: list<StoredRow>, others: StoredRow|null} the best combinations in their order (equal ones as
-     *         stored), and the first level's "Others" row
+     * @return array{rows: list<StoredRow>, others: StoredRow|null, cut: bool} the best combinations in their order (equal
+     *         ones as stored), the first level's "Others" row, and whether there were more combinations than asked for
      */
     public static function best(iterable $blobs, string $name, int $levels, callable $value, bool $descending, int $keep, ?callable $passes = null, ?callable $bound = null, ?callable $check = null, ?callable $first = null, bool $withShort = false): array
     {
@@ -41,7 +41,10 @@ final class StoredCombinations
         $found = [];
         $worst = null;
         $prefix = $name . '_';
-        $cut = static function (array $found) use ($descending, $keep): array {
+        $more = false;
+        $cut = static function (array $found) use ($descending, $keep, &$more): array {
+            // tables are skipped only after a cut, so this knows of every combination that is left out
+            $more = $more || count($found) > $keep;
             usort($found, static fn (array $a, array $b): int => $descending ? self::compare($b[0], $a[0]) : self::compare($a[0], $b[0]));
             return array_slice($found, 0, $keep);
         };
@@ -78,7 +81,8 @@ final class StoredCombinations
                 $check();
             }
         }
-        return ['rows' => array_column($cut($found), 1), 'others' => $others];
+        $rows = array_column($cut($found), 1);
+        return ['rows' => $rows, 'others' => $others, 'cut' => $more];
     }
 
     /**

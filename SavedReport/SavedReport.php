@@ -12,6 +12,7 @@ namespace Piwik\Plugins\FeinwerkDataExploration\SavedReport;
 use Piwik\Columns\Dimension;
 use Piwik\Common;
 use Piwik\DataTable;
+use Piwik\NumberFormatter;
 use Piwik\Piwik;
 use Piwik\Plugin\Report;
 use Piwik\Plugin\ViewDataTable;
@@ -27,6 +28,7 @@ use Piwik\Plugins\FeinwerkDataExploration\Archive\ArchivedExplorations;
 use Piwik\Plugins\FeinwerkDataExploration\Archive\ArchiveSettings;
 use Piwik\Plugins\FeinwerkDataExploration\Catalog\MetricCatalog;
 use Piwik\Plugins\FeinwerkDataExploration\Definition\ExplorationDefinition;
+use Piwik\Plugins\FeinwerkDataExploration\Engine\ComparisonTitles;
 use Piwik\Plugins\FeinwerkDataExploration\Saved\KpiCardSettings;
 use Piwik\Plugins\FeinwerkDataExploration\Saved\SavedExplorationRules;
 use Piwik\Plugins\FeinwerkDataExploration\Saved\SavedReportTable;
@@ -51,6 +53,10 @@ class SavedReport extends Report
     private array $metricDocs = [];
     /** @var array<string, string> goal metric id => name (Email Reports Pro: Matomo's goal_<id>_* columns) */
     private array $goalMetrics = [];
+    /** the column the exploration's rows are chosen and sorted by, as its definition has it ('' when it no longer resolves) */
+    private string $savedSort = '';
+    /** the metric chosen for the chart on the page ('' without one) */
+    private string $chartMetric = '';
 
     /** set while SavedReports builds instances itself: they must not configure themselves from the request */
     private static bool $building = false;
@@ -97,7 +103,7 @@ class SavedReport extends Report
      *                                               state no longer resolves (the API method says why)
      * @param array<string, array{name: string, unit: string, description: string, goal: bool}> $metrics
      */
-    public function configureFor(array $saved, string $name, string $category, bool $placed, int $order, ?array $dimensions, array $metrics): void
+    public function configureFor(array $saved, string $name, string $category, bool $placed, int $order, ?array $dimensions, array $metrics, string $sort, string $chart): void
     {
         $this->saved = $saved;
         if (KpiCardSettings::isCard($saved['state'] ?? [])) {
@@ -116,6 +122,8 @@ class SavedReport extends Report
         $this->levels = array_slice($dimensions ?? [], 1);
         $this->actionToLoadSubTables = $this->levels !== [] ? 'getSavedReport' : null;
         $this->metrics = array_keys($metrics);
+        $this->savedSort = $sort;
+        $this->chartMetric = $chart;
         $this->processedMetrics = [];
         $types = ['count' => 'number', 'number' => 'number', 'money' => 'money', 'rate' => 'percent', 'seconds' => 'duration_s'];
         $this->metricSemanticTypes = [];
@@ -234,14 +242,85 @@ class SavedReport extends Report
             $table,
             $archived
         );
-        return SavedReportNotes::boxes($built['notes']);
+        $notes = $built['notes'];
+        // a dashboard's period belongs to all of its widgets, and an embedded report has no period to change
+        $withLinks = Common::getRequestVar('widget', 0, 'int') !== 1;
+        foreach ([ComparedWays::NOT_COMPARABLE => 'ComparedTwoWaysNote', ComparedWays::COUNTED_EARLIER => 'ComparedEarlierWayNote'] as $mark => $text) {
+            $marked = $table->getMetadata($mark);
+            if ($marked) {
+                // it speaks of everything compared, in place of the note on the report's own, and names what is counted the
+                // earlier way: the rows below keep their names alone
+                $names = (array) $table->getMetadata(ComparedWays::COUNTED_EARLIER);
+                // a date has a comma of its own
+                $separator = '; ';
+                if (count((array) $table->getMetadata('compareSegments')) > 1) {
+                    $separator = ', ';
+                    $names = array_map(static fn (string $name): string => Piwik::translate('FeinwerkDataExploration_QuotedName', [$name]), $names);
+                }
+                $notes = array_filter($notes, static fn (array $note): bool => $note['type'] !== SavedReportNotes::EARLIER_COUNTING);
+                array_unshift($notes, ['type' => $mark, 'text' => Piwik::translate('FeinwerkDataExploration_' . $text, [implode($separator, $names)])]);
+                $withLinks = false;
+                break;
+            }
+        }
+        return SavedReportNotes::boxes(array_values($notes), $withLinks);
+    }
+
+    /**
+     * The same for compared rows, beside whose values Matomo prints a share also without a total, and the change behind it:
+     * no share there without a total. What stands before the change gets a line of its own (which reads as a space elsewhere),
+     * so the style can leave it out on a phone and keep the change.
+     *
+     * @param callable(array<string, mixed>): array<string, mixed> $real the totals that are some
+     */
+    private function keepRealShares(DataTable $table, callable $real): void
+    {
+        $ofSeries = $table->getMetadata('comparisonTotals');
+        $ofSeries = is_array($ofSeries) ? $ofSeries : [];
+        // by what is compared, not by position: Matomo lists no totals for a period without a visit
+        $compared = static fn (callable $read): string => (string) json_encode(array_map($read, ['compareSegment', 'comparePeriod', 'compareDate']));
+        $totals = [];
+        foreach ($ofSeries as $n => $series) {
+            $ofSeries[$n]['totals'] = $real((array) ($series['totals'] ?? []));
+            $totals[$compared(static fn (string $what): string => (string) ($series[$what] ?? ''))] = $ofSeries[$n]['totals'];
+        }
+        foreach ($table->getRows() as $row) {
+            $comparisons = $row->getComparisons();
+            foreach ($comparisons ? array_values($comparisons->getRows()) : [] as $n => $one) {
+                $own = $totals[$compared(static fn (string $what): string => (string) $one->getMetadata($what))] ?? [];
+                // Matomo's tooltips read them by the position of the compared row
+                $ofSeries[$n] = ['totals' => $own] + ($ofSeries[$n] ?? []);
+                foreach (array_keys($this->metricNames) as $metric) {
+                    $total = $own[$metric] ?? null;
+                    $value = $one->getColumn($metric);
+                    $share = is_numeric($total) && is_numeric($value) ? NumberFormatter::getInstance()->formatPercent(Piwik::getPercentageSafe($value, $total, 1), 1) : '';
+                    $one->setMetadata($metric . '_row_percentage', $share . "\n");
+                    // in Matomo's view with the shares in place of the numbers, the number stands beside the change
+                    $one->setMetadata('html_column_' . $metric . '_suffix', "\n");
+                }
+            }
+        }
+        $table->setMetadata('comparisonTotals', $ofSeries);
+    }
+
+    /** The name of the exploration's own segment, which Matomo's segment list does not show here, as HTML; '' without one. */
+    private function segmentLine(): string
+    {
+        $segment = trim((string) ($this->saved['segment'] ?? ''));
+        if ($segment === '') {
+            return '';
+        }
+        // Matomo keeps the name escaped; without one the definition stands there, which can be encoded as in a link
+        $name = ComparisonTitles::segment(Common::getRequestVar('idSite', 0, 'int'), $segment);
+        $name = $name === $segment ? rawurldecode($segment) : (string) Common::unsanitizeInputValue($name);
+        return '<div class="fwde-report-segment">' . htmlspecialchars(Piwik::translate('FeinwerkDataExploration_SavedReportSegment', [$name]), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . '</div>';
     }
 
     /**
      * The notes of this report for a first-level table it answered (SavedReportNotes::build), with its metric names.
      *
      * @param ArchivedExploration|null $archived the exploration's archive when known; looked up when not given
-     * @return array{source: string, notes: list<array<string, mixed>>}
+     * @return array{source: string, notes: list<array<string, mixed>>, asOf?: string}
      */
     public function notesFor(int $idSite, string $period, string $date, DataTable $table, ?ArchivedExploration $archived = null): array
     {
@@ -368,6 +447,42 @@ class SavedReport extends Report
         return HtmlTable::ID;
     }
 
+    /**
+     * URLs that all share a host: the table shows their paths and names the host once in the heading, with the whole URL
+     * on hover. Whether they share one is judged on the whole table, before a search and the rows per page, so the
+     * heading stays the same on every page of it; the paths come last, so search, sorting and the rows' segments read the
+     * whole URL. Not in the flat view, whose rows join several dimensions, nor in a chart, which has no heading.
+     */
+    private function showPaths(ViewDataTable $view): void
+    {
+        $dimensionOf = fn (DataTable $table): ?Dimension => [$this->dimension, ...$this->levels][max(1, (int) $table->getMetadata(SavedReportTable::LEVEL)) - 1] ?? null;
+        $host = null;
+        $view->config->filters[] = [static function (DataTable\DataTableInterface $table) use (&$host, $dimensionOf, $view): void {
+            // the request's flat view is known only now (as Matomo's own table asks for it)
+            $flat = $view->requestConfig->flat || Common::getRequestVar('flat', 0, 'int') === 1;
+            $dimension = $table instanceof DataTable && !$flat ? $dimensionOf($table) : null;
+            if ($dimension instanceof SavedReportDimension && $dimension->hasUrls()) {
+                $noValue = [Piwik::translate('FeinwerkDataExploration_NotDefined', [$dimension->getName()]), Piwik::translate('General_Others')];
+                $host = SharedHost::of(array_diff(array_map('strval', $table->getColumn('label')), $noValue));
+            }
+        }, [], true];
+        $view->config->filters[] = static function (DataTable\DataTableInterface $table) use (&$host, $dimensionOf, $view): void {
+            if ($host === null || !$table instanceof DataTable) {
+                return;
+            }
+            foreach ($table->getRows() as $row) {
+                $url = (string) $row->getColumn('label');
+                $path = SharedHost::without($url, $host);
+                if ($path !== $url) {
+                    $row->setColumn('label', $path);
+                    $row->setMetadata('fwde_url', $url);
+                }
+            }
+            $view->config->tooltip_metadata_name = 'fwde_url';
+            $view->config->addTranslation('label', $dimensionOf($table)->getName() . ' (' . $host . ')');
+        };
+    }
+
     public function configureView(ViewDataTable $view)
     {
         if ($this->saved === null) {
@@ -390,18 +505,26 @@ class SavedReport extends Report
             // an expanded row is a table of its own in this report: the notes stand once, above the first level
             $first = !$table instanceof DataTable || (int) $table->getMetadata(SavedReportTable::LEVEL) <= 1;
             [$header, $footer] = $table instanceof DataTable ? $this->notes($view, $table, $archived, $first) : ['', ''];
+            $segment = $first ? $this->segmentLine() : '';
+            if ($segment !== '') {
+                $view->config->show_header_message = $segment;
+            }
             if ($header !== '') {
                 // an empty report: the boxes say why, in place of Matomo's "There is no data for this report." (a search
                 // without a match is another matter: Matomo's line stays)
                 if ($table->getRowsCount() === 0 && (string) $view->requestConfig->filter_pattern === '') {
                     $view->config->no_data_message = $header;
                 } else {
-                    $view->config->show_header_message = $header;
+                    $view->config->show_header_message = $segment . $header;
                 }
             }
             if ($footer !== '') {
                 $view->config->show_footer_message = $footer;
             }
+        };
+        // the row's visits log: the exploration's segment, where a row's own cannot be joined with it
+        $view->config->filters[] = function (DataTable\DataTableInterface $table) use ($view): void {
+            $view->config->segmented_visitor_log_segment_suffix = $table instanceof DataTable ? (string) $table->getMetadata(SavedReportTable::LOG_SEGMENT) : '';
         };
         // a dashboard widget (widget=1) has a header with the name: no second title; the report's own menu page keeps
         // its title and Matomo's card, and so does Matomo 6's Widgetize embed of the container, whose child draws its
@@ -417,11 +540,16 @@ class SavedReport extends Report
         // visitors, visits by page) for a total of 0: "0%" beside every value. A report that leaves rows out has no total
         // at all: what its rows add up to would make each share too large.
         $view->config->filters[] = function (DataTable\DataTableInterface $table): void {
-            $totals = $table instanceof DataTable ? $table->getMetadata('totals') : null;
-            if ($table instanceof DataTable && is_array($totals)) {
-                $table->setMetadata('totals', $table->getMetadata(SavedReportTable::ROWS_LEFT_OUT) ? []
-                    : array_filter($totals, static fn ($total): bool => $total !== null && $total !== false));
+            if (!$table instanceof DataTable) {
+                return;
             }
+            $real = static fn (array $totals): array => $table->getMetadata(SavedReportTable::ROWS_LEFT_OUT) ? []
+                : array_filter($totals, static fn ($total): bool => $total !== null && $total !== false);
+            $totals = $table->getMetadata('totals');
+            if (is_array($totals)) {
+                $table->setMetadata('totals', $real($totals));
+            }
+            $this->keepRealShares($table, $real);
         };
         // an expanded row: Matomo loads its sub table from this same report and shows it as a table with a header of
         // its own, which named the first dimension on every level; the API's table says its level
@@ -432,6 +560,21 @@ class SavedReport extends Report
                 $view->config->addTranslation('label', $dimension->getName());
             }
         };
+        if ($view instanceof HtmlTable) {
+            $this->showPaths($view);
+            $view->config->filters[] = static function (DataTable\DataTableInterface $table): void {
+                if ($table instanceof DataTable) {
+                    ComparedWays::shortNames($table);
+                }
+            };
+        }
+        if ($view instanceof HtmlTable && $view::getViewDataTableId() === HtmlTable::ID) {
+            $view->config->filters[] = function (DataTable\DataTableInterface $table): void {
+                if ($table instanceof DataTable) {
+                    ComparedWays::showDashes($table, array_keys($this->metricNames));
+                }
+            };
+        }
         // Matomo's flat view puts each level in a column named by its dimension (FeinwerkDataExploration_<id>) and titles
         // only Matomo's own registered dimensions; without these, the levels' titles stayed empty or alike
         foreach (array_filter(array_merge([$this->dimension], $this->levels)) as $dimension) {
@@ -444,13 +587,14 @@ class SavedReport extends Report
         $state = $this->saved['state'];
         // bars and the donut show the metric chosen for the chart on the page, as the page's chart does (a metric the
         // exploration no longer has is ignored there too); the chart's own metric picker still changes it
-        $chartMetric = (string) ($state['fwdeChart'] ?? '');
-        if (($view instanceof Bar || $view instanceof Pie) && isset($this->metricNames[$chartMetric])) {
-            $view->config->columns_to_display = ['label', $chartMetric];
+        if (($view instanceof Bar || $view instanceof Pie) && isset($this->metricNames[$this->chartMetric])) {
+            $view->config->columns_to_display = ['label', $this->chartMetric];
         }
-        $sort = (string) ($state['fwdeSort'] ?? '');
+        // the sort its rows were chosen by; a KPI card has one metric only, which need not be that one
+        $isLabel = in_array($this->savedSort, ExplorationDefinition::LABEL_COLUMNS, true);
+        $sort = $isLabel || isset($this->metricNames[$this->savedSort]) ? $this->savedSort : (string) array_key_first($this->metricNames);
         if ($sort !== '') {
-            $view->requestConfig->filter_sort_column = in_array($sort, ExplorationDefinition::LABEL_COLUMNS, true) ? 'label' : $sort;
+            $view->requestConfig->filter_sort_column = $isLabel ? 'label' : $sort;
             $view->requestConfig->filter_sort_order = ($state['fwdeOrder'] ?? '') === 'asc' ? 'asc' : 'desc';
         }
     }

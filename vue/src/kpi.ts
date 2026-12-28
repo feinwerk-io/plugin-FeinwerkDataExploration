@@ -11,6 +11,8 @@ export interface KpiCardData {
   metricName: string;
   unit: string;
   value: number|null;
+  /** days of the period lack raw data: they are missing in the number */
+  valueNote: string|null;
   /** the period includes today: the number so far, until the time (HH:MM, website's timezone) */
   partial: boolean;
   until: string|null;
@@ -102,6 +104,10 @@ export function comparisonLabel(card: KpiCardData, translate: Translate): string
     return '';
   }
   const { kind, period, used } = comparison;
+  if (period === 'range') {
+    const days = (Date.parse(card.lastDay) - Date.parse(card.firstDay)) / 86400000 + 1;
+    return translate('FeinwerkDataExploration_KpiVsDaysBefore', days);
+  }
   if (period === 'day' && kind === 'weekday') {
     return translate('FeinwerkDataExploration_KpiVsWeekday', translate(weekdayKey(card.lastDay)));
   }
@@ -109,14 +115,18 @@ export function comparisonLabel(card: KpiCardData, translate: Translate): string
     if (period === 'day') {
       return translate(AVERAGE_DAY_KEYS[weekdayKey(card.lastDay).slice(-1)], used);
     }
-    return translate(period === 'week'
-      ? 'FeinwerkDataExploration_KpiVsAverageWeeks'
-      : 'FeinwerkDataExploration_KpiVsAverageMonths', used);
+    const averages: Record<string, string> = {
+      week: 'FeinwerkDataExploration_KpiVsAverageWeeks',
+      month: 'FeinwerkDataExploration_KpiVsAverageMonths',
+      year: 'FeinwerkDataExploration_KpiVsAverageYears',
+    };
+    return translate(averages[period] || averages.month, used);
   }
   const keys: Record<string, string> = {
     day: 'FeinwerkDataExploration_KpiVsPreviousDay',
     week: 'FeinwerkDataExploration_KpiVsPreviousWeek',
     month: 'FeinwerkDataExploration_KpiVsPreviousMonth',
+    year: 'FeinwerkDataExploration_KpiVsPreviousYear',
   };
   return translate(keys[period] || keys.day);
 }

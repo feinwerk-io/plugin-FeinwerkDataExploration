@@ -9,7 +9,9 @@
 
 namespace Piwik\Plugins\FeinwerkDataExploration\Engine;
 
+use Piwik\Container\StaticContainer;
 use Piwik\Piwik;
+use Piwik\Plugins\FeinwerkDataExploration\Fast\FastSources;
 use Piwik\Plugins\FeinwerkDataExploration\SystemSettings;
 
 /**
@@ -31,7 +33,7 @@ final class LimitsProvider
          */
         Piwik::postEvent(self::EVENT, [&$limits]);
 
-        return $limits instanceof Limits ? $limits : new Limits();
+        return ($limits instanceof Limits ? $limits : new Limits())->withFastData(StaticContainer::get(FastSources::class)->exist());
     }
 
     private static function fromSettings(): Limits
@@ -47,7 +49,8 @@ final class LimitsProvider
                 maxVisits: (int) $settings->maxVisits->getValue(),
                 useReader: (bool) $settings->useReader->getValue(),
                 longPeriodVisits: (int) $settings->longPeriodVisits->getValue(),
-                archiveVisits: (int) $settings->archiveVisits->getValue()
+                archiveVisits: (int) $settings->archiveVisits->getValue(),
+                maxHits: $settings->maxHits === null ? (new Limits())->maxHits : (int) $settings->maxHits->getValue()
             );
         } catch (\Throwable $e) {
             return new Limits();

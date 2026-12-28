@@ -23,6 +23,9 @@ use Piwik\Site;
  * or month the period cuts, or one whose own archive lacks days Matomo has archived since, is added up from its days. A
  * point whose days the archive lacks has no value, and neither has a row that is not among the rows an archive keeps
  * (it is part of "Others" there). Only stored archives are read, none is built.
+ *
+ * Days stored as they were counted before whole visits counted (KeptDays) are points too, but no point adds up both ways: it
+ * has the days of the way that has more of them, and says so where that is the earlier one.
  */
 final class ArchivedTrend
 {
@@ -78,23 +81,39 @@ final class ArchivedTrend
      * @param list<string> $answered the metrics the archive answers for the period
      * @param int $lines the number of rows
      * @param string|null $today null: the website's today
-     * @return array{unit: string, points: int, missing: int, cut: int, rows: list<array<string, int|float|string|null>>}
+     * @param KeptPeriod|null $kept the days kept in the earlier way of counting when they answered the period: the rows come
+     *                              from there
+     * @return array{unit: string, points: int, missing: int, cut: int, changed: string|null, rows: list<array<string, int|float|string|bool|null>>}
+     *         changed: the first day counted the new way after the last one counted the earlier way, null unless the
+     *         points have both
      */
-    public function read(ArchivedExploration $exploration, string $period, string $date, array $source, ExplorationDefinition $shown, array $answered, int $lines, ?string $today = null): array
+    public function read(ArchivedExploration $exploration, string $period, string $date, array $source, ExplorationDefinition $shown, array $answered, int $lines, ?string $today = null, ?KeptPeriod $kept = null): array
     {
         $today ??= Date::factoryInTimezone('today', Site::getTimezoneFor($exploration->idSite))->toString();
         [$fromPeriod, $fromDate, $segment] = $source;
         [$first, $last] = ArchivedReportReader::days($exploration->idSite, $period, $date);
         [$unit, $points] = self::points($first, $last, $today);
         if ($points === []) {
-            return ['unit' => $unit, 'points' => 0, 'missing' => 0, 'cut' => 0, 'rows' => []];
+            return ['unit' => $unit, 'points' => 0, 'missing' => 0, 'cut' => 0, 'changed' => null, 'rows' => []];
         }
-        $rows = (new CombinationReader($this->catalog))->best($exploration, $fromPeriod, $fromDate, $segment, $shown, $lines);
-        $archived = $this->reader->archivedDays($exploration, $points[0]['time'], min($last, $today), $segment, false);
-        $own = $unit === 'day' ? [] : $this->ownDays($exploration, $unit, $points[0]['time'], min($last, $today), $segment);
+        $rows = $kept !== null ? $kept->combinations($this->catalog)->best($kept->exploration, $fromPeriod, $fromDate, $segment, $shown, $lines)
+            : (new CombinationReader($this->catalog))->best($exploration, $fromPeriod, $fromDate, $segment, $shown, $lines);
+        $new = $this->storedDays($exploration, $unit, $points[0]['time'], min($last, $today), $segment);
+        // the earlier way can have something to show only where a day with visits, or a whole week or month (Matomo may have
+        // deleted the reports of its days), is not stored in the new way
+        $isShort = $kept !== null || $new['missing'] !== []
+            || array_filter($points, static fn (array $point): bool => $point['reads'][0][0] !== 'day'
+                && ($new['own'][$point['time']] ?? 0) <= self::daysBetween($point['time'], min($point['until'], $today))) !== [];
+        $earlier = $isShort ? $exploration->earlier() : null;
+        $old = $earlier === null ? ['markers' => [], 'missing' => [], 'own' => []] : $this->storedDays($earlier, $unit, $points[0]['time'], min($last, $today), $segment);
 
         $values = [];
         $cut = [];
+        $isEarlier = [];
+        $isQuiet = [];
+        $leavesOut = [];
+        $newDays = [];
+        $oldDays = [];
         $missing = 0;
         $dayReads = 0;
         // the newest first: if the days to read run out, the oldest points stay without a value
@@ -103,20 +122,41 @@ final class ArchivedTrend
                 continue;
             }
             $days = self::days($point['time'], min($point['until'], $today));
-            $lacking = array_values(array_intersect($days, $archived['missing']));
+            $stored = self::storedOf($days, $new['markers']);
+            $storedEarlier = self::storedOf($days, $old['markers']);
+            [$of, $from] = [$exploration, $new];
+            // a week or month cut by the end of the period has only its days up to there, not those its own sum holds
+            $isWhole = $point['reads'][0][0] !== 'day';
+            $newCount = (int) max(count($stored), $isWhole ? $new['own'][$point['time']] ?? 0 : 0);
+            $keptCount = (int) max(count($storedEarlier), $isWhole ? $old['own'][$point['time']] ?? 0 : 0);
+            $isQuiet[$n] = $newCount === 0 && $keptCount === 0;
+            if ($earlier !== null && KeptDays::areShown($newCount, $keptCount)) {
+                [$of, $from] = [$earlier, $old];
+                $isEarlier[$n] = true;
+                $oldDays = array_merge($oldDays, $storedEarlier === [] ? [$point['time']] : $storedEarlier);
+                // the days counted the new way alone do not go into this sum, and they are no gap either
+                $lacking = array_values(array_diff(array_intersect($days, $from['missing']), $stored));
+                $leavesOut[$n] = array_diff($stored, $storedEarlier) !== [];
+                $stored = $storedEarlier;
+            } else {
+                // days stored only in the earlier way do not go into this sum, and they are no gap: the point is incomplete
+                $left = array_values(array_diff($storedEarlier, $stored));
+                $leavesOut[$n] = $left !== [];
+                $oldDays = array_merge($oldDays, $left);
+                $newDays = array_merge($newDays, $newCount > 0 && $stored === [] ? [$point['time']] : $stored);
+                $lacking = array_values(array_diff(array_intersect($days, $from['missing']), $storedEarlier));
+            }
             if ($lacking === [$today]) {
                 // today is archived later: the point has its days so far, a point of today alone no value yet
-                array_pop($days);
-                if ($days === []) {
+                if ($days === [$today]) {
                     continue;
                 }
             } elseif ($lacking !== []) {
                 $missing++;
                 continue;
             }
-            $stored = array_values(array_filter($days, static fn (string $day): bool => ($archived['markers'][$day] ?? 0) > 0));
             $reads = $point['reads'];
-            if ($reads[0][0] === 'day' || ($own[$point['time']] ?? 0) < count($stored)) {
+            if ($reads[0][0] === 'day' || ($from['own'][$point['time']] ?? 0) < count($stored)) {
                 $reads = self::dayReads($stored);
                 $dayReads += $unit === 'day' ? 0 : count($reads);
                 if ($dayReads > self::MAX_DAY_READS) {
@@ -124,9 +164,28 @@ final class ArchivedTrend
                     continue;
                 }
             }
-            [$values[$n], $cut[$n]] = $this->columnsOf($exploration, $reads, $segment, $rows);
+            [$values[$n], $cut[$n]] = $this->columnsOf($of, $reads, $segment, $rows);
         }
 
+        // a point without a visit belongs to the ones beside it, also where those have no value: to the earlier way where one of
+        // them does
+        $isQuietEarlier = [];
+        $past = array_keys($isQuiet);
+        foreach ([$past, array_reverse($past)] as $inOrder) {
+            $isBeside = false;
+            foreach ($inOrder as $n) {
+                if (!$isQuiet[$n]) {
+                    $isBeside = !empty($isEarlier[$n]);
+                } elseif ($isBeside) {
+                    $isQuietEarlier[$n] = true;
+                }
+            }
+        }
+        // a page or event in none of the points counted the earlier way: they say nothing about it, so no value there instead
+        // of "no visits"; its line begins where it is counted. The visits are the same in both ways: a browser or a country
+        // without a row had none
+        $isOfActions = $isEarlier !== [] && $this->catalog->hasActionDimension($exploration->idSite, $exploration->definition->dimensionIds);
+        $countedEarlier = array_fill_keys(array_merge(...array_map('array_keys', array_values(array_intersect_key($values, $isEarlier)))), true);
         $out = [];
         foreach ($rows as $line => $row) {
             $labels = [];
@@ -136,15 +195,56 @@ final class ArchivedTrend
             }
             foreach ($points as $n => $point) {
                 $cells = $labels + ['time' => $point['time'], 'until' => $point['until']];
+                $isUnknown = !isset($values[$n]) || isset($cut[$n][$row->key()])
+                    || ($isOfActions && (!empty($isEarlier[$n]) || !empty($isQuietEarlier[$n])) && !isset($countedEarlier[$row->key()]));
                 foreach ($answered as $metric) {
                     $columns = $values[$n][$row->key()] ?? null;
-                    $cells[$metric] = !isset($values[$n]) || isset($cut[$n][$row->key()]) ? null
+                    $cells[$metric] = $isUnknown ? null
                         : Explorer::metricValue($metric, $columns === null ? null : StoredMetrics::value($metric, $columns, $unit === 'day'));
                 }
-                $out[] = $cells + ['fwde_line' => $line];
+                $isPartial = $unit !== 'day' && ($point['reads'][0][0] !== $unit || $point['until'] >= $today || !empty($leavesOut[$n]));
+                // as getTrend: a week still to come has no figures that could lack days
+                $hasValue = array_filter(array_intersect_key($cells, array_flip($answered)), static fn ($value): bool => $value !== null) !== [];
+                $out[] = $cells + ['fwde_line' => $line] + ($isPartial && $hasValue ? ['fwde_partial' => true] : [])
+                    + (isset($values[$n]) && (!empty($isEarlier[$n]) || !empty($isQuietEarlier[$n])) ? ['fwde_earlier' => true] : []);
             }
         }
-        return ['unit' => $unit, 'points' => count($points), 'missing' => $missing, 'cut' => count(array_filter($cut)), 'rows' => $out];
+        return ['unit' => $unit, 'points' => count($points), 'missing' => $missing, 'cut' => count(array_filter($cut)),
+            'changed' => self::changedOn($newDays, $oldDays), 'rows' => $out];
+    }
+
+    /**
+     * The first day counted the new way after the last one that is stored in the earlier way alone.
+     *
+     * @param list<string> $new days stored in the new way
+     * @param list<string> $old days stored in the earlier way alone
+     */
+    private static function changedOn(array $new, array $old): ?string
+    {
+        $after = $old === [] ? [] : array_filter($new, static fn (string $day): bool => $day > max($old));
+        return $after === [] ? null : min($after);
+    }
+
+    /**
+     * What the archives hold of an exploration's records: per day, and per week or month the number of days in its own sum.
+     *
+     * @return array{markers: array<string, float>, missing: list<string>, own: array<string, float>}
+     */
+    private function storedDays(ArchivedExploration $exploration, string $unit, string $first, string $last, string $segment): array
+    {
+        $days = $this->reader->archivedDays($exploration, $first, $last, $segment, false);
+        return ['markers' => $days['markers'], 'missing' => $days['missing'],
+            'own' => $unit === 'day' ? [] : $this->ownDays($exploration, $unit, $first, $last, $segment)];
+    }
+
+    /**
+     * @param list<string> $days
+     * @param array<string, float> $markers
+     * @return list<string> the days with a record
+     */
+    private static function storedOf(array $days, array $markers): array
+    {
+        return array_values(array_filter($days, static fn (string $day): bool => ($markers[$day] ?? 0) > 0));
     }
 
     /**

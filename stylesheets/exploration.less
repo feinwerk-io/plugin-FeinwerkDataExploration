@@ -199,10 +199,6 @@
   line-height: 1.4;
 }
 
-.fwde-picker__slot + .fwde-picker__slot {
-  margin-top: 12px;
-}
-
 // Materialize colours a focused button teal (button:focus, after a click); the picker keeps its own colours
 .fwde-picker__current:focus {
   background: @theme-color-background-base;
@@ -234,6 +230,135 @@
   border: 1px solid @theme-color-border;
   border-radius: 4px;
   background: @theme-color-background-tinyContrast;
+}
+
+// The row dimensions as one ordered list: name (opens the list to replace it), up, down, remove
+
+.fwde-page .fwde-dimlist__items {
+  margin: 0 0 8px;
+  padding: 0;
+  border: 1px solid @theme-color-border;
+  border-radius: 4px;
+  background: @theme-color-background-base;
+  list-style: none;
+}
+
+.fwde-page .fwde-dimlist__item {
+  margin: 0;
+  list-style: none;
+
+  + .fwde-dimlist__item {
+    border-top: 1px solid @theme-color-border;
+  }
+
+  + .fwde-dimlist__item--fast {
+    border-top: 0;
+  }
+
+  .fwde-picker__panel {
+    margin: 0 6px 6px;
+  }
+}
+
+// the line above the first dimension only fast data answers, in place of the one between two dimensions
+.fwde-dimlist__fast {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 1px 0;
+  color: @theme-color-text-light;
+  font-size: 12px;
+  line-height: 1.4;
+
+  &::before,
+  &::after {
+    flex: 1 1 0;
+    min-width: 10px;
+    border-top: 1px solid @theme-color-border;
+    content: "";
+  }
+
+  &::before {
+    flex: none;
+  }
+}
+
+.fwde-dimlist__row {
+  display: flex;
+  align-items: center;
+  padding-right: 4px;
+}
+
+.fwde-page .fwde-dimlist__name {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 34px;
+  padding: 6px 10px;
+  overflow: hidden;
+  border: 0;
+  background: transparent;
+  color: @theme-color-text;
+  font-family: inherit;
+  font-size: 14px;
+  line-height: 1.4;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+
+  &:hover,
+  &[aria-expanded="true"] {
+    text-decoration: underline;
+  }
+
+  // no pointer to find out with: the line shows that the name opens a list
+  @media (hover: none) {
+    text-decoration: underline;
+  }
+}
+
+.fwde-page .fwde-dimlist__replace {
+  margin: 0 0 6px;
+  color: @theme-color-text-light;
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.fwde-page .fwde-dimlist__button {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: @theme-color-text-light;
+  font: inherit;
+  font-size: 12px;
+  line-height: 28px;
+  cursor: pointer;
+
+  &:hover:not(:disabled) {
+    background: @theme-color-background-lowContrast;
+    color: @theme-color-text;
+  }
+
+  &:disabled {
+    opacity: 0.35;
+    cursor: default;
+  }
+}
+
+.fwde-page .fwde-dimlist__remove {
+  font-size: 16px;
+}
+
+.fwde-page .fwde-dimlist__name,
+.fwde-page .fwde-dimlist__button {
+  &:focus-visible {
+    outline: 2px solid @fwde-focus-ring;
+    outline-offset: -2px;
+  }
 }
 
 // "None" as Matomo's outlined button (recognisable as a button), in normal letters like the entries below it
@@ -382,8 +507,13 @@
   white-space: nowrap;
   cursor: pointer;
 
-  &:hover {
+  &:hover:not(:disabled) {
     background: @theme-color-background-lowContrast;
+  }
+
+  &:disabled {
+    opacity: 0.5;
+    cursor: default;
   }
 
   &:focus-visible {
@@ -687,8 +817,31 @@
   }
 }
 
+// the question whether to delete takes the line below the name, with its buttons at the end, on a phone below it
+.fwde-manage__controls--asks {
+  flex: 1 1 100%;
+  flex-wrap: nowrap;
+  justify-content: flex-end;
+
+  .fwde-manage__confirm {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+}
+
+@media (max-width: 600px) {
+  .fwde-manage__controls--asks {
+    flex-wrap: wrap;
+
+    .fwde-manage__confirm {
+      flex-basis: 100%;
+    }
+  }
+}
+
 .fwde-manage__confirm-buttons {
   display: inline-flex;
+  flex: none;
   gap: 6px;
 }
 
@@ -783,10 +936,12 @@
 }
 
 // a focus on it is put there by the page once its link is gone, for the keyboard to go on from
+.fwde-table__footer:focus:not(:focus-visible),
 .fwde-table__few-note:focus:not(:focus-visible) {
   outline: none;
 }
 
+.fwde-table__footer:focus-visible,
 .fwde-table__few-note:focus-visible {
   outline: 2px solid @fwde-focus-ring;
   outline-offset: 2px;
@@ -913,6 +1068,13 @@
     padding: 0 4px;
     font-size: 13px;
   }
+}
+
+// the second half of a sentence that begins with the number of rows
+.fwde-rowlimit--after {
+  align-items: baseline;
+  margin-left: 0;
+  vertical-align: baseline;
 }
 
 .fwde-menu,
@@ -1440,6 +1602,13 @@
   white-space: normal;
 }
 
+// four and five dimensions share a column in wider tables too, where their own columns would push the numbers out of view:
+// room for two or three lines a row, however many number columns there are
+.fwde-table table.fwde-table__table--crowded td.fwde-table__joined,
+.fwde-table table.fwde-table__table--crowded th.fwde-table__joined {
+  min-width: 280px;
+}
+
 // a button centres its text: a dimension heading's lines (the host, the joined column's second line) start at the left
 // like the values below
 .fwde-table th.fwde-table__dimension .fwde-table__sort {
@@ -1457,6 +1626,36 @@
   text-align: right;
 }
 
+// a table that still scrolls sideways lets the headings of its number columns take several lines, of about two words each:
+// as wide as the text up to 8.5em, and as its longest word where that is wider (a cell alone would shrink to one word a line)
+.fwde-table table.fwde-table__table--wraps:not(.fwde-table__table--joined) thead th.fwde-table__number .fwde-table__sort,
+.fwde-pivot table.fwde-table__table--wraps:not(.fwde-table__table--joined) thead th.fwde-table__number > span,
+.fwde-table table.fwde-table__table--wraps:not(.fwde-table__table--joined) .fwde-compare__segment,
+.fwde-table table.fwde-table__table--wraps:not(.fwde-table__table--joined) .fwde-compare__period {
+  // the cell itself stays on one line: a compared column's dot beside its name
+  white-space: normal;
+  width: max-content;
+  min-width: min-content;
+  max-width: 8.5em;
+  text-align: right;
+}
+
+// the metric's name above its compared columns goes with their width
+.fwde-table table.fwde-table__table--wraps:not(.fwde-table__table--joined) thead th.fwde-compare__group:not(.fwde-pivot__group),
+.fwde-table table.fwde-table__table--wraps:not(.fwde-table__table--joined) thead th.fwde-compare__group:not(.fwde-pivot__group) .fwde-table__sort {
+  white-space: normal;
+}
+
+.fwde-pivot table.fwde-table__table--wraps:not(.fwde-table__table--joined) thead th.fwde-table__number > span,
+.fwde-table table.fwde-table__table--wraps:not(.fwde-table__table--joined) .fwde-compare__segment {
+  display: inline-block;
+  vertical-align: top;
+}
+
+.fwde-table table.fwde-table__table--wraps:not(.fwde-table__table--joined) .fwde-compare__period {
+  margin-left: auto;
+}
+
 .fwde-table td.fwde-table__joined .fwde-ellipsis,
 .fwde-table td.fwde-table__joined .fwde-fullvalue {
   display: inline;
@@ -1464,8 +1663,20 @@
 
 .fwde-table td.fwde-table__joined .fwde-ellipsis--long {
   display: inline-flex;
+  // as wide as its text: the least width of a long value left a gap after one that is hardly longer than a short one
+  // ("Vereinigtes Königreich ·      Neuer Besucher"); the cell keeps that width instead
+  min-width: 0;
   max-width: 100%;
   vertical-align: top;
+}
+
+// the least width of a long value and the cell's padding; four and five dimensions have more anyway
+.fwde-table table.fwde-table__table:not(.fwde-table__table--crowded) td.fwde-table__joined:has(.fwde-ellipsis--long) {
+  min-width: 13.5em;
+
+  @media (max-width: 600px) {
+    min-width: 8.5em;
+  }
 }
 
 .fwde-table td.fwde-table__joined .fwde-table__glue {
@@ -1696,6 +1907,9 @@
 }
 
 .fwde-chart__metric {
+  // on a phone the select shrinks with the card instead of running past it
+  min-width: 0;
+  max-width: 100%;
   margin: 0;
 
   .fwde-select {
@@ -1735,9 +1949,20 @@
   font-size: 11px;
 }
 
-.fwde-chart__category {
+.fwde-chart__category,
+.fwde-chart__category-more {
   fill: @theme-color-text;
   font-size: 13px;
+  // the lines of the plot never run through a label
+  stroke: @theme-color-background-contrast;
+  stroke-width: 4px;
+  stroke-linejoin: round;
+  paint-order: stroke;
+}
+
+// the other dimensions below the first one, as in the joined column of the table
+.fwde-chart__category-more {
+  fill: @theme-color-text-light;
 }
 
 .fwde-chart__value {
@@ -1760,6 +1985,23 @@
 // a compared period other than the page's
 .fwde-chart__line--dashed {
   stroke-dasharray: 6 4;
+}
+
+// to a week or month that is not complete: dots, so it differs from a compared period's dashes
+.fwde-chart__line--partial {
+  stroke-dasharray: 1 5;
+  stroke-width: 2;
+}
+
+// where an archived trend changes to the new way of counting: a thin line with its date above the plot
+.fwde-chart__change line {
+  stroke: @theme-color-text-light;
+  stroke-width: 1;
+}
+
+.fwde-chart__change text {
+  fill: @theme-color-text-light;
+  font-size: 11px;
 }
 
 .fwde-chart__point {
@@ -1929,11 +2171,39 @@
   color: inherit;
   font: inherit;
   font-weight: bold;
+  text-align: left;
   text-decoration: underline;
+  // names of dimensions and segments can be long
+  overflow-wrap: anywhere;
+  white-space: normal;
   cursor: pointer;
 
   &:focus-visible {
     outline: 2px solid @fwde-focus-ring;
+    outline-offset: 2px;
+  }
+
+  &[aria-disabled="true"] {
+    font-weight: normal;
+    text-decoration: none;
+    cursor: default;
+  }
+}
+
+// ... in the middle of its sentence: the days it leads to
+.fwde-alert-link--named {
+  margin-left: 0;
+}
+
+// less than was asked for (a shorter period, fewer dimensions), and the same again: a line each under the message
+.fwde-shorter,
+.fwde-without {
+  display: block;
+  margin: 6px 0;
+  text-align: left;
+
+  + .fwde-retry {
+    margin-left: 0;
   }
 }
 
@@ -1946,8 +2216,29 @@
   }
 }
 
-// the archived result's notes in one box: a list when there are several, plain text for one
-.fwde-page ul.fwde-archived-notes__list {
+// the name of a saved exploration's own segment, above its report
+.fwde-report-segment {
+  margin-bottom: 8px;
+  color: @theme-color-text-light;
+  overflow-wrap: anywhere;
+}
+
+// where a note leads to, on a line below its text
+.fwde-period-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  margin-top: 6px;
+
+  .fwde-alert-link {
+    min-height: 24px;
+    margin-left: 0;
+  }
+}
+
+// the archived result's notes in one box (plain text for one), and the compared columns that failed
+.fwde-page ul.fwde-archived-notes__list,
+.fwde-page ul.fwde-failed__list {
   margin: 0;
   padding-left: 1.25em;
 
@@ -1967,6 +2258,43 @@
   > li {
     list-style-type: none;
   }
+}
+
+// a link that takes a line of its own starts where the text does
+.fwde-shorter,
+.fwde-without,
+.fwde-failed .fwde-alert-link {
+  margin-left: 0;
+}
+
+.fwde-failed {
+  overflow-wrap: anywhere;
+
+  // below the lines, one button for all of them
+  .fwde-retry-all {
+    display: block;
+    margin: 6px 0 0;
+  }
+}
+
+.fwde-failed__message {
+  margin-bottom: 4px;
+}
+
+.fwde-failed__group + .fwde-failed__group {
+  margin-top: 8px;
+}
+
+// not to be read as a part of the name before it
+.fwde-failed__state {
+  margin-left: 4px;
+  font-style: italic;
+}
+
+// the button before it is out of sight while its column is asked for: the focus shows here
+.fwde-retry-column:focus-visible + .fwde-failed__state {
+  outline: 2px solid @fwde-focus-ring;
+  outline-offset: 2px;
 }
 
 // Row menu: the last table column, the list placed over the page
@@ -2049,11 +2377,13 @@
   text-overflow: ellipsis;
 }
 
+// thumbs and links are 24 px high for a finger; the negative margin keeps the row as low as its text
 .fwde-feedback__thumb {
   display: inline-flex;
   flex: none;
   align-items: center;
-  padding: 1px 4px;
+  margin: -3px -2px;
+  padding: 4px;
   border: 1px solid transparent;
   border-radius: 3px;
   background: none;
@@ -2068,9 +2398,15 @@
     stroke-linejoin: round;
   }
 
-  &:hover,
-  &:focus-visible {
+  &:hover {
     color: @theme-color-brand;
+  }
+
+  // the icon keeps the row's colour (the brand has only 2.5:1 on white), the ring shows the focus; close to the thumb,
+  // so it leaves the question beside it free
+  &:focus-visible {
+    outline: 2px solid @fwde-focus-ring;
+    outline-offset: 0;
   }
 }
 
@@ -2102,6 +2438,9 @@
 }
 
 .fwde-feedback .fwde-feedback__write {
+  display: inline-block;
+  margin: -4px 0;
+  padding: 4px 0;
   color: @theme-color-link;
   text-decoration: underline;
 
@@ -2116,7 +2455,8 @@
   flex: none;
   align-items: center;
   gap: 4px;
-  margin-left: auto;
+  margin: -4px 0 -4px auto;
+  padding: 4px 0;
   color: @theme-color-text-lighter;
   text-decoration: none;
 
@@ -2124,6 +2464,11 @@
   &:focus-visible {
     color: @theme-color-link;
     text-decoration: none;
+  }
+
+  &:focus-visible {
+    outline: 2px solid @fwde-focus-ring;
+    outline-offset: 2px;
   }
 }
 
@@ -2304,6 +2649,11 @@
   line-height: 1.3;
 }
 
+// a segment's definition breaks only where its heading may take several lines: Chrome breaks at a <wbr> on one line too
+.fwde-table table.fwde-compare__table:not(.fwde-table__table--wraps):not(.fwde-table__table--phone):not(.fwde-table__table--joined) .fwde-compare__segment wbr {
+  display: none;
+}
+
 // on a phone (with several dimensions joined in one column) a compared column's name and dates may wrap, so a whole column fits
 // beside the dimensions; so may the metric's name above the compared columns, which would widen them otherwise (a
 // pivot's value headings keep their own rules)
@@ -2406,6 +2756,7 @@
   background-color: @theme-color-background-base;
 }
 
+.fwde-feedback__thumb:focus,
 .fwde-table__sort:focus,
 .fwde-saved__manage:focus,
 .fwde-manage__name:focus,
@@ -2414,7 +2765,6 @@
 .fwde-step__remove:focus:not(:hover),
 .fwde-filters__remove:focus:not(:hover),
 .fwde-rowmenu__toggle:focus:not(:hover),
-.fwde-feedback__thumb:focus:not(:hover),
 .fwde-menu__item:focus:not(:hover):not(:focus-visible) {
   background-color: transparent;
 }
@@ -2477,6 +2827,21 @@
 
   [class^="icon-"] {
     font-size: 12px;
+  }
+}
+
+// the chips above the result: "…" where one is longer than its line (a flex box shows none) and the whole text for a
+// mouse; on a phone or tablet a second line instead
+.fwde-card__chips .fwde-chip:not(.fwde-chip--filters) {
+  display: inline-block;
+
+  [class^="icon-"] {
+    margin-right: 5px;
+  }
+
+  @media (hover: none), (max-width: 600px) {
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
 }
 
@@ -2597,6 +2962,59 @@
   margin: 0 0 10px;
 }
 
+// Matomo keeps room in every number cell for the share it shows under a mouse: on a phone the table got wider than the
+// screen by it and cut the last digit of a number
+@media (max-width: 600px) {
+  .dataTable[data-report="FeinwerkDataExploration.getSavedReport"] {
+    td.column .ratio {
+      display: none;
+    }
+
+    // of a compared row it holds the share on a first line and the change on a second one, and no mouse brings them up there: the
+    // value takes the first line's place, the change stands below it
+    tr.comparisonRow td.column .ratio {
+      display: block;
+      height: 36px;
+      margin: 0;
+      color: @theme-color-text-light;
+      line-height: 18px;
+      white-space: pre-line;
+      visibility: visible;
+      clip-path: ~"inset(18px 0 0 0)";
+
+      + .value {
+        display: block;
+        margin: -36px 0 18px;
+        line-height: 18px;
+        white-space: nowrap;
+      }
+    }
+
+    // the name of the period or segment in full: cut off, two periods of one month read alike; its first line stands beside
+    // the numbers
+    tr.comparisonRow td {
+      vertical-align: top;
+    }
+
+    tr.comparisonRow td.label span.label {
+      display: block;
+      height: auto;
+      white-space: normal;
+      word-break: normal;
+      overflow-wrap: anywhere;
+    }
+
+    // a segment without a name of its own is its definition, which can be long: its first four lines. The longest names of
+    // periods fit into them
+    tr.comparisonRow[data-param-override*="compareSegments"] td.label span.label {
+      display: -webkit-box;
+      overflow: hidden;
+      -webkit-box-orient: vertical;
+      -webkit-line-clamp: 4;
+    }
+  }
+}
+
 // the footer under a saved exploration's report, on its menu page and in its dashboard widget
 .fwde-saved-footer {
   // under the report's table, at the inset of its footer icons
@@ -2662,13 +3080,16 @@
   // dark enough for 4.5:1 on their own tint
   --fwde-good: #1b5e20;
   --fwde-bad: #b71c1c;
-  --fwde-spark: #4a90d9;
+  --fwde-spark: #2473bd;
+  // the days before those of the number: in the background, still 3:1 on the card
+  --fwde-spark-before: #8595a8;
   --fwde-spark-mark: #7a8794;
 
   .inDarkMode({
     --fwde-good: #81c784;
     --fwde-bad: #ef9a9a;
     --fwde-spark: #7db8f0;
+    --fwde-spark-before: #6f7f90;
     --fwde-spark-mark: #9aa8b4;
   });
 
@@ -2799,8 +3220,33 @@
 .fwde-kpi__line {
   fill: none;
   stroke: var(--fwde-spark);
-  stroke-width: 2;
+  stroke-width: 3;
+  stroke-linejoin: round;
   vector-effect: non-scaling-stroke;
+}
+
+.fwde-kpi__line--before {
+  stroke: var(--fwde-spark-before);
+  stroke-width: 1.5;
+}
+
+// which days a line shorter than the card's period covers
+.fwde-kpi__caption,
+.fwde-kpi__covers {
+  margin-top: 4px;
+  color: @theme-color-text-light;
+  font-size: 11px;
+}
+
+// which part of the line the number covers: a mouse brings it up at the line itself
+.fwde-kpi__covers {
+  display: none;
+}
+
+@media (hover: none), (max-width: 600px) {
+  .fwde-kpi__covers {
+    display: block;
+  }
 }
 
 // round dots over the stretched line (the SVG is stretched to the card's width, a circle in it would not be round)
@@ -2868,10 +3314,6 @@
     margin-left: 0;
     list-style: disc;
   }
-}
-
-.fwde-rawcoverage .fwde-rawcoverage__cut {
-  margin: 8px 0 0;
 }
 
 .fwde-rawcoverage__before {

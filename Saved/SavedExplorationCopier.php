@@ -204,6 +204,12 @@ final class SavedExplorationCopier
             }
             $state[$key] = implode(',', $ids);
         }
+        return self::mapConditionTargets($state, $map);
+    }
+
+    /** The state with the target of each condition (fwdeFilters) passed through $map, null when $map returns null for one. */
+    private static function mapConditionTargets(array $state, callable $map): ?array
+    {
         if (($state['fwdeFilters'] ?? '') !== '') {
             $groups = [];
             foreach (explode('|', (string) $state['fwdeFilters']) as $group) {
@@ -318,8 +324,8 @@ final class SavedExplorationCopier
     }
 
     /**
-     * The source website's custom dimensions the state (fwdeDims, fwdePivot) and the segment ("dimension<id>") use, by id: name
-     * and scope. A custom dimension that is no longer active on the source maps to nothing, so every target is skipped.
+     * The source website's custom dimensions the state (fwdeDims, fwdePivot, conditions) and the segment ("dimension<id>")
+     * use, by id: name and scope. A custom dimension that is no longer active on the source maps to nothing, so every target is skipped.
      *
      * @return array<int, array{name: string, scope: string}|null>
      */
@@ -344,36 +350,44 @@ final class SavedExplorationCopier
         return $used;
     }
 
-    /** The dimensions of a state: its row dimensions (fwdeDims) and its pivot (fwdePivot), comma separated. */
+    /**
+     * The dimensions of a state, comma separated: its row dimensions (fwdeDims), its pivot (fwdePivot) and what its
+     * conditions (fwdeFilters) name (label columns and metrics among them).
+     */
     private static function stateDimensions(array $state): string
     {
-        return implode(',', array_filter([(string) ($state['fwdeDims'] ?? ''), (string) ($state['fwdePivot'] ?? '')], 'strlen'));
+        $ids = [(string) ($state['fwdeDims'] ?? ''), (string) ($state['fwdePivot'] ?? '')];
+        self::mapConditionTargets($state, static function (string $target) use (&$ids): string {
+            $ids[] = $target;
+            return $target;
+        });
+        return implode(',', array_filter($ids, 'strlen'));
     }
 
     /**
-     * The state with the target's custom dimension ids in fwdeDims and fwdePivot, or null when the target lacks one of
-     * the same name and scope.
+     * The state with the target's custom dimension ids in fwdeDims, fwdePivot and the conditions, or null when the target
+     * lacks one of the same name and scope.
      */
     private function withTargetDimensions(array $state, array $sourceDimensions, int $idSite): ?array
     {
+        $map = function (string $dim) use ($sourceDimensions, $idSite): ?string {
+            if (preg_match('/^customDimension(\d+)$/D', $dim, $m) !== 1) {
+                return $dim;
+            }
+            $target = $this->targetDimensionId($sourceDimensions[(int) $m[1]] ?? null, $idSite);
+            return $target === null ? null : 'customDimension' . $target;
+        };
         foreach (['fwdeDims', 'fwdePivot'] as $key) {
             if (($state[$key] ?? '') === '') {
                 continue;
             }
-            $dims = [];
-            foreach (explode(',', (string) $state[$key]) as $dim) {
-                if (preg_match('/^customDimension(\d+)$/', $dim, $m)) {
-                    $target = $this->targetDimensionId($sourceDimensions[(int) $m[1]] ?? null, $idSite);
-                    if ($target === null) {
-                        return null;
-                    }
-                    $dim = 'customDimension' . $target;
-                }
-                $dims[] = $dim;
+            $dims = array_map($map, explode(',', (string) $state[$key]));
+            if (in_array(null, $dims, true)) {
+                return null;
             }
             $state[$key] = implode(',', $dims);
         }
-        return $state;
+        return self::mapConditionTargets($state, $map);
     }
 
     /** @return list<int> */

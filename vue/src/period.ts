@@ -11,7 +11,7 @@ function toYmd(date: Date): string {
   return date.toISOString().substring(0, 10);
 }
 
-function addDays(ymd: string, days: number): string {
+export function addDays(ymd: string, days: number): string {
   const date = toDate(ymd);
   date.setUTCDate(date.getUTCDate() + days);
   return toYmd(date);
@@ -86,9 +86,18 @@ function periodEnd(period: string, date: string, start: string, today: string): 
   return period === 'month' ? lastDayOfMonth(start) : null;
 }
 
+/** The last day (Y-m-d) of a Matomo period, also after today; null when it cannot be told. */
+export function periodLastDay(period: string, date: string, today: string): string|null {
+  const start = periodStart(period, date, today);
+  return start === null ? null : periodEnd(period, date, start, today);
+}
+
+/** the most days a chart lists one by one: ten years */
+const MOST_DAYS = 3660;
+
 /**
  * Every day (Y-m-d) of a Matomo period up to today, or null when it cannot be told (or is longer
- * than 366 days, more than an exploration covers; longer periods for smaller websites).
+ * than ten years).
  */
 export function periodDays(period: string, date: string, today: string): string[]|null {
   const start = periodStart(period, date, today);
@@ -99,7 +108,7 @@ export function periodDays(period: string, date: string, today: string): string[
   const last = end < today ? end : today;
   const days: string[] = [];
   for (let day = start; day <= last; day = addDays(day, 1)) {
-    if (days.length >= 366) {
+    if (days.length >= MOST_DAYS) {
       return null;
     }
     days.push(day);
@@ -135,4 +144,15 @@ export function startsBefore(
 ): boolean {
   const start = periodStart(period, date, today);
   return earliest !== null && start !== null && start < earliest;
+}
+
+/** Whether a range ("from,to") begins with the period or before it, so it leaves out no day. */
+export function coversStart(
+  range: string|undefined,
+  period: string,
+  date: string,
+  today: string,
+): boolean {
+  const start = periodStart(period, date, today);
+  return !!range && start !== null && range.split(',')[0] <= start;
 }

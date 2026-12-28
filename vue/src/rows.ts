@@ -5,9 +5,10 @@
 import { ExplorationState, FilterMatch, RowFilter } from './types';
 import { ResultRow } from './api';
 import {
-  groupsOf, MAX_FILTERS, MAX_FILTER_TEXT, MAX_GROUPS,
+  groupsOf, MAX_FILTER_TEXT, MAX_GROUPS,
 } from './filterGroups';
 import { LABEL_COLUMNS, STORED_VALUES } from './labels';
+import { LIVE_LIMITS } from './setupLimits';
 
 /**
  * The value a filter on the row's dimension matches: the stored value the API sends for
@@ -53,15 +54,19 @@ function rowConditions(state: ExplorationState, row: ResultRow, group: number): 
 /**
  * The conditions of one "all" list after "filter to this row": the row's dimension values as
  * "equals" conditions, in place of conditions on the same columns; the oldest give way at the
- * limit.
+ * limit (`maxFilters`: how many the setup offers).
  */
-export function filtersForRow(state: ExplorationState, row: ResultRow): RowFilter[] {
+export function filtersForRow(
+  state: ExplorationState,
+  row: ResultRow,
+  maxFilters = LIVE_LIMITS.filters,
+): RowFilter[] {
   const added = rowConditions(state, row, 0);
   const targets = added.map((f) => f.target);
   const kept = state.filters
     .filter((f) => !targets.includes(f.target))
     .map((f) => ({ ...f, group: 0 }));
-  return [...kept, ...added].slice(-MAX_FILTERS);
+  return [...kept, ...added].slice(-maxFilters);
 }
 
 /**
@@ -74,15 +79,16 @@ export function filtersForRow(state: ExplorationState, row: ResultRow): RowFilte
 export function rowFilterState(
   state: ExplorationState,
   row: ResultRow,
+  maxFilters = LIVE_LIMITS.filters,
 ): { filters: RowFilter[], groupMatch: FilterMatch[], match: FilterMatch } {
   const groups = groupsOf(state.filters, state.groupMatch);
   const oneList = groups.length === 1
     && (groups[0].match === 'all' || groups[0].filters.length < 2);
   if (groups.length === 0 || oneList) {
-    return { filters: filtersForRow(state, row), groupMatch: ['all'], match: 'all' };
+    return { filters: filtersForRow(state, row, maxFilters), groupMatch: ['all'], match: 'all' };
   }
   const added = rowConditions(state, row, groups.length);
-  const fits = groups.length < MAX_GROUPS && state.filters.length + added.length <= MAX_FILTERS;
+  const fits = groups.length < MAX_GROUPS && state.filters.length + added.length <= maxFilters;
   if (state.match === 'all' && fits) {
     // the groups renumbered in order, the row's group after them
     const filters = groups.flatMap((group, i) => group.filters.map((f) => ({ ...f, group: i })));
@@ -111,10 +117,42 @@ export function canFilterTo(row: ResultRow): boolean {
   return values.every((value) => value.length <= MAX_FILTER_TEXT);
 }
 
-/** The visits of a row within the page's segment, or null when the row has no segment. */
-export function combinedSegment(pageSegment: string, rowSegment: string|null): string|null {
+/**
+ * The visits of a row within the page's segment as Matomo's visits log takes them, or null when
+ * the row has no segment. One segment for both, or the row's beside the page's where one action
+ * cannot match both (fwde_whole_visits).
+ */
+export function visitsLogRequest(
+  pageSegment: string,
+  row: ResultRow,
+): { segment: string, params: Record<string, string> }|null {
+  const rowSegment = row.segment ? String(row.segment) : '';
   if (!rowSegment) {
     return null;
   }
-  return pageSegment ? `${pageSegment};${rowSegment}` : rowSegment;
+  if (pageSegment && row.fwde_whole_visits) {
+    return { segment: pageSegment, params: { intersectSegment: rowSegment } };
+  }
+  return { segment: pageSegment ? `${pageSegment};${rowSegment}` : rowSegment, params: {} };
+}
+
+/**
+ * Why the visits log cannot show a row's visits (a translation key without the plugin's name), or
+ * '' when it can.
+ *
+ * @param logEnabled the website has a visits log
+ * @param logTakesRow it takes the row's segment beside the page's (since Matomo 6)
+ */
+export function visitsReason(
+  row: ResultRow,
+  logEnabled: boolean,
+  logTakesRow: boolean,
+): string {
+  if (!logEnabled) {
+    return 'VisitsLogDisabled';
+  }
+  if (!row.segment) {
+    return 'NoVisitsForRow';
+  }
+  return row.fwde_whole_visits && !logTakesRow ? 'NoVisitsWithSegment' : '';
 }

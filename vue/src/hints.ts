@@ -19,10 +19,11 @@ export function isLargePeriod(visits: number, maxVisits: number): boolean {
  * reads, or it could not be counted (e.g. longer than an exploration covers).
  */
 export function needsSmallerPeriod(
-  info: { visits: number, maxVisits: number }|null,
+  info: { visits: number|null, maxVisits: number }|null,
   countFailed: boolean,
 ): boolean {
-  return info ? info.visits > info.maxVisits : countFailed;
+  // not counted: the website's fast data has the period, whatever its size
+  return info ? info.visits !== null && info.visits > info.maxVisits : countFailed;
 }
 
 /**
@@ -30,23 +31,24 @@ export function needsSmallerPeriod(
  * query; any other error would come back the same way.
  *
  * @param busy the translated busy message
- * @param timeoutStart the translated time limit message up to its number of seconds
+ * @param timeoutStarts the translated time limit messages up to their number of seconds
  */
-export function canRetry(message: string, busy: string, timeoutStart: string): boolean {
-  return message !== ''
-    && (message === busy || (timeoutStart !== '' && message.startsWith(timeoutStart)));
+export function canRetry(message: string, busy: string, ...timeoutStarts: string[]): boolean {
+  return message !== '' && (message === busy
+    || timeoutStarts.some((start) => start !== '' && message.startsWith(start)));
 }
 
 /**
  * Whether a message is one of the refusals for the period's length or size, by its translated
- * templates (\u0000 where a number goes): such a period is not explored at all.
+ * templates (\u0000 where a number goes), also with a sentence after it (why the website's fast
+ * data did not answer): such a period is not explored at all.
  */
 export function isPeriodRefusal(message: string, templates: string[]): boolean {
   return message !== '' && templates.some((template) => {
     const pattern = template.split('\u0000')
       .map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
       .join('[0-9.,\\s\u00a0\u202f\']+');
-    return new RegExp(`^${pattern}$`).test(message);
+    return new RegExp(`^${pattern}(?: \\S.*)?$`).test(message);
   });
 }
 
@@ -107,12 +109,20 @@ export interface RefusalBox {
  * @param refused the error is a refusal for the period
  * @param suggested the shorter period asked for ({} when none fits, null until it is known)
  * @param archivedHint the archived report's hint of the saved exploration ('place': no menu place)
+ * @param needsFast the error says that only fast data answers this setup: no failure either, and
+ *        no shorter period helps
  */
 export function refusalBox(
   refused: boolean,
   suggested: { date?: string }|null,
   archivedHint: string,
+  needsFast = false,
 ): RefusalBox {
+  if (needsFast) {
+    return {
+      severity: 'info', shorter: '', place: false, separate: false,
+    };
+  }
   if (!refused) {
     return {
       severity: 'danger', shorter: '', place: false, separate: suggested !== null,

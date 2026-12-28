@@ -12,6 +12,7 @@ namespace Piwik\Plugins\FeinwerkDataExploration\Archive;
 use Piwik\Archive;
 use Piwik\Cache;
 use Piwik\Common;
+use Piwik\Container\StaticContainer;
 use Piwik\DataTable;
 use Piwik\Date;
 use Piwik\Db;
@@ -26,6 +27,8 @@ use Piwik\Plugins\FeinwerkDataExploration\Engine\Additivity;
 use Piwik\Plugins\FeinwerkDataExploration\Engine\Explorer;
 use Piwik\Plugins\FeinwerkDataExploration\Engine\FilterLanguage;
 use Piwik\Plugins\FeinwerkDataExploration\Engine\LimitsProvider;
+use Piwik\Plugins\FeinwerkDataExploration\Engine\RawDataCoverage;
+use Piwik\Plugins\FeinwerkDataExploration\Engine\Remember;
 use Piwik\Plugins\FeinwerkDataExploration\Engine\ReportLevels;
 use Piwik\Plugins\FeinwerkDataExploration\Query\StatementTimeLimit;
 use Piwik\Plugins\FeinwerkDataExploration\Saved\SavedReportTable;
@@ -59,12 +62,20 @@ final class ArchivedReportReader
     /** @var array<string, array{0: list<array>, 1: bool}> */
     private array $pivotValuesOf = [];
 
+    /** seconds the answer of holdsDeletedDays() is kept: old raw data is deleted once a day */
+    private const TTL_DELETED = 3600;
+
     /**
      * @param bool $buildsRanges whether source() may compare a period with a range of its days, which adds the whole
      *                           period up once more: only in a scheduled run (Matomo's e-mails), never while a page waits
+     * @param ArchivedRecords $records where read() takes the stored tables from: Matomo's archive, or the days kept in the
+     *                                 earlier way of counting (KeptRecords)
      */
-    public function __construct(private readonly ?DimensionCatalog $catalog = null, private readonly bool $buildsRanges = false)
-    {
+    public function __construct(
+        private readonly ?DimensionCatalog $catalog = null,
+        private readonly bool $buildsRanges = false,
+        private readonly ArchivedRecords $records = new ArchivedRecords()
+    ) {
     }
 
     /**
@@ -78,6 +89,10 @@ final class ArchivedReportReader
      */
     public function coverage(ArchivedExploration $exploration, string $period, string $date, string $segment): array
     {
+        if ($period === 'range') {
+            // Matomo goes on using a range's sum after one of its days was calculated again
+            (new RangeRenewal())->dropOutdated($exploration, $date, $segment);
+        }
         [$covered, $refused] = self::storedCoverage($exploration, $period, $date, $segment);
         [$start, $end] = self::span($exploration->idSite, $period, $date);
         $days = $end < $start ? 0 : (int) round((strtotime($end . ' 00:00:00 UTC') - strtotime($start . ' 00:00:00 UTC')) / 86400) + 1;
@@ -99,8 +114,8 @@ final class ArchivedReportReader
         // a day the archive counts no visits for: not archived yet (cron archiving before its run, imported logs) or
         // really without visits; the raw data tells, so a short period with such a day stays live instead of empty
         $needed = $withVisits + self::daysWithRawVisits($exploration->idSite, $unknown, $segment);
-        if ($period === 'range' && $covered < $needed && $refused === 0
-            && (new RangeRenewal())->renew($exploration, $date, $segment, $start, $end, $covered)) {
+        if ($period === 'range' && $covered < $needed
+            && (new RangeRenewal())->renew($exploration, $date, $segment, $start, $end, $covered, $refused > 0)) {
             [$covered, $refused] = self::storedCoverage($exploration, $period, $date, $segment);
         }
         return [$covered, $needed, $refused];
@@ -116,30 +131,31 @@ final class ArchivedReportReader
     }
 
     /**
-     * The days of the period the report lacks, as runs: days with visits (in Matomo's day archives or, where those count
-     * none, in the raw data) without the exploration's record. Days without visits between two such days join their
-     * run, so a history not built yet is one run, not one per busy day. Reads the period's day archives: ask it only for
-     * a period whose coverage() is short.
+     * The days of the period by what is stored of them: in the way of counting its report shows, in the other one alone, or, though
+     * they have visits (in Matomo's day archives or, where those count none, in the raw data), in neither. Reads the period's
+     * day archives: ask it only for a period whose coverage() is short, or that shows the earlier way of counting.
      *
-     * @return list<array{0: string, 1: string}> first and last day (Y-m-d), ascending
+     * @param bool $showsKept the report shows the days kept in the earlier way of counting, which nothing builds
+     * @param bool $launch as archivedDays()
      */
-    public function missingRanges(ArchivedExploration $exploration, string $period, string $date, string $segment): array
+    public function daysByWay(ArchivedExploration $exploration, string $period, string $date, string $segment, bool $showsKept = false, bool $launch = true): DaysByWay
     {
         [$start, $end] = self::span($exploration->idSite, $period, $date);
-        if ($end < $start) {
-            return [];
+        $earlier = $exploration->earlier();
+        [$shown, $other] = $showsKept && $earlier !== null ? [$earlier, $exploration] : [$exploration, $earlier];
+        ['visits' => $visits, 'markers' => $markers, 'missing' => $lacking] = $this->archivedDays($shown, $start, $end, $segment, $launch && !$showsKept);
+        if ($showsKept) {
+            $held = StaticContainer::get(KeptDays::class)->find($exploration, $period, $date, $segment, true)->held ?? [];
+            $lacking = array_values(array_diff($lacking, $held));
+            $markers = array_replace($markers, array_fill_keys($held, 1.0));
         }
-        ['visits' => $visits, 'markers' => $markers, 'missing' => $missing] = $this->archivedDays($exploration, $start, $end, $segment, true);
-        $ranges = [];
-        foreach ($missing as $day) {
-            $n = count($ranges);
-            if ($n > 0 && self::onlyQuietBetween($ranges[$n - 1][1], $day, $visits, $markers)) {
-                $ranges[$n - 1][1] = $day;
-            } else {
-                $ranges[] = [$day, $day];
-            }
-        }
-        return $ranges;
+        ksort($visits);
+        // of the new way every day counts, of the earlier one only those the report lacks
+        [$from, $until] = $showsKept ? [$start, $end] : [$lacking[0] ?? null, $lacking === [] ? null : end($lacking)];
+        $stored = $other === null || $from === null || $end < $start ? [] : self::storedPerDay($exploration->idSite, $from, $until, $segment, $other->markerName());
+        ksort($stored);
+        ksort($markers);
+        return new DaysByWay($visits, $markers, $stored, $lacking, $showsKept);
     }
 
     /**
@@ -182,15 +198,82 @@ final class ArchivedReportReader
     }
 
     /**
+     * Whether the archive has a day of the period that the raw data no longer has, or only a part of (Matomo deletes
+     * old raw data): whoever reads the raw data then misses it. Reads archives only.
+     */
+    public function holdsDeletedDays(ArchivedExploration $exploration, string $period, string $date, string $segment): bool
+    {
+        [$start, $end] = self::span($exploration->idSite, $period, $date);
+        $coverage = StaticContainer::get(RawDataCoverage::class);
+        $rawFrom = $coverage->rawDataFrom($exploration->idSite);
+        if ($end < $start || ($rawFrom !== null && $rawFrom < $start)) {
+            return false;
+        }
+        $last = $rawFrom === null ? $end : min($end, $rawFrom);
+        $name = $exploration->markerName();
+        $key = 'fwde_deleted_' . sha1(json_encode([$exploration->idSite, $name, $start, $last, $rawFrom, $segment]));
+        return (new Remember())->get($key, self::TTL_DELETED, static function () use ($exploration, $start, $last, $segment, $name, $rawFrom, $coverage): string {
+            $held = array_keys(array_filter(self::storedPerDay($exploration->idSite, $start, $last, $segment, $name)));
+            $isHeld = array_diff($held, [$rawFrom]) !== []
+                || ($held !== [] && $coverage->check($exploration->idSite, 'day', (string) $rawFrom)->incompleteDays !== []);
+            return $isHeld ? 'yes' : 'no';
+        }) === 'yes';
+    }
+
+    /**
+     * Whether the archive answers for the raw data although it does not hold the whole period: it has a day that the raw data
+     * lost (holdsDeletedDays), and more days of the period than the raw data still has. With as many it would only give one
+     * day for another, and lack what the raw data alone has: the day not archived yet, unique visitors; unless it has the
+     * same days, and the raw data only a part of the first one. The days are counted under the segment, those of the archive
+     * as its report shows them (the period's own sum). A period that begins after the raw data costs one read of the
+     * website's first raw visit, whose answer is kept. Where the raw data begins on the first day the archive holds, that day
+     * is looked at too. Days are counted only where some are lost: then the period's archive is read as for its report, so
+     * Matomo may add it up now.
+     */
+    public function outlivesRawData(ArchivedExploration $exploration, string $period, string $date, string $segment): bool
+    {
+        if (Period::isMultiplePeriod($date, $period) || !$this->holdsDeletedDays($exploration, $period, $date, $segment)) {
+            return false;
+        }
+        $covered = $this->source($exploration, $period, $date, $segment)[2];
+        $coverage = StaticContainer::get(RawDataCoverage::class);
+        $rawFrom = $coverage->rawDataFrom($exploration->idSite);
+        if ($covered <= 0 || $rawFrom === null) {
+            return $covered > 0;
+        }
+        [$start, $end] = self::span($exploration->idSite, $period, $date);
+        [$left, $missing] = $this->daysLeft($exploration, max($start, $rawFrom), $end, $segment);
+        if ($covered !== $left || $missing !== [] || $coverage->check($exploration->idSite, 'day', $rawFrom)->incompleteDays === []) {
+            return $covered > $left;
+        }
+        // as many, and none that waits to be archived: the same ones, unless the archive has a day from before the raw data
+        return $rawFrom <= $start
+            || array_filter(self::storedPerDay($exploration->idSite, $start, date('Y-m-d', strtotime($rawFrom . ' 12:00:00 -1 day')), $segment, $exploration->markerName())) === [];
+    }
+
+    /**
+     * How many days with visits there are from the day the raw data begins on, and which of them the archive lacks.
+     *
+     * @return array{0: int, 1: list<string>}
+     */
+    public function daysLeft(ArchivedExploration $exploration, string $start, string $end, string $segment): array
+    {
+        ['visits' => $visits, 'markers' => $markers, 'missing' => $missing] = $this->archivedDays($exploration, $start, $end, $segment, false);
+        return [count(array_filter($visits) + array_filter($markers) + array_flip($missing)), $missing];
+    }
+
+    /**
      * The period's days the archive built from incomplete raw data (ExplorationRecordBuilder marks them): `missing`
      * days without raw data, `incomplete` days the raw data starts in, and `days`, how many days the period has (from
      * the website's creation to today). Read from the archives without a segment (the mark belongs to the day) and
      * without starting any archiving: one sum over the period, the days only when it is above zero. Nothing known: no
      * days.
      *
+     * @param bool $hasSum false where the period may have no sum of its own (days kept in the earlier way of counting): its
+     *                     days are read at once
      * @return array{missing: list<string>, incomplete: list<string>, days: int} days as Y-m-d, ascending
      */
-    public function rawDataDays(ArchivedExploration $exploration, string $period, string $date): array
+    public function rawDataDays(ArchivedExploration $exploration, string $period, string $date, bool $hasSum = true): array
     {
         [$start, $end] = self::span($exploration->idSite, $period, $date);
         if ($end < $start) {
@@ -200,12 +283,10 @@ final class ArchivedReportReader
         $name = $exploration->incompleteRawName();
         $archive = Archive::build($exploration->idSite, $period, $date);
         $archive->forceFetchingWithoutLaunchingArchiving();
-        if (self::numeric($archive->getNumeric($name), $name) <= 0) {
+        if ($hasSum && self::numeric($archive->getNumeric($name), $name) <= 0) {
             return ['missing' => [], 'incomplete' => [], 'days' => $periodDays];
         }
-        $days = Archive::build($exploration->idSite, 'day', $start . ',' . $end);
-        $days->forceFetchingWithoutLaunchingArchiving();
-        $marks = self::perDay($days->getDataTableFromNumeric($name), $name, $start);
+        $marks = self::storedPerDay($exploration->idSite, $start, $end, '', $name);
         ksort($marks);
         $missing = [];
         $incomplete = [];
@@ -217,6 +298,18 @@ final class ArchivedReportReader
             }
         }
         return ['missing' => $missing, 'incomplete' => $incomplete, 'days' => $periodDays];
+    }
+
+    /**
+     * A numeric per day as the archives have it, by day (Y-m-d); starts no archiving.
+     *
+     * @return array<string, float>
+     */
+    private static function storedPerDay(int $idSite, string $start, string $end, string $segment, string $name): array
+    {
+        $days = Archive::build($idSite, 'day', $start . ',' . $end, $segment);
+        $days->forceFetchingWithoutLaunchingArchiving();
+        return self::perDay($days->getDataTableFromNumeric($name), $name, $start);
     }
 
     /**
@@ -235,27 +328,6 @@ final class ArchivedReportReader
             $byDay[(string) $day] = $row !== false ? (float) $row->getColumn($name) : 0.0;
         }
         return $byDay;
-    }
-
-    /**
-     * Between the two days lies no day with visits in Matomo's archive nor with the exploration's record.
-     *
-     * @param array<string, float> $visits
-     * @param array<string, float> $markers
-     */
-    private static function onlyQuietBetween(string $from, string $to, array $visits, array $markers): bool
-    {
-        for ($day = self::addDays($from, 1); $day < $to; $day = self::addDays($day, 1)) {
-            if (($visits[$day] ?? 0) > 0 || ($markers[$day] ?? 0) > 0) {
-                return false;
-            }
-        }
-        return true;
-    }
-
-    private static function addDays(string $day, int $days): string
-    {
-        return gmdate('Y-m-d', strtotime($day . ' 00:00:00 UTC') + $days * 86400);
     }
 
     /**
@@ -341,8 +413,7 @@ final class ArchivedReportReader
     public function read(ArchivedExploration $exploration, string $period, string $date, string $segment, int $idSubtable, ?array $readFilters): DataTable
     {
         try {
-            $table = Archive::build($exploration->idSite, $period, $date, $segment)
-                ->getDataTable($exploration->recordName(), $idSubtable > 0 ? $idSubtable : null);
+            $table = $this->records->table($exploration->idSite, $period, $date, $segment, $exploration->recordName(), $idSubtable > 0 ? $idSubtable : null);
         } catch (\Throwable $e) {
             if ($idSubtable <= 0) {
                 throw $e;
@@ -409,8 +480,7 @@ final class ArchivedReportReader
     private function firstLevelRows(ArchivedExploration $exploration, string $period, string $date, string $segment): int
     {
         try {
-            $table = Archive::build($exploration->idSite, $period, $date, $segment)->getDataTable($exploration->recordName());
-            return $table instanceof DataTable ? $table->getRowsCount() : 0;
+            return (int) $this->records->table($exploration->idSite, $period, $date, $segment, $exploration->recordName())?->getRowsCount();
         } catch (\Throwable $e) {
             return 0;
         }
@@ -450,7 +520,7 @@ final class ArchivedReportReader
         // sub table id => the row of the asked table it lies under
         $under = [];
         $startDone = false;
-        foreach (CombinationReader::storedTables($exploration->idSite, $period, $date, $segment, $name) as $blob) {
+        foreach ($this->records->tables($exploration->idSite, $period, $date, $segment, $name) as $blob) {
             $isStart = $blob['name'] === $start;
             $id = $blob['name'] === $name ? 0 : (int) substr((string) $blob['name'], strlen($name) + 1);
             if (!array_key_exists($id, $pathOf)) {
@@ -601,8 +671,8 @@ final class ArchivedReportReader
             }
             $cut = false;
         } else {
-            $totals = Archive::build($exploration->idSite, $period, $date, $segment)->getDataTable($exploration->pivotTotalsName());
-            foreach ($totals instanceof DataTable ? $totals->getRows() : [] as $row) {
+            $totals = $this->records->table($exploration->idSite, $period, $date, $segment, $exploration->pivotTotalsName());
+            foreach ($totals !== null ? $totals->getRows() : [] as $row) {
                 $label = (string) $row->getColumn('label');
                 if ($label === (string) DataTable::LABEL_SUMMARY_ROW) {
                     continue;
@@ -874,7 +944,7 @@ final class ArchivedReportReader
      *
      * @return array{0: string, 1: string}
      */
-    private static function span(int $idSite, string $period, string $date): array
+    public static function span(int $idSite, string $period, string $date): array
     {
         [$first, $last] = self::days($idSite, $period, $date);
         return [$first, min($last, Date::factoryInTimezone('today', Site::getTimezoneFor($idSite))->toString())];

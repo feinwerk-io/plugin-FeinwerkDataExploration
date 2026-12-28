@@ -65,7 +65,7 @@ final class CostGuard
         });
     }
 
-    private static function formatNumber(int $number): string
+    public static function formatNumber(int $number): string
     {
         try {
             return NumberFormatter::getInstance()->formatNumber($number);

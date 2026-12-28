@@ -4,7 +4,9 @@
  */
 
 /** The label columns of the row dimensions, in order (ExplorationDefinition::LABEL_COLUMNS). */
-export const LABEL_COLUMNS = ['label', 'secondary_label', 'tertiary_label'];
+export const LABEL_COLUMNS = [
+  'label', 'secondary_label', 'tertiary_label', 'quaternary_label', 'quinary_label',
+];
 
 /**
  * Below this width (pixels) the page is laid out for phones: a table shows the dimensions of a row
@@ -37,7 +39,9 @@ export function labelColumns(dimensionCount: number): string[] {
 }
 
 /** The row metadata of the stored value behind each label column (Explorer::toDataTable). */
-export const STORED_VALUES = ['fwde_value', 'fwde_value2', 'fwde_value3'];
+export const STORED_VALUES = [
+  'fwde_value', 'fwde_value2', 'fwde_value3', 'fwde_value4', 'fwde_value5',
+];
 
 /** the heading of each dimension group in the dimension lists */
 export const GROUP_KEYS: Record<string, string> = {

@@ -17,14 +17,14 @@
       >
         <span
           class="fwde-chosen__label"
-          :title="metricName(id)"
+          :title="titleText(metricName(id))"
         >{{ metricName(id) }}</span>
         <button
           v-if="state.metrics.length > 1"
           type="button"
           class="fwde-chosen__remove"
           :aria-label="translate('FeinwerkDataExploration_RemoveMetric', metricName(id))"
-          :title="translate('FeinwerkDataExploration_RemoveMetric', metricName(id))"
+          :title="titleText(translate('FeinwerkDataExploration_RemoveMetric', metricName(id)))"
           @click="remove(id, index)"
         >×</button>
       </li>
@@ -34,8 +34,7 @@
       :id="limitId"
       class="fwde-chosen__limit"
       role="status"
-    >{{ atLimit
-      ? translate('FeinwerkDataExploration_MetricLimitNote', String(maxMetrics)) : '' }}</p>
+    >{{ limitNote }}</p>
     <SearchableList
       :items="items"
       :selected="state.metrics"
@@ -52,7 +51,8 @@ import { translate } from 'CoreHome';
 import SearchableList, { ListItem } from './SearchableList.vue';
 import { Catalog, ExplorationState } from './types';
 import { metricReasons } from './availability';
-import { MAX_METRICS } from './state';
+import { LIVE_LIMITS, SetupLimits } from './setupLimits';
+import { titleText } from './tooltip';
 
 const GROUP_KEYS: Record<string, string> = {
   visits: 'FeinwerkDataExploration_MetricGroupVisits',
@@ -76,12 +76,13 @@ export default defineComponent({
     actionScope: { type: Boolean, required: true },
     /** metrics an archived result leaves out (they stay chosen, the list says so) */
     leftOut: { type: Array as PropType<string[]>, default: () => [] },
+    /** how much the setup offers (more with fast data) */
+    limits: { type: Object as PropType<SetupLimits>, default: () => LIVE_LIMITS },
   },
   emits: ['change'],
   data() {
     pickers += 1;
     return {
-      maxMetrics: MAX_METRICS,
       limitId: `fwde-chosen-limit-${pickers}`,
       /** the position of a chip removed by its ×: the focus goes to the × now there */
       refocusAt: -1,
@@ -100,10 +101,20 @@ export default defineComponent({
   computed: {
     /** every metric is taken: the other metrics cannot be chosen, the note says so once */
     atLimit(): boolean {
-      return this.state.metrics.length >= MAX_METRICS;
+      return this.state.metrics.length >= this.limits.metrics;
+    },
+    limitNote(): string {
+      const { length } = this.state.metrics;
+      const limit = this.limits.metrics;
+      if (length > limit) {
+        return this.limits.unsure ? ''
+          : translate('FeinwerkDataExploration_MetricLimitOver', String(limit), String(length));
+      }
+      return this.atLimit
+        ? translate('FeinwerkDataExploration_MetricLimitNote', String(limit)) : '';
     },
     items(): ListItem[] {
-      const reasons = metricReasons(this.state, this.catalog);
+      const reasons = metricReasons(this.state, this.catalog, this.limits.metrics);
       const entries = this.catalog.metrics.map((m, index) => {
         const group = m.group || SCOPE_GROUPS[m.scope];
         let label = this.actionScope && m.nameInActionScope ? m.nameInActionScope : m.name;
@@ -139,6 +150,7 @@ export default defineComponent({
     },
   },
   methods: {
+    titleText,
     translate,
     /** a chip's name: the metric as the table heads its column */
     metricName(id: string): string {

@@ -8,7 +8,7 @@
     <div
       v-if="!hasHeader"
       class="fwde-kpi__title"
-      :title="card.metricName"
+      :title="titleText(card.metricName)"
     >{{ card.title }}</div>
     <div
       v-if="showMetric"
@@ -22,6 +22,10 @@
       >{{ translate('FeinwerkDataExploration_KpiSoFar', card.until || '') }}</span>
     </div>
     <div
+      v-if="card.valueNote"
+      class="fwde-kpi__note"
+    >{{ card.valueNote }}</div>
+    <div
       v-if="card.comparison"
       class="fwde-kpi__compare"
     >
@@ -34,38 +38,57 @@
         :title="baselineTitle"
       >{{ label }}</span>
     </div>
-    <p
+    <div
       v-else-if="card.comparisonNote"
       class="fwde-kpi__note"
-    >{{ card.comparisonNote }}</p>
-    <div
-      v-if="card.line && card.line.length > 1"
-      class="fwde-kpi__spark"
-    >
-      <svg
-        :viewBox="`0 0 ${WIDTH} ${HEIGHT}`"
-        preserveAspectRatio="none"
-        role="img"
-        :aria-label="lineLabel"
+    >{{ card.comparisonNote }}</div>
+    <template v-if="card.line && card.line.length > 1">
+      <div
+        class="fwde-kpi__spark"
+        :title="numberCovers || undefined"
       >
-        <path
-          class="fwde-kpi__line"
-          :d="path"
+        <svg
+          :viewBox="`0 0 ${WIDTH} ${HEIGHT}`"
+          preserveAspectRatio="none"
+          role="img"
+          :aria-label="lineLabel"
+        >
+          <!-- the days the number does not cover stay in the background -->
+          <path
+            v-if="paths.before"
+            class="fwde-kpi__line fwde-kpi__line--before"
+            :d="paths.before"
+          />
+          <path
+            v-if="paths.number"
+            class="fwde-kpi__line fwde-kpi__line--number"
+            :d="paths.number"
+          />
+        </svg>
+        <!-- round dots over the stretched line: the compared days hollow, the last value filled -->
+        <span
+          v-for="dot in dots"
+          :key="dot.day"
+          :class="['fwde-kpi__dot', `fwde-kpi__dot--${dot.kind}`]"
+          :style="{ left: `${dot.left}%`, top: `${dot.top}%` }"
+          :title="dot.title"
         />
-      </svg>
-      <!-- round dots over the stretched line: the compared days hollow, the last value filled -->
-      <span
-        v-for="dot in dots"
-        :key="dot.day"
-        :class="['fwde-kpi__dot', `fwde-kpi__dot--${dot.kind}`]"
-        :style="{ left: `${dot.left}%`, top: `${dot.top}%` }"
-        :title="dot.title"
-      />
-    </div>
-    <p
+      </div>
+      <div
+        v-if="lineCaption"
+        class="fwde-kpi__caption"
+      >{{ lineCaption }}</div>
+      <!-- the line's title for screens without a mouse; its label has it for screen readers -->
+      <div
+        v-if="numberCovers"
+        class="fwde-kpi__covers"
+        aria-hidden="true"
+      >{{ numberCovers }}</div>
+    </template>
+    <div
       v-else-if="card.lineNote"
       class="fwde-kpi__note"
-    >{{ card.lineNote }}</p>
+    >{{ card.lineNote }}</div>
     <div
       v-if="!embedded && (exploreUrl || feedback.enabled)"
       class="fwde-kpi__footer"
@@ -93,6 +116,7 @@ import { embeddedPage } from './embed';
 import { FeedbackSettings } from './feedback';
 import { formatDuration, formatMetric, Formatters } from './format';
 import { linePath } from './chart';
+import { titleText } from './tooltip';
 import {
   changeText, changeTone, comparisonLabel, KpiCardData,
 } from './kpi';
@@ -112,11 +136,18 @@ function dayText(day: string): string {
   }
 }
 
+/** one day, or the first and the last of several */
+function daysText(firstDay: string, lastDay: string): string {
+  return firstDay === lastDay
+    ? dayText(firstDay)
+    : translate('FeinwerkDataExploration_RawCoverageRange', dayText(firstDay), dayText(lastDay));
+}
+
 /**
  * A KPI card: its title, the number for the dashboard's period ("so far" when it
- * includes today), the change against its comparison, the line of the last days with the
- * comparison days marked, and the footer (Open in exploration, the feedback thumbs; no support
- * link, the dashboard widget rule).
+ * includes today), the change against its comparison, the line of the last days with the days of
+ * the number strong and the comparison days marked, and the footer (Open in exploration, the
+ * feedback thumbs; no support link, the dashboard widget rule).
  */
 export default defineComponent({
   components: { FeedbackBar },
@@ -182,10 +213,9 @@ export default defineComponent({
         return '';
       }
       const days = comparison.spans.filter((span) => span.value !== null)
-        .map((span) => (span.firstDay === span.lastDay
-          ? dayText(span.firstDay)
-          : `${dayText(span.firstDay)}/${dayText(span.lastDay)}`));
-      return `${formatMetric(this.card.metric, comparison.baseline, this.formatters)} (${days.join(', ')})`;
+        .map((span) => daysText(span.firstDay, span.lastDay));
+      // a date has a comma of its own ("Mon, Nov 9")
+      return `${formatMetric(this.card.metric, comparison.baseline, this.formatters)} (${days.join('; ')})`;
     },
     values(): (number|null)[] {
       return (this.card.line || []).map((point) => point.value);
@@ -196,13 +226,46 @@ export default defineComponent({
       const max = numbers.length ? Math.max(...numbers) : 1;
       return { min, max: max === min ? min + 1 : max };
     },
-    path(): string {
-      return linePath(this.values, this.x, this.y);
+    /** where the days of the number begin on the line: 0 when all of it belongs to them */
+    numberFrom(): number {
+      const line = this.card.line || [];
+      const at = line.findIndex((point) => point.day >= this.card.firstDay);
+      return at < 0 ? line.length : at;
     },
-    /** the compared days (hollow) and the last value (filled), in percent of the line's box */
+    /**
+     * the line in two parts, before and in the days of the number; the way to its first day belongs
+     * to the days before. A number of one day has no part of its own: the dot at the end is it.
+     */
+    paths(): { before: string, number: string } {
+      const { values, numberFrom } = this;
+      const part = (from: number, to: number) => (to > from ? linePath(
+        values.map((value, i) => (i >= from && i <= to ? value : null)),
+        this.x,
+        this.y,
+      ) : '');
+      return { before: part(0, numberFrom), number: part(numberFrom, values.length - 1) };
+    },
+    /**
+     * in words which days of the line the number covers, '' when it covers all of them: up to the
+     * line's end, as a period that is not over yet goes on after it
+     */
+    numberCovers(): string {
+      const { firstDay, lastDay, line } = this.card;
+      const end = line && line.length ? line[line.length - 1].day : lastDay;
+      return this.numberFrom > 0
+        ? translate('FeinwerkDataExploration_KpiLineNumber', daysText(firstDay, end < firstDay ? lastDay : end))
+        : '';
+    },
+    /**
+     * the compared days (hollow) and the last value of the number's days (filled), in percent of
+     * the line's box
+     */
     dots(): { day: string, kind: string, left: number, top: number, title: string }[] {
       const line = this.card.line || [];
-      const last = line.length - 1;
+      let last = line.length - 1;
+      while (last > this.numberFrom && line[last].value === null) {
+        last -= 1;
+      }
       return line.map((point, i) => ({ point, i }))
         .filter(({ point, i }) => point.value !== null && (point.baseline || i === last))
         .map(({ point, i }) => ({
@@ -213,14 +276,23 @@ export default defineComponent({
           title: `${dayText(point.day)}: ${formatMetric(this.card.metric, point.value as number, this.formatters)}`,
         }));
     },
+    /** a line shorter than the card's period says which days it covers */
+    lineCaption(): string {
+      const line = this.card.line || [];
+      return line.length && line[0].day > this.card.firstDay
+        ? translate('FeinwerkDataExploration_KpiLineLastDays', String(line.length))
+        : '';
+    },
     lineLabel(): string {
       const line = this.card.line || [];
       return line.length
-        ? `${this.card.metricName}: ${dayText(line[0].day)}/${dayText(line[line.length - 1].day)}`
+        ? [`${this.card.metricName}: ${daysText(line[0].day, line[line.length - 1].day)}`, this.numberCovers]
+          .filter(Boolean).join('; ')
         : '';
     },
   },
   methods: {
+    titleText,
     translate,
     x(index: number): number {
       const count = Math.max(1, (this.card.line || []).length - 1);

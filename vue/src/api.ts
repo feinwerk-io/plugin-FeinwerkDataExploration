@@ -12,6 +12,9 @@ import {
 import { toDefinition } from './state';
 import { toFunnelDefinition } from './funnelState';
 import { KpiCardData } from './kpi';
+import { FastDataInfo } from './setupLimits';
+import { Question, questionParams } from './fastData';
+import { wordsOf } from './failedRequest';
 
 export interface Goal {
   id: number;
@@ -21,20 +24,24 @@ export interface Goal {
 export type ResultRow = Record<string, string|number>;
 
 /** A row of getTrend: one line (fwde_line) at one day or hour (time); rates may be null. */
-export type TrendRow = Record<string, string|number|null> & {
+export type TrendRow = Record<string, string|number|boolean|null> & {
   time: string;
-  /** the last day of an archived result's week or month */
+  /** the last day of a week or month */
   until?: string;
+  /** the week or month lacks days: cut by the period, or not over yet */
+  fwde_partial?: boolean;
+  /** counted the earlier way (only from the archive) */
+  fwde_earlier?: boolean;
   fwde_line: number;
   fwde_kind?: string;
 };
 
 const OPTIONS = { createErrorNotification: false };
 
-/** The API HTML-escapes exception messages. */
+/** What to show for an error, never nothing. The API HTML-escapes exception messages. */
 export function errorText(error: unknown): string {
-  const message = error instanceof Error ? error.message : String(error);
-  return Matomo.helper.htmlDecode(message);
+  const message = typeof error === 'string' ? error : (error as Error|null|undefined)?.message;
+  return Matomo.helper.htmlDecode(wordsOf(message || ''));
 }
 
 /** the answered catalogs per website and language, for the life of the browser page */
@@ -65,10 +72,19 @@ export function loadCatalog(): Promise<Catalog> {
 }
 
 export interface PeriodVisits {
-  /** counted only up to one above maxVisits */
-  visits: number;
+  /** counted only up to one above maxVisits; null when fast */
+  visits: number|null;
   maxVisits: number;
   timeoutSeconds: number;
+  /** the website's fast data has the period: no limit of its length or visits applies */
+  fast: boolean;
+}
+
+/** Whether the website has fast data and what an exploration may hold now. */
+export function loadFastData(): Promise<FastDataInfo> {
+  return AjaxHelper.fetch<FastDataInfo>({
+    method: 'FeinwerkDataExploration.getFastData',
+  }, OPTIONS);
 }
 
 /** The visits of the period in the URL, with the limits that apply (for the warnings). */
@@ -93,16 +109,17 @@ export function loadSuggestedPeriod(): Promise<SuggestedPeriod> {
 
 /**
  * The raw data check of one period: missing and incomplete days, the website's first day with
- * data.
+ * data; with a saved exploration also whether its report has more of the days (reportHasMore).
  */
 export function loadRawCoverage(
   period: string,
   date: string,
   abortController: AbortController,
+  idSaved = 0,
 ): Promise<RawCoverage> {
   return AjaxHelper.post<RawCoverage>(
     { method: 'FeinwerkDataExploration.getRawDataCoverage', format: 'json' },
-    { period, date },
+    { period, date, ...(idSaved ? { idSaved: String(idSaved) } : {}) },
     { ...OPTIONS, abortController },
   );
 }
@@ -113,7 +130,7 @@ export function loadRawCoverage(
  * added up across days or archiving switched off (limit: the most days its report covers).
  */
 export interface SavedHistory {
-  state: 'archived'|'building'|'cap'|'live'|'off';
+  state: 'archived'|'building'|'cap'|'live'|'fast'|'off';
   from: string|null;
   limit: number|null;
 }
@@ -271,16 +288,45 @@ export function loadGoals(): Promise<Goal[]> {
 /**
  * Runs the exploration for the period and segment in the URL. The definition goes into the POST
  * body; idSite, period, date and segment are added by AjaxHelper.
+ *
+ * @param question its source and place, null on a Matomo without fast data (as below)
  */
 export function runExploration(
   state: ExplorationState,
   abortController: AbortController,
+  question: Question|null,
 ): Promise<ResultRow[]> {
   return AjaxHelper.post<ResultRow[]>(
     { method: 'FeinwerkDataExploration.getExploration', format: 'json', filter_limit: -1 },
-    { definition: JSON.stringify(toDefinition(state)) },
+    { definition: JSON.stringify(toDefinition(state)), ...questionParams(question) },
     { ...OPTIONS, abortController },
   );
+}
+
+/** a period a note leads to: what the link says, first and last day */
+export interface NoteLink {
+  text: string;
+  days: [string, string];
+}
+
+/** a piece of a note's text: the days it names are a link */
+export interface NotePart {
+  text: string;
+  days?: [string, string];
+}
+
+/** a note of the saved exploration's report (type as the server names it, text as it reads) */
+export interface ArchivedNote {
+  type: string;
+  text: string;
+  /** other periods it leads to */
+  links?: NoteLink[];
+  /** the text in pieces, where it names the days of a link */
+  parts?: NotePart[];
+  /** the days the figures cover, null when that is the whole period or more parts of it than one */
+  covers?: [string, string]|null;
+  /** beside figures counted the earlier way: how many days counted like Matomo they leave out */
+  newDays?: number;
 }
 
 /**
@@ -292,7 +338,7 @@ export interface ArchivedResult {
   source: string;
   rows: ResultRow[];
   leftOut: string[];
-  notes: { type: string, text: string }[];
+  notes: ArchivedNote[];
 }
 
 export function loadArchivedExploration(
@@ -324,6 +370,8 @@ export interface ArchivedTrend {
   missing: number;
   /** points where a row is not among those the archive keeps: no value either */
   cut: number;
+  /** the first day counted the new way when points before it are counted the earlier way */
+  changed: string|null;
   rows: TrendRow[];
 }
 
@@ -351,19 +399,31 @@ export function loadKpiCard(idSaved: number): Promise<KpiCardData> {
   }, OPTIONS);
 }
 
+/** One row of figures beside the table, and until when the fast data went that answered it. */
+export interface Figures {
+  figures: Record<string, number|null>|null;
+  /** '' for any other source */
+  asOf: string;
+}
+
 /**
  * The exact rest of the cut table ("Others"), asked on demand: null when nothing
  * was cut. Period, date and segment from the URL as for runExploration.
  */
-export function runOthers(state: ExplorationState): Promise<Record<string, number|null>|null> {
-  return AjaxHelper.post<{ others: Record<string, number|null>|null, visits?: number|null }>(
+export function runOthers(state: ExplorationState, question: Question|null): Promise<Figures> {
+  return AjaxHelper.post<{
+    others: Record<string, number|null>|null, visits?: number|null, asOf?: string,
+  }>(
     { method: 'FeinwerkDataExploration.getOthers', format: 'json' },
     // the rest of the rows needs no pivot columns
-    { definition: JSON.stringify(toDefinition(state, true)) },
+    { definition: JSON.stringify(toDefinition(state, true)), ...questionParams(question) },
     OPTIONS,
-  ).then((result) => (result && result.others
-    ? { ...result.others, fwde_visits: result.visits ?? null }
-    : null));
+  ).then((result) => ({
+    figures: result && result.others
+      ? { ...result.others, fwde_visits: result.visits ?? null }
+      : null,
+    asOf: (result && result.asOf) || '',
+  }));
 }
 
 /**
@@ -375,14 +435,18 @@ export function runTotals(
   state: ExplorationState,
   unlessSlow: boolean,
   abortController: AbortController,
-): Promise<Record<string, number|null>|null> {
-  return AjaxHelper.post<{ totals: Record<string, number|null>|null, visits?: number }>(
+  question: Question|null,
+): Promise<Figures> {
+  return AjaxHelper.post<{
+    totals: Record<string, number|null>|null, visits?: number, asOf?: string,
+  }>(
     { method: 'FeinwerkDataExploration.getTotals', format: 'json', unlessSlow: unlessSlow ? '1' : '0' },
-    { definition: JSON.stringify(toDefinition(state, true)) },
+    { definition: JSON.stringify(toDefinition(state, true)), ...questionParams(question) },
     { ...OPTIONS, abortController },
-  ).then((result) => (result.totals
-    ? { ...result.totals, fwde_visits: result.visits ?? null }
-    : null));
+  ).then((result) => ({
+    figures: result.totals ? { ...result.totals, fwde_visits: result.visits ?? null } : null,
+    asOf: result.asOf || '',
+  }));
 }
 
 /**
@@ -407,6 +471,7 @@ export function runComparison(
   state: ExplorationState,
   column: ComparisonColumn,
   abortController: AbortController,
+  question: Question|null,
 ): Promise<ResultRow[]> {
   return AjaxHelper.post<ResultRow[]>(
     { method: 'FeinwerkDataExploration.getExploration', format: 'json', filter_limit: -1 },
@@ -416,19 +481,21 @@ export function runComparison(
       comparisons: JSON.stringify([
         { segment: column.segment, period: column.period, date: column.date },
       ]),
+      ...questionParams(question),
     },
     { ...OPTIONS, abortController },
   );
 }
 
 /**
- * The trend: without a column the first rows of the table per day or hour; with a
+ * The trend: without a column the first rows of the table per day, hour or month; with a
  * comparison column the own total (line 0) and that column's total (line 1).
  */
 export function runTrend(
   state: ExplorationState,
   column: ComparisonColumn|null,
   abortController: AbortController,
+  question: Question|null,
 ): Promise<TrendRow[]> {
   return AjaxHelper.post<TrendRow[]>(
     { method: 'FeinwerkDataExploration.getTrend', format: 'json', filter_limit: -1 },
@@ -438,6 +505,7 @@ export function runTrend(
       comparisons: column === null ? '' : JSON.stringify([
         { segment: column.segment, period: column.period, date: column.date },
       ]),
+      ...questionParams(question),
     },
     { ...OPTIONS, abortController },
   );

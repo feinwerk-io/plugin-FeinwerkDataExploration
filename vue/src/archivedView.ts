@@ -2,15 +2,9 @@
  * Matomo - free/libre analytics platform
  * @license https://www.gnu.org/licenses/gpl-3.0.html GPL v3 or later
  */
-import { SavedExploration } from './api';
+import { ArchivedNote, SavedExploration } from './api';
 import { DailySumOffer } from './dailySum';
 import { archivedResultFits } from './archiveShape';
-
-/** a note of the saved exploration's report (type as the server names it, text as it reads) */
-export interface ArchivedNote {
-  type: string;
-  text: string;
-}
 
 /** what the archived result shows above its table */
 export interface ArchivedLayout {
@@ -18,6 +12,8 @@ export interface ArchivedLayout {
   source: boolean;
   /** an empty archive whose history is being built: this text in one info box instead */
   pending: string;
+  /** the whole period is counted the earlier way: said in an info box of its own, null otherwise */
+  earlier: ArchivedNote|null;
   /** the warnings, in one box */
   notes: ArchivedNote[];
   /** the generic line for a result without rows */
@@ -37,18 +33,24 @@ const BESIDE_PENDING = ['archive_memory', 'raw_data'];
  */
 export function archivedLayout(rowCount: number, notes: ArchivedNote[]): ArchivedLayout {
   const pending = notes.find((note) => note.type === 'history_pending');
+  const earlier = notes.find((note) => note.type === 'earlier_counting');
   if (rowCount === 0 && pending) {
     return {
       source: false,
       pending: pending.text,
+      earlier: null,
       notes: notes.filter((note) => BESIDE_PENDING.includes(note.type)),
       emptyLine: false,
     };
   }
+  // figures of only a part of the period lack the others: the first of the warnings
+  const isPart = !!earlier && (!!earlier.covers || !!earlier.newDays);
+  const others = notes.filter((note) => note !== earlier);
   return {
     source: true,
     pending: '',
-    notes,
+    earlier: isPart ? null : earlier || null,
+    notes: isPart && earlier ? [earlier, ...others] : others,
     emptyLine: rowCount === 0 && !notes.some((note) => EXPLAIN_EMPTY.includes(note.type)),
   };
 }

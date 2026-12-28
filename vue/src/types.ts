@@ -43,7 +43,10 @@ export type FilterOperator = 'contains'|'equals'|'notContains'|'notEquals'|'star
   |'notStartsWith'|'notEndsWith'|'matches'|'empty'|'notEmpty'|'gt'|'gte'|'lt'|'lte'|'in'|'notIn';
 
 export interface RowFilter {
-  /** 'label', 'secondary_label', 'tertiary_label' or a selected metric id */
+  /**
+   * the label column of a dimension in the table ('label', 'secondary_label', ...), a selected
+   * metric id, or the id of a dimension the table does not show
+   */
   target: string;
   operator: FilterOperator;
   value: string;
@@ -155,6 +158,11 @@ export interface RawCoverage {
   missingRanges: [string, string][];
   /** the day the raw data starts when it lacks visits (at most one) */
   incompleteDays: string[];
+  /**
+   * asked for a saved exploration: its report, read from the archive, has more of the period's days
+   * than the raw data
+   */
+  reportHasMore?: boolean;
   /** the website's first day with data when it lies after the period's first day */
   dataFrom: string|null;
   /**

@@ -43,11 +43,7 @@ final class ConcurrencyGate
         $backend = $this->backend ?? StaticContainer::get(LockBackend::class);
         // with a wait (saved reports) four rounds a second until it passes, the page tries once; never past the
         // call's budget, leaving a second for a statement
-        $wait = $limits->slotWait;
-        if ($limits->deadline > 0.0) {
-            $wait = min($wait, max(0, (int) floor($limits->deadline - microtime(true)) - 1));
-        }
-        $rounds = 1 + $wait * (int) (1000000 / self::RETRY_MICROSECONDS);
+        $rounds = 1 + $limits->waitSeconds(microtime(true)) * (int) (1000000 / self::RETRY_MICROSECONDS);
         for ($round = 1; $round <= $rounds; $round++) {
             for ($slot = 1; $slot <= max(1, $limits->maxConcurrent); $slot++) {
                 $lock = new Lock($backend, self::LOCK_NAMESPACE);

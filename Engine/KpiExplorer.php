@@ -14,6 +14,7 @@ use Piwik\Piwik;
 use Piwik\Plugins\FeinwerkDataExploration\Catalog\DimensionCatalog;
 use Piwik\Plugins\FeinwerkDataExploration\Catalog\MetricCatalog;
 use Piwik\Plugins\FeinwerkDataExploration\Definition\ExplorationDefinition;
+use Piwik\Plugins\FeinwerkDataExploration\Fast\NotFast;
 use Piwik\Plugins\FeinwerkDataExploration\Saved\KpiCardSettings;
 use Piwik\Site;
 
@@ -24,8 +25,8 @@ use Piwik\Site;
  * days (Explorer::fetchRows totals, its guards and cache); the line is one query, the metric per day. A comparison
  * span before the website's first complete day of raw data (its creation, or the raw-data retention), a span with a
  * day whose raw data is gone although Matomo counted its visits (RawDataCoverage), and a value without data (a rate
- * without visits) are missing: the average takes the others. The line has no value on such days either. A refused
- * line leaves the number and the comparison and says why.
+ * without visits) are missing: the average takes the others. The line has no value on such days either. The card's own
+ * period keeps its number and says that it lacks days. A refused line leaves the number and the comparison and says why.
  */
 final class KpiExplorer
 {
@@ -42,21 +43,30 @@ final class KpiExplorer
 
     /**
      * @param string $nowLocal Y-m-d H:i:s in the website's timezone
-     * @return array{metric: string, metricName: string, unit: string, value: int|float|null, changeAs: string, partial: bool, until: ?string,
+     * @return array{metric: string, metricName: string, unit: string, value: int|float|null, valueNote: ?string, changeAs: string, partial: bool, until: ?string,
      *     firstDay: string, lastDay: string, comparison: ?array, comparisonNote: ?string, line: ?list<array>, lineNote: ?string,
      *     lowerIsBetter: bool}
      */
     public function card(int $idSite, string $period, string $date, ExplorationDefinition $definition, string $segment, KpiCardSettings $settings, string $nowLocal): array
     {
         $window = ExplorationWindow::for($idSite, $period, $date, $this->limits);
+        // Matomo takes a range of one day as that day
+        $period = $period === 'range' && $window->firstDay === $window->lastDay ? 'day' : $period;
+        $nowLocal = $this->endOfData($idSite, $window, $nowLocal);
         $value = KpiCalendar::value($period, $window->firstDay, $window->lastDay, $nowLocal);
-        $spans = KpiCalendar::comparisons($period, $value, $settings->compare);
+        $spans = KpiCalendar::comparisons($period, $value, $settings->compare, $window->lastDay);
         $plain = $definition->withoutPivot();
         $dimensions = array_map(fn (string $id) => $this->dimensions->get($idSite, $id), $plain->dimensionIds);
         $explorer = new Explorer($this->dimensions, $this->metrics, $this->limits);
         $metric = $settings->metric;
         $earliest = self::earliestDay($idSite);
-        $withoutRaw = $this->daysWithoutRawData($idSite, $value, $spans, $settings->line, substr($nowLocal, 0, 10));
+        $today = substr($nowLocal, 0, 10);
+        $withoutRaw = $this->daysWithoutRawData($idSite, $value, $spans, $settings->line, $today);
+
+        // where the fast copy lacks e.g. older days, Matomo's own tables answer a day, a week or a month instead; the number of
+        // a longer card they can refuse, so that one goes without what needs those days
+        $goesToTables = $period !== 'range' && !$definition->needsFastData()
+            && KpiCalendar::daysBetween($window->firstDay, $window->lastDay) < $this->limits->tableDays;
 
         $slot = new LazySlot($this->limits);
         try {
@@ -69,9 +79,18 @@ final class KpiExplorer
                     try {
                         $spanValue = $this->total($explorer, $idSite, $span, $plain, $dimensions, $segment, $slot, $metric);
                     } catch (ExplorationException $e) {
+                        if ($this->limits->fast !== null && $e->getTranslationKey() === 'FeinwerkDataExploration_ErrorBusy') {
+                            // the places are taken for a moment: a card with one day less would show another average
+                            throw $e;
+                        }
                         // a comparison the guards refuse (a longer month than the plugin's days, the time limit, a busy
                         // database) is missing; the card keeps its number
                         $refused ??= $e->getMessage();
+                    } catch (NotFast $e) {
+                        if ($goesToTables) {
+                            throw $e;
+                        }
+                        $refused ??= $e->getMessage() === '' ? null : $e->getMessage();
                     }
                 }
                 $compared[] = ['firstDay' => $span->firstDay, 'lastDay' => $span->lastDay, 'value' => $spanValue];
@@ -88,6 +107,11 @@ final class KpiExplorer
                         : Piwik::translate($settings->line > min(array_filter(KpiCardSettings::LINES))
                             ? 'FeinwerkDataExploration_KpiLineRefused' : 'FeinwerkDataExploration_KpiLineRefusedShortest',
                             [(string) $settings->line, Piwik::translate('FeinwerkDataExploration_KpiLine')]);
+                } catch (NotFast $e) {
+                    if ($goesToTables) {
+                        throw $e;
+                    }
+                    $lineNote = $e->getMessage() === '' ? null : $e->getMessage();
                 }
             }
         } finally {
@@ -97,6 +121,8 @@ final class KpiExplorer
         [$comparison, $comparisonNote] = self::comparison($settings, $period, $number, $compared);
         if ($comparison === null && $refused !== null) {
             $comparisonNote = $refused;
+            // both lack the same days: said once
+            $lineNote = $lineNote === $refused ? null : $lineNote;
         }
         $scope = $plain->scope($this->dimensions, $this->metrics, $idSite);
         $unit = MetricCatalog::meta($metric)['unit'] ?? 'number';
@@ -105,6 +131,7 @@ final class KpiExplorer
             'metricName' => $explorer->metricName($metric, $scope, $idSite),
             'unit' => (string) $unit,
             'value' => $number,
+            'valueNote' => self::touches($withoutRaw, $value->firstDay, $value->lastDay) ? self::lacksRawData($idSite, $value, $today, MetricCatalog::byId($metric)?->hasShare() ?? false) : null,
             'changeAs' => $settings->change,
             'partial' => $value->until !== null,
             'until' => $value->until === null ? null : substr($value->until, 0, 5),
@@ -116,6 +143,20 @@ final class KpiExplorer
             'lineNote' => $lineNote,
             'lowerIsBetter' => MetricCatalog::lowerIsBetter($metric),
         ];
+    }
+
+    /**
+     * The website's local time up to which there can be data: now, or the time a fast copy ends at, cut to five minutes
+     * as now is. The number and its comparisons then stop at the same time of day.
+     */
+    private function endOfData(int $idSite, ExplorationWindow $window, string $nowLocal): string
+    {
+        $view = $this->limits->fast;
+        if ($view === null) {
+            return $nowLocal;
+        }
+        $asOf = $view->sources->for($idSite, $window->startUtc, $window->endUtc)->asOf()->getTimestamp();
+        return min($nowLocal, Date::factory($asOf - $asOf % 300, $window->timezone)->getDatetime());
     }
 
     /** The metric over a span: the exploration's total row for those days. */
@@ -161,9 +202,6 @@ final class KpiExplorer
         if ($settings->compare === 'none') {
             return [null, null];
         }
-        if ($compared === []) {
-            return [null, Piwik::translate('FeinwerkDataExploration_KpiNoComparisonRange')];
-        }
         $values = array_values(array_filter(array_column($compared, 'value'), static fn ($v) => $v !== null));
         if ($values === []) {
             return [null, Piwik::translate('FeinwerkDataExploration_KpiNoComparisonData')];
@@ -203,11 +241,36 @@ final class KpiExplorer
             $first = min($first, KpiCalendar::lineDays($value, $lineDays)[0]);
         }
         try {
-            $result = (new RawDataCoverage())->check($idSite, 'range', $first . ',' . $value->lastDay, $today);
+            $result = (new RawDataCoverage())->check($idSite, 'range', $first . ',' . $value->lastDay, $today, true);
         } catch (ExplorationException) {
             return [];
         }
         return array_merge($result->missingRanges, array_map(static fn (string $day): array => [$day, $day], $result->incompleteDays));
+    }
+
+    /**
+     * The sentence that the number lacks days, null when it does not (a run of missing days can span days without visits).
+     *
+     * @param bool $isTooLow the number is a count or a sum; a rate or an average can be too high as well
+     */
+    private static function lacksRawData(int $idSite, KpiSpan $value, string $today, bool $isTooLow): ?string
+    {
+        try {
+            $result = (new RawDataCoverage())->check($idSite, 'range', $value->firstDay . ',' . $value->lastDay, $today, true);
+        } catch (ExplorationException) {
+            return null;
+        }
+        if ($result->isComplete()) {
+            return null;
+        }
+        $days = ComparisonTable::daysBetween($value->firstDay, $value->lastDay) + 1;
+        if ($result->missingDays() >= $days) {
+            $period = DayText::run($value->firstDay, $value->lastDay);
+            return Piwik::translate('FeinwerkDataExploration_RawCoverageNone', Piwik::translate('FeinwerkDataExploration_RawCoverageThisPeriod', $period));
+        }
+        return $days > 1
+            ? Piwik::translate('FeinwerkDataExploration_' . ($isTooLow ? 'KpiTooLowWithoutRawData' : 'KpiDaysWithoutRawData'), [(string) ($result->missingDays() + count($result->incompleteDays)), (string) $days])
+            : Piwik::translate('FeinwerkDataExploration_RawCoverageColumnMark');
     }
 
     /** @param list<array{0: string, 1: string}> $runs */

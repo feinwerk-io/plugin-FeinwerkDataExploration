@@ -84,36 +84,39 @@ final class SavedExplorationRules
         }
         $state = json_decode($json, true);
         if (!is_array($state) || $state === [] || array_is_list($state)) {
-            throw new ExplorationException('FeinwerkDataExploration_ErrorSavedState');
+            throw self::invalidState('state');
         }
         foreach ($state as $key => $value) {
             if (!in_array($key, self::STATE_KEYS, true) || !is_string($value)) {
-                throw new ExplorationException('FeinwerkDataExploration_ErrorSavedState');
+                throw self::invalidState(mb_substr((string) $key, 0, 50));
             }
             if (strlen($value) > self::MAX_STATE_VALUE) {
                 throw new ExplorationException('FeinwerkDataExploration_ErrorSavedTooLarge');
             }
-            if ($key === 'fwdeKind' && $value !== self::KIND_FUNNEL && $value !== self::KIND_KPI) {
-                throw new ExplorationException('FeinwerkDataExploration_ErrorSavedState');
-            }
-            if ($key === 'fwdeFull' && $value !== '1') {
-                throw new ExplorationException('FeinwerkDataExploration_ErrorSavedState');
-            }
-            $allowed = KpiCardSettings::allowed($key);
+            $allowed = match ($key) {
+                'fwdeKind' => [self::KIND_KPI, self::KIND_FUNNEL],
+                'fwdeFull', 'fwdeArchiveSegments' => ['1'],
+                default => KpiCardSettings::allowed($key),
+            };
             if ($allowed !== null && !in_array($value, $allowed, true)) {
-                throw new ExplorationException('FeinwerkDataExploration_ErrorKpiSetting', [$key, implode(', ', $allowed)]);
+                // the funnel is not offered in this version, so the message does not suggest it
+                $offered = array_diff($allowed, [self::KIND_FUNNEL]);
+                throw new ExplorationException('FeinwerkDataExploration_ErrorKpiSetting', [$key, implode(', ', $offered)]);
             }
             if ($key === 'fwdeMenu') {
                 self::checkMenu($value, 'fwdeMenu');
-            }
-            if ($key === 'fwdeArchiveSegments' && $value !== '1') {
-                throw new ExplorationException('FeinwerkDataExploration_ErrorKpiSetting', [$key, '1']);
             }
             if ($key === 'fwdeDescription' && mb_strlen($value, 'UTF-8') > self::MAX_DESCRIPTION) {
                 throw new ExplorationException('FeinwerkDataExploration_ErrorSavedDescription', ['fwdeDescription', self::MAX_DESCRIPTION]);
             }
         }
         return $state;
+    }
+
+    /** @param string $field "state", or the key of it that is unknown or holds no text */
+    private static function invalidState(string $field): ExplorationException
+    {
+        return new ExplorationException('FeinwerkDataExploration_ErrorSavedState', [$field, implode(', ', self::STATE_KEYS)]);
     }
 
     /** A menu place as sent: empty (not in the menu) or one of MENU_SECTIONS; the error names the field. */

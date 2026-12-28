@@ -32,15 +32,15 @@ function dateText(value: string, language: string, options: Intl.DateTimeFormatO
 }
 
 /**
- * A day (YYYY-MM-DD) in words with its month and year, in the user's language ("May 26, 2026",
- * "26. Mai 2026"); anything else stays.
+ * A day (YYYY-MM-DD) in words with its month and year, in the user's language ("Dec 10, 2026",
+ * "10. Dez. 2026"), as the server's texts write it (Engine/DayText.php); anything else stays.
  */
-export function formatLongDate(value: string, language: string): string {
+export function formatDate(value: string, language: string): string {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) {
     return value;
   }
   return dateText(value, language, {
-    year: 'numeric', month: 'long', day: 'numeric', timeZone: 'UTC',
+    year: 'numeric', month: 'short', day: 'numeric', timeZone: 'UTC',
   });
 }
 

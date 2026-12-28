@@ -29,6 +29,7 @@ final class DimensionDefinition
      * @param bool $storesSanitizedText Matomo stores the values HTML-escaped (titles, event names, site search
      *                                  keywords, custom dimension values), so text filters compare escaped text
      * @param \Closure|null $segment fn(string $raw): ?string, the Matomo segment of the visits with this stored value
+     * @param self|null $text the dimension whose texts this one groups by another key (groupedBy)
      */
     public function __construct(
         public readonly string $id,
@@ -42,8 +43,21 @@ final class DimensionDefinition
         public readonly ?string $pageIdentityColumn = null,
         public readonly array $actionKinds = [],
         public readonly bool $storesSanitizedText = false,
-        private readonly ?\Closure $segment = null
+        private readonly ?\Closure $segment = null,
+        public readonly ?self $text = null
     ) {
+    }
+
+    /**
+     * This dimension grouped by another key, a number for its text say; $text of the copy is this dimension.
+     *
+     * @param \Closure $keySql as in the constructor
+     * @param \Closure $joins as in the constructor
+     */
+    public function groupedBy(\Closure $keySql, \Closure $joins): self
+    {
+        return new self($this->id, $this->group, $this->scope, $this->name, $this->labelKind, $keySql, $joins, $this->labels, $this->pageIdentityColumn,
+            $this->actionKinds, $this->storesSanitizedText, $this->segment, $this);
     }
 
     /**
@@ -63,6 +77,15 @@ final class DimensionDefinition
     public function joins(QueryContext $context, string $alias): array
     {
         return $this->joins === null ? [] : ($this->joins)($context, $alias);
+    }
+
+    /**
+     * Whether the values are the texts of log_action (page URLs, titles, events), looked up by joins() with the table
+     * alias "<alias>a".
+     */
+    public function readsActionText(): bool
+    {
+        return $this->joins !== null;
     }
 
     /**

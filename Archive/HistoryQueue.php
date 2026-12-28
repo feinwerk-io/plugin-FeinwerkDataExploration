@@ -17,6 +17,7 @@ use Piwik\Date;
 use Piwik\Db;
 use Piwik\Option;
 use Piwik\Plugins\FeinwerkDataExploration\Engine\RawDataRetention;
+use Piwik\Plugins\FeinwerkDataExploration\Engine\WholeVisits;
 use Piwik\Plugins\FeinwerkDataExploration\Saved\SavedExplorationStore;
 use Piwik\Segment;
 use Piwik\Site;
@@ -37,8 +38,14 @@ final class HistoryQueue
     private const QUEUE = 'fw_dataexploration.archive_history.';
     /** the first day of an exploration's queued history (the manage list names it) */
     private const FROM = 'fw_dataexploration.archive_from.';
-    /** per exploration, whether its segments are archived: '1' or '0' */
+    /**
+     * per exploration, whether its segments are archived: '0', or '1' and, after a space, the version of its records for
+     * segments on actions where that is another one (ArchivedExploration::under)
+     */
     private const SEGMENTS = 'fw_dataexploration.archive_segments.';
+    /** the segments of a queue entry that leaves the days without one alone */
+    private const EVERY_SEGMENT = 'all';
+    private const SEGMENTS_ON_ACTIONS = 'actions';
     /** the websites that had archived explorations: the weekly cleanup scans only these */
     private const SITES = 'fw_dataexploration.archive_sites';
     /**
@@ -103,39 +110,35 @@ final class HistoryQueue
             $sites[] = $exploration->idSite;
             $segments = $settings->wantsSegmentHistory($exploration->archiveSegments);
             $before = $withSegments[$exploration->idSaved] ?? null;
-            if ($before !== ($segments ? '1' : '0')) {
-                Option::set(self::SEGMENTS . $exploration->idSaved, $segments ? '1' : '0');
-            }
+            $wanted = $segments ? self::segmentsState($exploration) : '0';
             // chosen since, or switched on (again) by its users or for the instance: the days since are to come.
             // Nothing known about it is the first run after the plugin's update: one that the instance archives for
             // segments anyway has its history.
-            $fillSegments = $segments && $before !== '1' && ($before === '0' || $exploration->archiveSegments);
+            $fillSegments = $segments && ($before === '0' || ($before === null && $exploration->archiveSegments))
+                ? self::EVERY_SEGMENT : null;
+            if ($segments && $fillSegments === null && ($before ?? '1') !== $wanted) {
+                // what a segment on actions counts has changed: its days are to come in the records of that way
+                $fillSegments = self::SEGMENTS_ON_ACTIONS;
+            }
             $gap = $gaps[$exploration->idSaved] ?? null;
+            $isKnown = ($known[$exploration->idSaved] ?? null) === $exploration->version;
+            if (!$isKnown) {
+                self::queue($exploration);
+                Option::set(self::VERSION . $exploration->idSaved, $exploration->version);
+                // a new version's history starts with its run
+                Option::delete(self::FROM . $exploration->idSaved);
+            } elseif ($gap !== null || $fillSegments !== null) {
+                // the same version is back: its records cover every day before the gap, but not those of segments
+                // chosen or counted differently since
+                self::queue($exploration, $gap, $fillSegments);
+            }
+            // remembered only once the entry is there
             if ($gap !== null) {
                 Option::delete(self::GAP . $exploration->idSaved);
             }
-            if (($known[$exploration->idSaved] ?? null) === $exploration->version) {
-                if ($gap !== null && Option::get(self::QUEUE . $exploration->idSaved) === false) {
-                    // the same version is back: its records cover every day before the gap (segments newly chosen
-                    // meanwhile still need their whole history)
-                    Option::set(self::QUEUE . $exploration->idSaved, (string) json_encode([
-                        'site' => $exploration->idSite, 'version' => $exploration->version, 'queued' => microtime(true),
-                    ] + ($fillSegments ? [] : ['since' => $gap])));
-                    continue;
-                }
-                if ($fillSegments && Option::get(self::QUEUE . $exploration->idSaved) === false) {
-                    Option::set(self::QUEUE . $exploration->idSaved, (string) json_encode([
-                        'site' => $exploration->idSite, 'version' => $exploration->version, 'queued' => microtime(true), 'segments' => true,
-                    ]));
-                }
-                continue;
+            if ($before !== $wanted) {
+                Option::set(self::SEGMENTS . $exploration->idSaved, $wanted);
             }
-            Option::set(self::QUEUE . $exploration->idSaved, (string) json_encode([
-                'site' => $exploration->idSite, 'version' => $exploration->version, 'queued' => microtime(true),
-            ]));
-            Option::set(self::VERSION . $exploration->idSaved, $exploration->version);
-            // a new version's history starts with its run
-            Option::delete(self::FROM . $exploration->idSaved);
         }
         $sites = array_values(array_unique($sites));
         sort($sites);
@@ -170,6 +173,50 @@ final class HistoryQueue
             Option::delete(self::SEGMENTS . $idSaved);
             Option::delete(self::GAP . $idSaved);
         }
+    }
+
+    /**
+     * Queues an exploration's history: all of it, or the days since one of them and/or the whole history of some
+     * segments. An entry that still waits keeps its turn and what it asks for, whatever its version: run() reads it so too.
+     *
+     * @param string|null $since the days from this one on, for no segment and every archived one
+     * @param string|null $segments whose whole history is to come: EVERY_SEGMENT or SEGMENTS_ON_ACTIONS
+     */
+    private static function queue(ArchivedExploration $exploration, ?string $since = null, ?string $segments = null): void
+    {
+        $entry = ['site' => $exploration->idSite, 'version' => $exploration->version, 'queued' => microtime(true)];
+        $stored = Option::get(self::QUEUE . $exploration->idSaved);
+        if ($stored !== false) {
+            $waiting = json_decode((string) $stored, true);
+            [$waitingSince, $waitingSegments] = self::asked($waiting);
+            if (($waitingSince ?? $waitingSegments) === null || ($since ?? $segments) === null) {
+                [$since, $segments] = [null, null];
+            } else {
+                $since = $since === null || $waitingSince === null ? $since ?? $waitingSince : min($since, $waitingSince);
+                $segments = in_array(self::EVERY_SEGMENT, [$segments, $waitingSegments], true) ? self::EVERY_SEGMENT : $segments ?? $waitingSegments;
+            }
+            $entry['queued'] = $waiting['queued'] ?? $entry['queued'];
+        }
+        Option::set(self::QUEUE . $exploration->idSaved, (string) json_encode($entry
+            + ($since === null ? [] : ['since' => $since]) + ($segments === null ? [] : ['segments' => $segments])));
+    }
+
+    /** @return array{0: ?string, 1: ?string} the day and the segments of a queue entry (queue()); both null: everything */
+    private static function asked(mixed $entry): array
+    {
+        $segments = is_array($entry) ? $entry['segments'] ?? null : null;
+        return [
+            is_array($entry) && is_string($entry['since'] ?? null) ? $entry['since'] : null,
+            // true: an entry of an earlier version
+            $segments === true ? self::EVERY_SEGMENT : (is_string($segments) && $segments !== '' ? $segments : null),
+        ];
+    }
+
+    /** what SEGMENTS remembers of an exploration whose segments are archived */
+    private static function segmentsState(ArchivedExploration $exploration): string
+    {
+        $other = $exploration->versions()[1] ?? null;
+        return $other !== null && WholeVisits::enabled() ? '1 ' . $other : '1';
     }
 
     /**
@@ -239,6 +286,13 @@ final class HistoryQueue
         foreach ($versions as $idSaved => $version) {
             $byRecord[ArchivedExploration::recordNameOf($idSaved, $version)] = $idSaved;
         }
+        foreach (Option::getLike(self::SEGMENTS . '%') as $name => $value) {
+            $idSaved = (int) substr((string) $name, strlen(self::SEGMENTS));
+            $forActions = substr((string) $value, 2);
+            if (isset($versions[$idSaved]) && $forActions !== '') {
+                $byRecord[ArchivedExploration::recordNameOf($idSaved, $forActions)] = $idSaved;
+            }
+        }
         $sql = 'SELECT DISTINCT `report` FROM ' . Common::prefixTable('archive_invalidations') . ' WHERE `report` LIKE ?';
         foreach (Db::fetchAll($sql, ['FeinwerkDataExploration\\_saved%']) as $row) {
             $idSaved = $byRecord[(string) $row['report']] ?? null;
@@ -257,7 +311,7 @@ final class HistoryQueue
     }
 
     /**
-     * Queues the history of the oldest entries and the due retries.
+     * Queues the history of the explorations changed last, a few per run, and the due retries.
      *
      * @param list<ArchivedExploration> $all every archived exploration
      * @param string|null $today the day the history ends before (null: each website's today, websiteToday)
@@ -273,16 +327,16 @@ final class HistoryQueue
             $byId[$exploration->idSaved] = $exploration;
         }
         $entries = [];
-        $onlySegments = [];
-        $since = [];
+        $asked = [];
         foreach (Option::getLike(self::QUEUE . '%') as $name => $value) {
             $entry = json_decode((string) $value, true);
             $id = (int) substr((string) $name, strlen(self::QUEUE));
-            $entries[$id] = is_array($entry) ? (float) ($entry['queued'] ?? 0) : 0.0;
-            $onlySegments[$id] = self::isForSegmentsOnly($value);
-            $since[$id] = is_array($entry) && is_string($entry['since'] ?? null) ? $entry['since'] : null;
+            $asked[$id] = self::asked($entry);
+            // the one changed last first: an update or a pause can ask for many at once, and one saved meanwhile would wait
+            // hours behind them. Then the one that waits longest
+            $entries[$id] = [isset($byId[$id]) ? $byId[$id]->updated : '', -(is_array($entry) ? (float) ($entry['queued'] ?? 0) : 0.0)];
         }
-        asort($entries);
+        arsort($entries);
         $handled = 0;
         foreach (array_keys($entries) as $idSaved) {
             if ($handled >= $settings->historyBatch || $late()) {
@@ -295,15 +349,18 @@ final class HistoryQueue
             }
             // the history up to the website's yesterday (UTC's yesterday left out a day east of UTC)
             $days = $this->days($exploration->idSite, $settings->historyMonths, $today ?? ($this->todayOf)($exploration->idSite));
-            $gap = $since[$idSaved];
-            if ($gap !== null) {
-                // the same version back after a gap: only the days since, and older ones Matomo built again meanwhile
-                $rebuilt = $this->rebuiltSince($exploration->idSite, $days, $gap);
-                $days = array_values(array_filter($days, static fn (string $day): bool => $day >= $gap || isset($rebuilt[$day])));
-            }
+            [$since, $segments] = $asked[$idSaved];
             try {
-                $this->invalidate($exploration, $days, $settings, $onlySegments[$idSaved]);
-                if ($days !== [] && !$onlySegments[$idSaved] && $gap === null) {
+                if ($since !== null) {
+                    // the same version back after a gap: only the days since, and older ones Matomo built again meanwhile
+                    $rebuilt = $this->rebuiltSince($exploration->idSite, $days, $since);
+                    $this->invalidate($exploration, array_values(array_filter($days, static fn (string $day): bool => $day >= $since || isset($rebuilt[$day]))), $settings);
+                }
+                if ($since === null || $segments !== null) {
+                    // Matomo keeps one mark of a day that is asked for twice
+                    $this->invalidate($exploration, $days, $settings, $segments);
+                }
+                if ($days !== [] && $since === null && $segments === null) {
                     Option::set(self::FROM . $idSaved, $days[0]);
                 }
                 // done only now: an entry whose invalidation failed is tried again in the next hour
@@ -370,10 +427,15 @@ final class HistoryQueue
      * The exploration's records were carried over to a new version (RecordRename): the queue goes on with that version,
      * as seen and with its history's first day, so nothing is queued again.
      */
-    public function followVersion(int $idSaved, string $from, string $to): void
+    public function followVersion(ArchivedExploration $before, ArchivedExploration $after): void
     {
+        $idSaved = $after->idSaved;
+        [$from, $to] = [$before->version, $after->version];
         if (Option::get(self::VERSION . $idSaved) === $from) {
             Option::set(self::VERSION . $idSaved, $to);
+        }
+        if (Option::get(self::SEGMENTS . $idSaved) === self::segmentsState($before)) {
+            Option::set(self::SEGMENTS . $idSaved, self::segmentsState($after));
         }
         $entry = json_decode((string) Option::get(self::QUEUE . $idSaved), true);
         if (is_array($entry) && ($entry['version'] ?? null) === $from) {
@@ -391,8 +453,8 @@ final class HistoryQueue
 
     private static function isForSegmentsOnly(mixed $entry): bool
     {
-        $entry = json_decode((string) $entry, true);
-        return is_array($entry) && !empty($entry['segments']);
+        [$since, $segments] = self::asked(json_decode((string) $entry, true));
+        return $since === null && $segments !== null;
     }
 
     /**
@@ -406,9 +468,16 @@ final class HistoryQueue
         if (!CoreArchiving::inUse()) {
             return false;
         }
-        if ($segment === '' ? $this->isPending($exploration->idSaved) : Option::get(self::QUEUE . $exploration->idSaved) !== false) {
-            return true;
+        $entry = Option::get(self::QUEUE . $exploration->idSaved);
+        if ($entry !== false) {
+            [$since, $segments] = self::asked(json_decode((string) $entry, true));
+            // an entry for some segments alone says nothing of the others
+            if ($since !== null || $segments === null || ($segment !== ''
+                && ($segments === self::EVERY_SEGMENT || WholeVisits::picksActions($segment, $exploration->idSite)))) {
+                return true;
+            }
         }
+        $exploration = $exploration->under($segment);
         $sql = 'SELECT 1 FROM ' . Common::prefixTable('archive_invalidations') . ' WHERE idsite = ? AND report = ? AND name = ? LIMIT 1';
         return Db::fetchOne($sql, [$exploration->idSite, $exploration->recordName(), self::doneFlag($exploration->idSite, $segment)]) !== false;
     }
@@ -419,8 +488,10 @@ final class HistoryQueue
      */
     public function hasOpenDays(ArchivedExploration $exploration): bool
     {
-        $sql = 'SELECT 1 FROM ' . Common::prefixTable('archive_invalidations') . ' WHERE idsite = ? AND report = ? LIMIT 1';
-        return Db::fetchOne($sql, [$exploration->idSite, $exploration->recordName()]) !== false;
+        $records = array_map(static fn (string $version): string => ArchivedExploration::recordNameOf($exploration->idSaved, $version), $exploration->versions());
+        $sql = 'SELECT 1 FROM ' . Common::prefixTable('archive_invalidations') . ' WHERE idsite = ? AND report IN ('
+            . Common::getSqlStringFieldsArray($records) . ') LIMIT 1';
+        return Db::fetchOne($sql, [$exploration->idSite, ...$records]) !== false;
     }
 
     /**
@@ -553,7 +624,16 @@ final class HistoryQueue
         return Date::factory(substr((string) Site::getCreationDateFor($idSite), 0, 10));
     }
 
-    /** the same day $months months earlier, the last day of a shorter month (Matomo's subMonth goes to the 1st) */
+    /**
+     * The first day of the history of an exploration's current version (Y-m-d, the website's days): as it was planned, else
+     * as the settings would plan it today.
+     */
+    public static function startOf(ArchivedExploration $exploration, ArchiveSettings $settings): string
+    {
+        $from = (string) (Option::get(self::FROM . $exploration->idSaved) ?: '');
+        return preg_match('/^\d{4}-\d{2}-\d{2}$/', $from) ? $from : self::monthsBefore(self::websiteToday($exploration->idSite), $settings->historyMonths);
+    }
+
     /**
      * The first day an archived exploration's archive reaches back to (Y-m-d, the website's days): its history's first
      * day once the history is planned, else the day the settings' history would start; never later than its last
@@ -561,14 +641,12 @@ final class HistoryQueue
      */
     public static function reachOf(ArchivedExploration $exploration, ArchiveSettings $settings): string
     {
-        $from = (string) (Option::get(self::FROM . $exploration->idSaved) ?: '');
-        if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $from)) {
-            $from = self::monthsBefore(self::websiteToday($exploration->idSite), $settings->historyMonths);
-        }
+        $from = self::startOf($exploration, $settings);
         $changed = substr($exploration->updated, 0, 10);
         return preg_match('/^\d{4}-\d{2}-\d{2}$/', $changed) && $changed < $from ? $changed : $from;
     }
 
+    /** the same day $months months earlier, the last day of a shorter month (Matomo's subMonth goes to the 1st) */
     public static function monthsBefore(string $day, int $months): string
     {
         [$year, $month, $date] = array_map('intval', explode('-', $day));
@@ -609,21 +687,24 @@ final class HistoryQueue
 
     /**
      * @param list<string> $days
-     * @param bool $onlySegments leaves the days without a segment alone
+     * @param string|null $onlySegments leaves the days without a segment alone: EVERY_SEGMENT or SEGMENTS_ON_ACTIONS
      */
-    private function invalidate(ArchivedExploration $exploration, array $days, ArchiveSettings $settings, bool $onlySegments = false): void
+    private function invalidate(ArchivedExploration $exploration, array $days, ArchiveSettings $settings, ?string $onlySegments = null): void
     {
         if ($days === []) {
             return;
         }
         $dates = array_map(static fn (string $day): Date => Date::factory($day), $days);
-        $name = 'FeinwerkDataExploration.' . $exploration->recordName();
+        $report = static fn (string $segment): string => 'FeinwerkDataExploration.' . $exploration->under($segment)->recordName();
         $invalidator = StaticContainer::get(RecordInvalidator::class);
-        if (!$onlySegments) {
-            $invalidator->markArchivesAsInvalidated([$exploration->idSite], $dates, 'day', null, false, false, $name);
+        if ($onlySegments === null) {
+            $invalidator->markArchivesAsInvalidated([$exploration->idSite], $dates, 'day', null, false, false, $report(''));
         }
         if ($settings->wantsSegmentHistory($exploration->archiveSegments)) {
             foreach (Rules::getSegmentsToProcess([$exploration->idSite]) as $definition) {
+                if ($onlySegments === self::SEGMENTS_ON_ACTIONS && !WholeVisits::picksActions((string) $definition, $exploration->idSite)) {
+                    continue;
+                }
                 try {
                     $segment = new Segment($definition, [$exploration->idSite]);
                 } catch (\Throwable $e) {
@@ -633,7 +714,7 @@ final class HistoryQueue
                         . $exploration->idSaved . ': ' . $e->getMessage());
                     continue;
                 }
-                $invalidator->markArchivesAsInvalidated([$exploration->idSite], $dates, 'day', $segment, false, false, $name);
+                $invalidator->markArchivesAsInvalidated([$exploration->idSite], $dates, 'day', $segment, false, false, $report((string) $definition));
             }
         }
     }
