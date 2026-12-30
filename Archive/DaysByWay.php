@@ -44,6 +44,12 @@ final class DaysByWay
         return $this->runs(array_values(array_diff($this->lacking, $this->otherAlone())));
     }
 
+    /** How many days with visits are stored in neither way; the days without visits in the runs of missing() are not counted. */
+    public function missingCount(): int
+    {
+        return count($this->lacking) - count($this->otherAlone());
+    }
+
     /** Whether every day with visits is stored in the other way alone. */
     public function areAllOther(): bool
     {

@@ -197,7 +197,9 @@
             class="fwde-savedialog__more-mark"
             aria-hidden="true"
           >{{ moreOpen ? '▾' : '▸' }}</span>
-          {{ translate('FeinwerkDataExploration_SaveMoreOptions') }}
+          {{ translate(showSegments
+            ? 'FeinwerkDataExploration_SaveMoreOptionsSegments'
+            : 'FeinwerkDataExploration_SaveMoreOptions') }}
         </button>
         <div
           v-show="moreOpen"
@@ -273,7 +275,9 @@
             @click="askDelete(true)"
           >{{ translate('General_Delete') }}</button>
           <template v-else>
-            <span>{{ translate('FeinwerkDataExploration_SavedDeleteConfirm', currentName) }}</span>
+            <span class="fwde-savedialog__question">{{ translate(current && current.shared
+              ? 'FeinwerkDataExploration_ManageSharedConfirm'
+              : 'FeinwerkDataExploration_SavedDeleteConfirm', currentName) }}</span>
             <span
               v-if="current && savedKind(current) !== 'funnel'"
               class="fwde-savedialog__deletehint"
@@ -342,7 +346,7 @@ import { translate } from 'CoreHome';
 import { MenuSection, SavedExploration, SegmentChoice } from './api';
 import { DailySumOffer } from './dailySum';
 import {
-  cardDefaults, CardSettings, dialogDefaults, MAX_DESCRIPTION, savedKind,
+  cardDefaults, CardSettings, dialogDefaults, MAX_DESCRIPTION, savedKind, segmentsInShort,
 } from './saved';
 import SidePanel from './SidePanel.vue';
 import ownerName from './ownerName';
@@ -440,19 +444,15 @@ export default defineComponent({
         && (!this.archivable || !this.segmentChoice || this.segmentChoice.count === 0);
     },
     segmentsHelp(): string {
-      const { count, names } = this.segmentChoice || { count: 0, names: [] };
+      const choice = this.segmentChoice;
       if (!this.archivable) {
         return translate(this.fastOnly
           ? 'FeinwerkDataExploration_ArchiveSegmentsFast'
           : 'FeinwerkDataExploration_ArchiveSegmentsNotArchived');
       }
-      if (count === 0) {
-        return translate('FeinwerkDataExploration_ArchiveSegmentsNone');
-      }
-      const named = names.length
-        ? `${count} (${names.join(', ')}${names.length < count ? ', …' : ''})`
-        : String(count);
-      return translate('FeinwerkDataExploration_ArchiveSegmentsWork', named);
+      return !choice || choice.count === 0
+        ? translate('FeinwerkDataExploration_ArchiveSegmentsNone')
+        : translate('FeinwerkDataExploration_ArchiveSegmentsWork', segmentsInShort(choice));
     },
     kindOptions(): SegmentedOption[] {
       return [

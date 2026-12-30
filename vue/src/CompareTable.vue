@@ -27,15 +27,26 @@
                 'fwde-table__dimension-last': dimension.key === lastDimension,
                 'fwde-table__dimension--fit': fitting.includes(dimension.key),
                 'fwde-table__joined': joined,
+                columnSorted: state.sort === sortKey(dimension.key),
               }"
+              :aria-sort="state.sort === sortKey(dimension.key) ? ariaSort(state.sort) : undefined"
               rowspan="2"
-            ><DimensionHeading
-              :label="dimension.label"
-              :second="dimension.second"
-              :host="dimension.host"
-              :second-host="dimension.secondHost"
-              :wraps="hostWraps"
-            /></th>
+            >
+              <span class="fwde-table__sort fwde-table__sort--still">
+                <DimensionHeading
+                  :label="dimension.label"
+                  :second="dimension.second"
+                  :host="dimension.host"
+                  :second-host="dimension.secondHost"
+                  :wraps="hostWraps"
+                />
+                <span
+                  v-if="state.sort === sortKey(dimension.key)"
+                  :class="`sortIcon ${state.sortOrder}`"
+                  aria-hidden="true"
+                />
+              </span>
+            </th>
             <th
               v-for="metric in metricColumns"
               :key="metric.key"
@@ -172,7 +183,7 @@
                 :value-keys="valueKeys"
                 :full-values="state.fullValues"
                 :opened="openValues"
-                :hosts="hosts"
+                :shown-as="shownAs"
                 :cut-ends="cutEnds"
               />
             </td>
@@ -251,7 +262,7 @@
       >{{ fullValuesLabel }}</button>
     </p>
     <p
-      v-if="dataRows.length >= state.limit"
+      v-if="dataRows.length >= tableLimit(state)"
       class="fwde-table__limit"
     >{{ translate('FeinwerkDataExploration_LimitReached') }}</p>
   </div>
@@ -271,7 +282,7 @@ import { ResultRow } from './api';
 import {
   formatDuration, formatMetric, Formatters, rowCountKey,
 } from './format';
-import { shouldSortClientSide, sortByLabel } from './sorting';
+import { rowsInOrder } from './sorting';
 import DimensionHeading from './DimensionHeading.vue';
 import DimensionValues from './DimensionValues.vue';
 import FewVisitsNote from './FewVisitsNote.vue';
@@ -290,13 +301,17 @@ import {
 } from './cellBars';
 import { LABEL_COLUMNS, LABEL_JOIN } from './labels';
 import {
-  joinedHeading, joinsDimensions, onPhone, toggleOpened,
+  joinedHeading, joinedSortKey, joinsDimensions, onPhone, toggleOpened,
 } from './joinedLabels';
 import {
-  cutAtEnd, headingHosts, joinedHosts, sharedHosts, shownRows, withoutHost,
+  cutAtEnd, headingHosts, joinedHosts, sharedHosts,
 } from './urlHost';
+import {
+  anyNotDefinedShort, dayColumns, ShownAs, shownRows, shownValue,
+} from './shownValue';
 import { anyValueCut, opensOnClick, selectingIn } from './valueCut';
 import { LIVE_LIMITS } from './setupLimits';
+import { tableLimit } from './state';
 import { titleText } from './tooltip';
 import { overcountUnit } from './additivity';
 
@@ -377,7 +392,7 @@ export default defineComponent({
      */
     offersFullValues(): boolean {
       const keys = LABEL_COLUMNS.slice(0, this.state.dimensions.length);
-      const shown = shownRows(this.dataRows, this.hosts);
+      const shown = shownRows(this.dataRows, this.shownAs);
       return this.state.fullValues || (this.valuesCut && shown.some((row) => keys.some(
         (key) => row[key] !== undefined && headAndTail(String(row[key]))[1] !== '',
       )));
@@ -402,9 +417,19 @@ export default defineComponent({
       const hosts = sharedHosts(this.rows, this.state.dimensions);
       return this.joined ? joinedHosts(hosts, this.valueKeys) : hosts;
     },
+    /** how the cells write their values; with every value in full also "… not defined" whole */
+    shownAs(): ShownAs {
+      return {
+        hosts: this.hosts,
+        notDefined: this.state.fullValues
+          ? '' : translate('FeinwerkDataExploration_NotDefinedShort'),
+        days: dayColumns(this.state),
+        language: Matomo.language,
+      };
+    },
     /** the rows as their cells show them (paths where the heading names the host) */
     shownRows(): ResultRow[] {
-      return shownRows(this.rows, this.hosts);
+      return shownRows(this.rows, this.shownAs);
     },
     /** the dimension columns that key an opened value (valueCellKey) */
     valueKeys(): string[] {
@@ -504,10 +529,7 @@ export default defineComponent({
       return this.rows.filter((row) => !row.fwde_total);
     },
     sortedRows(): ResultRow[] {
-      if (!shouldSortClientSide(this.dataRows.length, this.state.limit, this.state.sort)) {
-        return this.dataRows;
-      }
-      return sortByLabel(this.dataRows, this.state.sort, this.state.sortOrder, Matomo.language);
+      return rowsInOrder(this.dataRows, this.state, tableLimit(this.state), Matomo.language);
     },
     formatters(): Formatters {
       return {
@@ -553,11 +575,12 @@ export default defineComponent({
     },
   },
   methods: {
+    tableLimit,
     segmentParts,
     /** a long value that a click shows in full (not while every value shows in full) */
     opensCell(row: Record<string, unknown>, key: string): boolean {
       return !this.state.fullValues && this.cellKeys(key)
-        .some((part) => opensOnClick(withoutHost(row[part], this.hosts[part])));
+        .some((part) => opensOnClick(shownValue(row, part, this.shownAs)));
     },
     /** the values a dimension cell shows: its own, or on a phone every dimension of the row */
     cellKeys(key: string): string[] {
@@ -633,7 +656,7 @@ export default defineComponent({
         row,
         this.valueKeys,
         this.cellKeys(key),
-        shownRows([row], this.hosts)[0],
+        shownRows([row], this.shownAs)[0],
       );
       // only the scroller re-renders: look again whether another value is cut
       this.$nextTick(this.measureCut);
@@ -646,7 +669,8 @@ export default defineComponent({
       if (this.state.fullValues || this.holdCut) {
         return;
       }
-      const cut = anyValueCut(this.$el);
+      const cut = anyValueCut(this.$el)
+        || anyNotDefinedShort(this.rows, LABEL_COLUMNS, this.shownAs);
       if (cut !== this.valuesCut) {
         this.valuesCut = cut;
       }
@@ -690,6 +714,10 @@ export default defineComponent({
     visitsReason(row: ResultRow): string {
       const reason = visitsReason(row, this.visitsLogEnabled, this.visitsLogTakesRow);
       return reason ? translate(`FeinwerkDataExploration_${reason}`) : '';
+    },
+    /** what a dimension heading stands for: the joined one for the dimension sorted by */
+    sortKey(key: string): string {
+      return this.joined ? joinedSortKey(this.state.sort, this.valueKeys) : key;
     },
     ariaSort(key: string): 'none'|'ascending'|'descending' {
       if (this.state.sort !== key) {

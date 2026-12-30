@@ -5,10 +5,12 @@
   Managing saved explorations: the user's own ones, private and shared (deleting from the save
   panel alone was impractical), and, for admins of the website, every one shared by others with
   its owner. One block per exploration: its name, a line with its kind, owner, how far back its
-  report reaches (or why it covers only a short period) and its last change, then its menu place
-  and Delete after confirming ("for everyone" when shared). Others' private explorations
-  never appear here (the API never lists them), nor shared ones the user may not change. The server
-  checks every delete (API::deleteSavedExploration). The delete call comes in as a prop (SavedPicker
+  report reaches (or why it covers only a short period), whether it is archived for segments too
+  (admins of the website switch it here; a sentence above the lists says what that costs) and its
+  last change, then its menu place and Delete after
+  confirming ("for everyone" when shared). Others' private explorations never appear here (the API
+  never lists them), nor shared ones the user may not change. The server checks every delete
+  (API::deleteSavedExploration). The delete call comes in as a prop (SavedPicker
   passes it), so this component imports nothing from api.ts.
 -->
 <template>
@@ -17,6 +19,10 @@
       v-if="!groups.length"
       class="fwde-manage__empty"
     >{{ translate('FeinwerkDataExploration_ManageEmpty') }}</p>
+    <p
+      v-if="segmentsNote"
+      class="fwde-manage__note"
+    >{{ segmentsNote }}</p>
     <section
       v-for="group in groups"
       :key="group.key"
@@ -48,6 +54,26 @@
                 :class="['fwde-manage__history',
                          { 'fwde-manage__history--short': isShort(item) }]"
               >{{ historyText(item) }}</span>
+              <label
+                v-if="mayChooseSegments(item)"
+                class="fwde-manage__segments"
+                :title="translate('FeinwerkDataExploration_ArchiveSegments')"
+              >
+                <input
+                  type="checkbox"
+                  :checked="item.archiveSegments"
+                  :aria-label="`${translate(
+                    'FeinwerkDataExploration_ManageSegments')}: ${item.name}`"
+                  :disabled="busy"
+                  @change="changeSegments(item, $event)"
+                >
+                <span>{{ translate('FeinwerkDataExploration_ManageSegments') }}</span>
+              </label>
+              <span
+                v-else-if="hasSegments(item)"
+                class="fwde-manage__segments"
+                :title="translate('FeinwerkDataExploration_ArchiveSegmentsChosen')"
+              >{{ translate('FeinwerkDataExploration_ManageSegments') }}</span>
               <span class="fwde-manage__changed">{{ changedText(item) }}</span>
             </span>
             <!-- at most three lines in the list, the whole text as its title -->
@@ -134,9 +160,9 @@
 <script lang="ts">
 import { defineComponent, PropType } from 'vue';
 import { Matomo, translate } from 'CoreHome';
-import { MenuSection, SavedExploration } from './api';
+import { MenuSection, SavedExploration, SegmentChoice } from './api';
 import { formatDate, localDay } from './format';
-import { manageGroups, savedDescription } from './saved';
+import { manageGroups, savedDescription, segmentsInShort } from './saved';
 import ownerName from './ownerName';
 
 interface ManageGroup {
@@ -156,6 +182,12 @@ export default defineComponent({
       default: null,
     },
     menuSections: { type: Array as PropType<MenuSection[]>, default: () => [] },
+    /** archiving for the website's pre-processed segments: who may choose it, and how many */
+    segmentChoice: { type: Object as PropType<SegmentChoice|null>, default: null },
+    chooseSegments: {
+      type: Function as PropType<(id: number, archive: boolean) => Promise<unknown>>,
+      default: null,
+    },
     /** the user's login: their own explorations come first, under "My explorations" */
     login: { type: String, default: '' },
   },
@@ -165,7 +197,19 @@ export default defineComponent({
       confirming: null as number|null,
       busy: false,
       error: '',
+      /** the exploration whose segments box got the focus back after its choice was stored */
+      boxFocused: 0,
     };
+  },
+  updated() {
+    // the list was read anew: a report that is not archived has no box any more, and the focus fell
+    // out of the panel with it
+    const row = this.boxFocused && document.activeElement === document.body
+      ? (this.$el as HTMLElement).querySelector(`[data-id="${this.boxFocused}"]`) : null;
+    if (row && !row.querySelector('.fwde-manage__segments input')) {
+      this.boxFocused = 0;
+      (row.querySelector('.fwde-manage__name') as HTMLElement).focus();
+    }
   },
   computed: {
     /** the sections with something in them: mine, then the shared ones of others I may change */
@@ -176,6 +220,22 @@ export default defineComponent({
         { key: 'others', heading: 'FeinwerkDataExploration_SharedByOthers', items: others },
       ];
       return groups.filter((group) => group.items.length > 0);
+    },
+    /** what the boxes "also for segments" cost, where there is one */
+    segmentsNote(): string {
+      const choice = this.segmentChoice;
+      const isOffered = this.groups
+        .some((group) => group.items.some((item) => this.mayChooseSegments(item)));
+      if (!choice || !isOffered) {
+        return '';
+      }
+      return choice.count === 0
+        ? translate('FeinwerkDataExploration_ArchiveSegmentsNone')
+        : translate(
+          'FeinwerkDataExploration_ManageSegmentsWork',
+          translate('FeinwerkDataExploration_ManageSegments'),
+          segmentsInShort(choice),
+        );
     },
   },
   methods: {
@@ -267,6 +327,39 @@ export default defineComponent({
         this.error = e instanceof Error ? e.message : String(e);
       }).finally(() => {
         this.busy = false;
+      });
+    },
+    /** archived for the pre-processed segments, where that is each exploration's choice */
+    hasSegments(item: SavedExploration): boolean {
+      return !!this.segmentChoice?.offered && !!item.archived && !!item.archiveSegments;
+    },
+    /** an admin of the website, for what Matomo archives; a choice made can always be taken back */
+    mayChooseSegments(item: SavedExploration): boolean {
+      const choice = this.segmentChoice;
+      return !!this.chooseSegments && !!choice?.offered && choice.canChoose
+        && item.kind === 'table'
+        && (!!item.archiveSegments || (!!item.archived && choice.count > 0));
+    },
+    changeSegments(item: SavedExploration, event: Event) {
+      const input = event.target as HTMLInputElement;
+      this.busy = true;
+      this.error = '';
+      this.chooseSegments(item.id, input.checked).then(() => {
+        this.$emit('placed', item.id);
+      }).catch((e: unknown) => {
+        input.checked = !!item.archiveSegments;
+        this.error = e instanceof Error ? e.message : String(e);
+      }).finally(() => {
+        this.busy = false;
+        // it was off while the choice was stored, which took the focus from it; not from where the
+        // user went meanwhile
+        this.$nextTick(() => {
+          const { activeElement } = document;
+          if (!activeElement || activeElement === document.body) {
+            input.focus();
+            this.boxFocused = item.id;
+          }
+        });
       });
     },
     confirmDelete(item: SavedExploration) {

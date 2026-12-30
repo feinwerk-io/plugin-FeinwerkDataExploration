@@ -40,7 +40,7 @@ final class SavedStateDefinition
 
     /**
      * @param array<string, string> $state a saved exploration's state
-     * @return array{dimensions: string[], metrics: string[], sort: string, sortOrder: string, limit: int, filterGroups?: array}
+     * @return array{dimensions: string[], metrics: string[], sort: string, sortOrder: string, limit?: int, filterGroups?: array}
      * @throws SavedReportUnavailable when a dimension is gone, no metric is left or a fast copy is needed
      */
     public static function toDefinition(array $state, int $idSite, DimensionCatalog $dimensions, MetricCatalog $metrics, Limits $limits): array
@@ -69,14 +69,19 @@ final class SavedStateDefinition
 
         $labels = ExplorationDefinition::labelColumns(count($dimensionIds));
         $sort = (string) ($state['fwdeSort'] ?? '');
+        $isChosen = in_array($sort, array_merge($metricIds, $labels), true);
+        // a table by date or hour alone that nobody sorted begins with the oldest (vue/src/state.ts usualOrder)
+        $inTimeOrder = !$isChosen && in_array($dimensionIds, [['date'], ['hour']], true);
         $limit = (int) ($state['fwdeLimit'] ?? 0);
         $definition = [
             'dimensions' => $dimensionIds,
             'metrics' => $metricIds,
-            'sort' => in_array($sort, array_merge($metricIds, $labels), true) ? $sort : $metricIds[0],
-            'sortOrder' => ($state['fwdeOrder'] ?? '') === 'asc' ? 'asc' : 'desc',
-            'limit' => in_array($limit, self::LIMIT_OPTIONS, true) && $limit <= $limits->maxRows ? $limit : $limits->defaultRows,
+            'sort' => $isChosen ? $sort : ($inTimeOrder ? $labels[0] : $metricIds[0]),
+            'sortOrder' => $inTimeOrder || ($state['fwdeOrder'] ?? '') === 'asc' ? 'asc' : 'desc',
         ];
+        if (!ExplorationDefinition::listsEveryDay($dimensionIds)) {
+            $definition['limit'] = in_array($limit, self::LIMIT_OPTIONS, true) && $limit <= $limits->maxRows ? $limit : $limits->defaultRows;
+        }
         if (count($dimensionIds) > ExplorationDefinition::MAX_DIMENSIONS) {
             throw new SavedReportUnavailable('FeinwerkDataExploration_ErrorDimensionCount', [$limits->fastData ? ExplorationDefinition::MAX_DIMENSIONS : ExplorationDefinition::LIVE_DIMENSIONS]);
         }

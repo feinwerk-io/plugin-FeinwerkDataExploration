@@ -72,28 +72,6 @@ export function withoutHost(value: unknown, host: string|undefined): unknown {
 }
 
 /**
- * The rows as their cells show them: the values of a URL column without the host it shares.
- * Widths, cuts and taps judge these; titles, filters, segments and exports keep reading the rows
- * themselves.
- */
-export function shownRows<T extends Record<string, unknown>>(
-  rows: T[],
-  hosts: Record<string, string>,
-): T[] {
-  const keys = Object.keys(hosts);
-  if (keys.length === 0) {
-    return rows;
-  }
-  return rows.map((row) => {
-    const shown: Record<string, unknown> = { ...row };
-    keys.forEach((key) => {
-      shown[key] = withoutHost(row[key], hosts[key]);
-    });
-    return shown as T;
-  });
-}
-
-/**
  * A host in parts with a chance to break after each "." and "-" (shown with <wbr>), never inside
  * a word
  */

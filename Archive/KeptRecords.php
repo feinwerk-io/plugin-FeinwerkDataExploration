@@ -83,7 +83,7 @@ final class KeptRecords extends ArchivedRecords
     private function cachedSum(string $name): array
     {
         $settings = ArchiveSettings::fromConfig();
-        $rows = [$name === $this->kept->exploration->pivotTotalsName() ? $settings->maxRowsSubtable : $settings->maxRows, $settings->maxRowsSubtable];
+        $rows = [$name === $this->kept->exploration->pivotTotalsName() ? $settings->maxRowsSubtable : $this->kept->exploration->maxRows($settings), $settings->maxRowsSubtable];
         $cache = new KeptSums();
         $key = KeptSums::key($this->kept->stamp(), $name, $rows);
         $php = StaticContainer::get(PhpMemory::class);

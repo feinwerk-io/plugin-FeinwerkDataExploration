@@ -34,7 +34,7 @@
 <script lang="ts">
 import { defineComponent, PropType } from 'vue';
 import CellValue from './CellValue.vue';
-import { withoutHost } from './urlHost';
+import { ShownAs, shownValue } from './shownValue';
 import { valueCellKey } from './valueCut';
 
 export default defineComponent({
@@ -49,14 +49,14 @@ export default defineComponent({
     fullValues: { type: Boolean, default: false },
     /** values opened with a tap, by valueCellKey */
     opened: { type: Object as PropType<Record<string, boolean>>, default: () => ({}) },
-    /** the host all values of a URL dimension share, by key: the cell shows the paths */
-    hosts: { type: Object as PropType<Record<string, string>>, default: () => ({}) },
+    /** how the cell writes them: the paths of URLs, days in the user's language */
+    shownAs: { type: Object as PropType<ShownAs>, default: () => ({}) },
     /** the keys whose long values are shortened at their end (on a phone: all but URLs) */
     cutEnds: { type: Array as PropType<string[]>, default: () => [] },
   },
   methods: {
     shown(key: string): unknown {
-      return withoutHost(this.row[key], this.hosts[key]);
+      return shownValue(this.row, key, this.shownAs);
     },
     isFull(key: string): boolean {
       return this.fullValues || !!this.opened[valueCellKey(this.row, this.valueKeys, key)];

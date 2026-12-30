@@ -173,7 +173,7 @@ final class FastQueryBuilder extends ExplorationQueryBuilder
 
     /**
      * The rows are grouped by their keys first; only then each group is matched with its row, so the comparison with
-     * up to 1,000 rows runs for some thousand groups instead of millions of visits or actions.
+     * the rows of the table (up to 1,000, by date alone every day) runs for some thousand groups instead of millions of visits or actions.
      */
     protected function restricted(ExplorationDefinition $definition, array $aliases, array $stageA, int $idSite, QueryContext $context, array $onlyKeys, bool $byTime = false, ?array $pivot = null): array
     {

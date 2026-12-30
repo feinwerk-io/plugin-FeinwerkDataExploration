@@ -111,16 +111,16 @@ final class SavedExplorationStore
     }
 
     /**
-     * A new state written by the plugin itself (no user's change): the last change stays as it was. Only while the row
-     * is unchanged since $read (a save in between wins).
+     * A new state that is no change of the exploration: its last change stays as it was. Only while the row is unchanged
+     * since $read: a save in between wins, and so does another new state, which the time of the last change does not show.
      *
-     * @param array<string, mixed> $read the row as it was read (its ts_updated)
+     * @param array<string, mixed> $read the row as it was read (its ts_updated and stored_state)
      * @return bool whether it was written
      */
     public function replaceState(int $id, array $state, array $read): bool
     {
-        return Db::query('UPDATE `' . $this->table() . '` SET state = ? WHERE idsaved = ? AND ts_updated = ?',
-            [json_encode($state), $id, (string) ($read['ts_updated'] ?? '')])->rowCount() > 0;
+        return Db::query('UPDATE `' . $this->table() . '` SET state = ? WHERE idsaved = ? AND ts_updated = ? AND CAST(state AS BINARY) = CAST(? AS BINARY)',
+            [json_encode($state), $id, (string) ($read['ts_updated'] ?? ''), (string) ($read['stored_state'] ?? '')])->rowCount() > 0;
     }
 
     public function delete(int $id): void
@@ -234,6 +234,8 @@ final class SavedExplorationStore
             'login' => (string) $row['login'],
             'name' => (string) $row['name'],
             'state' => is_array($state) ? $state : [],
+            // the text as it is stored (replaceState)
+            'stored_state' => (string) $row['state'],
             'segment' => (string) $row['segment'],
             'shared' => (int) $row['shared'] === 1,
             'ts_created' => (string) $row['ts_created'],

@@ -32,6 +32,7 @@ use Piwik\Plugins\FeinwerkDataExploration\Engine\Remember;
 use Piwik\Plugins\FeinwerkDataExploration\Engine\ReportLevels;
 use Piwik\Plugins\FeinwerkDataExploration\Query\StatementTimeLimit;
 use Piwik\Plugins\FeinwerkDataExploration\Saved\SavedReportTable;
+use Piwik\Plugins\FeinwerkDataExploration\Saved\TimeOrder;
 use Piwik\Segment;
 use Piwik\Site;
 
@@ -458,7 +459,10 @@ final class ArchivedReportReader
             $row->deleteMetadata('fwde_empty');
         }
         $sort = $this->sortColumn($definition, $isDay);
-        $table->filter('Sort', [$sort, strtolower($definition->sortOrder) === 'asc' ? 'asc' : 'desc', $sort === 'label']);
+        $ascending = strtolower($definition->sortOrder) === 'asc';
+        if ($sort !== 'label' || !TimeOrder::sort($table, $this->dimension($exploration, $level), $exploration->idSite, $ascending)) {
+            $table->filter('Sort', [$sort, $ascending ? 'asc' : 'desc', $sort === 'label']);
+        }
         if ($idSubtable <= 0) {
             self::cut($table, $definition);
         } elseif ($definition->limit > 0 && $this->firstLevelRows($exploration, $period, $date, $segment) > $definition->limit) {

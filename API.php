@@ -52,9 +52,11 @@ use Piwik\Plugins\FeinwerkDataExploration\Engine\ExplorationException;
 use Piwik\Plugins\FeinwerkDataExploration\Engine\FilterSuggestions;
 use Piwik\Plugins\FeinwerkDataExploration\Saved\SavedStateDefinition;
 use Piwik\Plugins\FeinwerkDataExploration\SavedReport\ArchivedResult;
+use Piwik\Plugins\FeinwerkDataExploration\SavedReport\ComparedDays;
 use Piwik\Plugins\FeinwerkDataExploration\SavedReport\ComparedWays;
 use Piwik\Plugins\FeinwerkDataExploration\Saved\SavedReportUnavailable;
 use Piwik\Plugins\FeinwerkDataExploration\Saved\SavedReportTable;
+use Piwik\Plugins\FeinwerkDataExploration\Saved\TimeOrder;
 use Piwik\Plugins\FeinwerkDataExploration\Saved\ReportVisibility;
 use Piwik\Plugins\FeinwerkDataExploration\Saved\SavedExplorationCopier;
 use Piwik\Plugins\FeinwerkDataExploration\Saved\KpiCardSettings;
@@ -92,7 +94,7 @@ class API extends \Piwik\Plugin\API
      * - "sort": one of the definition's metric ids, or the label column of one of its dimensions; default the first metric.
      * - "sortOrder": "desc" (default) or "asc".
      * - "limit": the most rows of the table, a whole number from 1 to the setting maxRows (1,000 by default); default 100,
-     *   or maxRows where that is lower.
+     *   or maxRows where that is lower. With "date" as the only dimension the default is every day of the period that has visits.
      * - "filterGroups": the conditions on the rows, see below; default none.
      * - "pivot": one more dimension as columns, see below; default none.
      * - "idGoal": the id of a goal, a whole number from 1: the older form of a goal's metrics. It narrows only
@@ -302,10 +304,10 @@ class API extends \Piwik\Plugin\API
      * (line 0) and of each comparison (line 1, 2, ...) in its own period. They are counted in the site's timezone as the
      * dimensions "Date" and "Hour" count them.
      *
-     * An answer from the fast copy has a point per day up to 92 days, per week (Monday to Sunday) up to 731 days and per
-     * calendar month beyond; over 92 days it begins with the website's first data where the period begins before it. The
-     * own period decides for every line; of a longer compared period the first 92 or 731 days are in the result. Every hour, day,
-     * week or month of a line's period is in the result.
+     * A period of more than 31 days begins with the website's first data where it would begin before it. An answer from
+     * the fast copy has a point per day up to 92 days, per week (Monday to Sunday) up to 731 days and per calendar month
+     * beyond. The own period decides for every line; of a longer compared period the first 92 or 731 days are in the
+     * result. From there on every hour, day, week or month of a line's period is in the result.
      *
      * Five lines over a month are 155 rows, and over HTTP Matomo sends the first 100 unless the request says otherwise:
      * send filter_limit=-1 for all of them (filter_offset skips rows at the start).
@@ -828,9 +830,11 @@ class API extends \Piwik\Plugin\API
      * "label~contains~chrome;bounce_rate~gt~25", "fwdeMenu": "General_Visitors"}. The table:
      * - fwdeDims, fwdeMetrics: ids joined by ",", as "dimensions" and "metrics" of getExploration()'s definition; a report
      *   needs at least one of each.
-     * - fwdeSort: a metric id or a label column (label, secondary_label ...); default the first metric.
-     * - fwdeOrder: desc (default) or asc.
-     * - fwdeLimit: 10, 25, 50, 100, 250, 500 or 1000, at most the setting maxRows; default 100.
+     * - fwdeSort: a metric id or a label column (label, secondary_label ...); default the first metric, or the label where
+     *   "date" or "hour" is the only dimension.
+     * - fwdeOrder: desc or asc; default desc, or asc (the oldest first) with that default of fwdeSort.
+     * - fwdeLimit: 10, 25, 50, 100, 250, 500 or 1000, at most the setting maxRows; default 100. Without effect where "date"
+     *   is the only dimension: that table has every day of the period that has visits.
      * - fwdeFilters: the conditions, each "target~operator~value" with the targets and operators of "filterGroups" in
      *   getExploration() and the value URL-encoded ("label~equals~Mobile%20Safari", "label~empty~"). Conditions of a group
      *   are joined by ";", groups by "|"; "any:" in front of a group lets one of its conditions be enough, "all:" asks for
@@ -968,9 +972,10 @@ class API extends \Piwik\Plugin\API
      * of a goal the website no longer has is left out. Visible to the owner (private) or to everyone who may use
      * explorations (shared); Email Reports Pro names the owner with fwReportOwner.
      *
-     * The first level has at most the saved row limit. Over HTTP Matomo then sends the first 100 rows of a table (with
-     * flat=1: of all combinations) unless the request says otherwise: filter_limit is the number of rows sent (-1: all of
-     * them), filter_offset how many are skipped before them.
+     * The first level has at most the saved row limit, by date alone every day with visits (filter_truncate has no effect
+     * there). Over HTTP Matomo then sends the first 100 rows of a table (with flat=1: of all combinations) unless the request
+     * says otherwise: filter_limit is the number of rows sent (-1: all of them), filter_offset how many are skipped before
+     * them.
      *
      * What the figures lack comes with API.getProcessedReport for this method (one period, first level, also with
      * flat=1): its `metadata` gets `fwdeSource` ("archive", "live" or "fast": what answered; "fast" is the fast copy of
@@ -984,7 +989,8 @@ class API extends \Piwik\Plugin\API
      * not added up here; `rebuilding`: Matomo's archiving is to calculate the period again. One report never adds up both ways; a
      * change between a period with this note and one without it would compare two ways of counting, so do not calculate one); archive_coverage (`covered` of `needed` days with visits, `missing` runs as [first, last]
      * YYYY-MM-DD, stored in neither way, `earlierDays`: how many days are stored only in the earlier way and therefore not
-     * added up here); raw_data (days lack raw data, so the figures are too low: `missing` runs, `incomplete` days,
+     * added up here, `behindDays`: how many further days the figures lack, archived but not in the period's sum yet or in a
+     * part of it that was too large to add up); raw_data (days lack raw data, so the figures are too low: `missing` runs, `incomplete` days,
      * `noRawData`, `earlierDays` as before; answered live, the raw data's check now; answered from the
      * archive without a request segment, the days it built before or at the start of the raw data with fewer raw
      * visits than Matomo counted, `noRawData` false). These three also have `covers`, [first, last] YYYY-MM-DD: the days the
@@ -1092,6 +1098,9 @@ class API extends \Piwik\Plugin\API
                     $one->setMetadata(SavedReportTable::SEGMENT_NOT_ARCHIVED, true);
                 });
             }
+            TimeOrder::asRequested($table, $definition, $dimensions, $idSite);
+            TimeOrder::withEveryDay($table, $definition);
+            ComparedDays::answered($table, $definition, $idSite, $idSaved, $period, $date, $flat === 1);
             ComparedWays::answered($table, $exploration, $period, $date, $segment, $flat === 1);
             return $table;
         } catch (ExplorationException $e) {
@@ -1115,7 +1124,7 @@ class API extends \Piwik\Plugin\API
      * exploration's own one). Only for a saved table that Matomo archives (getSavedExplorations: archived true) and
      * that has no pivot. Rows of a level the archive cut short
      * ("Others") are left out; the rows are sorted by the saved sort or the one given (by the first answered metric
-     * when the archive leaves the sort metric out) and cut to the saved row limit or the one given. Matomo's filter_limit
+     * when the archive leaves the sort metric out) and cut to the saved row limit or the one given (by date alone only to one given). Matomo's filter_limit
      * does not reach the rows inside this answer: limit says how many there are.
      *
      * @param int $idSite the exploration's website
@@ -1126,7 +1135,7 @@ class API extends \Piwik\Plugin\API
      *                     tertiary_label (one per dimension); '' (default) the saved sort
      * @param string $sortOrder 'asc' or 'desc'; '' (default) the saved order
      * @param int $limit the number of rows, 1 to the setting maxRows (1,000 by default); 0 (default) the saved row
-     *                   limit
+     *                   limit (every day with visits where date is the only dimension)
      * @return array{source: string, rows: list<array<string, mixed>>, leftOut: list<string>, notes: list<array<string, mixed>>}
      *     source: "archive"; rows: label, secondary_label and tertiary_label (one per dimension), segment (the segment
      *     of all its dimensions, absent when one of them has none), fwde_value, fwde_value2 and fwde_value3 (the stored
@@ -1370,12 +1379,63 @@ class API extends \Piwik\Plugin\API
         }
         $menu = trim($menu);
         SavedExplorationRules::checkMenu($menu, 'menu');
-        $state = $row['state'];
-        unset($state['fwdeMenu']);
-        if ($menu !== '') {
-            $state['fwdeMenu'] = $menu;
+        self::storeSetting($idSite, $idSaved, $row, 'fwdeMenu', $menu);
+    }
+
+    /**
+     * Chooses whether Matomo archives a saved exploration for the website's pre-processed segments too: an admin of the
+     * website (or a super user), also for a shared exploration of another user; the content stays the owner's. It counts where the setting
+     * archive_segments leaves the choice to each exploration (its default). Matomo's hourly archiving takes a change up.
+     *
+     * @param int $idSite the exploration's website
+     * @param int $idSaved the exploration (getSavedExplorations: id); only a table (kind "table"), never a KPI card or a funnel
+     * @param int $archiveSegments 1 archives it for the pre-processed segments too, 0 only without a segment
+     * @return void
+     * @throws ExplorationException 400 for another value (the message names "archiveSegments" and the allowed values) or for
+     *                              a KPI card or a funnel (the message names "idSaved"), 403 without admin access to the
+     *                              website, 404 when the user cannot see the exploration
+     */
+    public function setSavedExplorationSegments(int $idSite, int $idSaved, int $archiveSegments): void
+    {
+        self::checkAccess($idSite);
+        $row = self::visible($idSite, $idSaved);
+        if (!AccessPolicy::canArchiveSegments($idSite)) {
+            throw new ExplorationException('FeinwerkDataExploration_ErrorSavedArchiveSegments', ['archiveSegments'], 403);
         }
-        (new SavedExplorationStore())->update($idSaved, $row['name'], $state, $row['segment'], (bool) $row['shared']);
+        if (!self::placeable($row['state'])) {
+            throw new ExplorationException('FeinwerkDataExploration_ErrorNotArchivable',
+                ['idSaved', self::isFunnel($row['state']) ? SavedExplorationRules::KIND_FUNNEL : SavedExplorationRules::KIND_KPI]);
+        }
+        if (!in_array($archiveSegments, [0, 1], true)) {
+            throw new ExplorationException('FeinwerkDataExploration_ErrorKpiSetting', ['archiveSegments', '0, 1']);
+        }
+        self::storeSetting($idSite, $idSaved, $row, 'fwdeArchiveSegments', $archiveSegments === 1 ? '1' : '');
+    }
+
+    /**
+     * Stores a setting beside an exploration's content. That is no change of the exploration: its last change stays,
+     * which decides what is archived first and what is left out above the limit per website.
+     *
+     * @param array<string, mixed> $row the exploration as it was read
+     * @param string $value '' takes the setting out
+     */
+    private static function storeSetting(int $idSite, int $idSaved, array $row, string $key, string $value): void
+    {
+        for ($try = 1; (string) ($row['state'][$key] ?? '') !== $value; $try++) {
+            $state = $row['state'];
+            unset($state[$key]);
+            if ($value !== '') {
+                $state[$key] = $value;
+            }
+            if ((new SavedExplorationStore())->replaceState($idSaved, $state, $row)) {
+                return;
+            }
+            if ($try === 3) {
+                throw new ExplorationException('FeinwerkDataExploration_ErrorBusy', [], 503);
+            }
+            // somebody saved it in between: on what is stored now
+            $row = self::visible($idSite, $idSaved);
+        }
     }
 
     /**

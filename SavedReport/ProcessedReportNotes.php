@@ -10,6 +10,7 @@
 namespace Piwik\Plugins\FeinwerkDataExploration\SavedReport;
 
 use Piwik\DataTable;
+use Piwik\Piwik;
 
 /**
  * The notes of a saved report in API.getProcessedReport, which Matomo's e-mail plugins and API clients read: the
@@ -84,6 +85,7 @@ final class ProcessedReportNotes
             || (int) ($info['parameters']['idSubtable'] ?? 0) > 0) {
             return;
         }
+        self::showDashesForOthers($returnedValue, $frame['metadata'], (array) ($info['parameters'] ?? []));
         $table = new DataTable();
         $table->setAllTableMetadata($frame['metadata']);
         $built = self::notesOf($frame['idSite'], $frame['idSaved'], $frame['period'], $frame['date'], $table);
@@ -95,5 +97,38 @@ final class ProcessedReportNotes
             $returnedValue['metadata']['fwdeAsOf'] = $built['asOf'];
         }
         $returnedValue['metadata']['fwdeNotes'] = $built['notes'];
+    }
+
+    /**
+     * The row "Others", in which Matomo's e-mails add up the rows they do not show: a metric that does not add up over the rows
+     * is left out of it, and Matomo writes 0 for a metric it does not find. It shows "-" instead. Only in formatted
+     * reports: programs that ask for plain numbers calculate with them.
+     *
+     * @param array $report the processed report
+     * @param array $metadata of the report's first level
+     * @param array $parameters of API.getProcessedReport
+     */
+    private static function showDashesForOthers(array $report, array $metadata, array $parameters): void
+    {
+        $operations = $metadata[DataTable::COLUMN_AGGREGATION_OPS_METADATA_NAME] ?? null;
+        $rows = $report['reportData'] ?? null;
+        $about = $report['reportMetadata'] ?? null;
+        if (!is_array($operations) || !$rows instanceof DataTable || !$about instanceof DataTable
+            || !empty($parameters['showRawMetrics']) || in_array($parameters['format_metrics'] ?? null, ['0', 0, false], true)) {
+            return;
+        }
+        $last = $rows->getLastRow();
+        // a value of the dimension that is named so has metadata, such as its segment
+        $isNamed = $about->getLastRow() ? array_filter($about->getLastRow()->getColumns()) !== [] : false;
+        if (!$last || $isNamed || (string) $last->getColumn('label') !== Piwik::translate('General_Others')) {
+            return;
+        }
+        foreach (array_keys($operations, 'skip', true) as $metric) {
+            $value = $last->getColumn($metric);
+            // "0", "0%", "00:00:00", "$0": nothing was added up
+            if ($value !== false && preg_match('/[1-9]/', (string) $value) !== 1) {
+                $last->setColumn($metric, '-');
+            }
+        }
     }
 }

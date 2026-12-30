@@ -610,6 +610,14 @@
   font-size: 12px;
 }
 
+// what "also for segments" costs, once above the lists
+.fwde-manage__note {
+  margin: 0 0 12px;
+  color: @theme-color-text-light;
+  font-size: 13px;
+  line-height: 1.4;
+}
+
 .fwde-manage__group + .fwde-manage__group {
   margin-top: 16px;
 }
@@ -780,8 +788,54 @@
   line-height: 1.5;
   color: @theme-color-text-light;
 
-  > span + span::before {
+  > * + *::before {
     content: " \00b7  ";
+  }
+}
+
+// archiving for segments: a small box in the line, in its size and colour
+.fwde-page .fwde-manage__segments {
+  position: relative;
+  color: inherit;
+  font-size: inherit;
+  white-space: nowrap;
+
+  [type="checkbox"] {
+    position: static;
+    width: 13px;
+    height: 13px;
+    margin: 0 3px 0 0;
+    opacity: 1;
+    vertical-align: -2px;
+    pointer-events: auto;
+    cursor: pointer;
+    accent-color: var(--fwde-ui-accent);
+  }
+
+  [type="checkbox"] + span {
+    display: inline;
+    height: auto;
+    padding: 0;
+    font-size: inherit;
+    line-height: inherit;
+
+    &::before,
+    &::after {
+      content: none;
+    }
+  }
+}
+
+// 24px high for a finger, in a line that keeps its height
+.fwde-page label.fwde-manage__segments {
+  display: inline-block;
+  margin: -4px 0;
+  padding: 4px 0;
+  cursor: pointer;
+
+  // a box of its own would drop the space before the dot
+  &::before {
+    white-space: pre;
   }
 }
 
@@ -1403,6 +1457,44 @@
   left: 0;
 }
 
+// the row menu at the right edge the same way; an open list lies over the menus of the rows below
+.fwde-table__frame--sticky-menu .fwde-table__table tr > .fwde-table__menu {
+  position: sticky;
+  z-index: 2;
+  right: 0;
+}
+
+.fwde-table__frame--sticky-menu .fwde-table__table tr > .fwde-table__menu:has(.fwde-rowmenu__list) {
+  z-index: 20;
+}
+
+// the table draws the lines between rows and columns itself, over the cells' edges, and scrolls them away: below each row the
+// dark line between dimensions and numbers showed as a mark in these cells. They cover that pixel with a line of their
+// own in the colour of the row's line (a shadow or a border would be the table's again)
+.fwde-table__frame--sticky-menu .fwde-table__table tr > .fwde-table__menu::after,
+.fwde-table__frame--sticky-1 .fwde-table__table tr > .fwde-table__dimension:nth-child(1)::after,
+.fwde-table__frame--sticky-2 .fwde-table__table tr > .fwde-table__dimension:nth-child(-n+2)::after,
+.fwde-table__frame--sticky-3 .fwde-table__table tr > .fwde-table__dimension:nth-child(-n+3)::after {
+  content: '';
+  position: absolute;
+  right: 0;
+  bottom: -1px;
+  left: 0;
+  pointer-events: none;
+}
+
+.fwde-table__frame .fwde-table__table tbody tr:not(:last-child) > .fwde-table__menu::after,
+.fwde-table__frame .fwde-table__table tbody tr:not(:last-child) > .fwde-table__dimension::after {
+  border-bottom: 1px solid;
+  border-bottom-color: inherit;
+}
+
+// Matomo's header cells name no colour for a line: the header's shade goes on
+.fwde-table__frame .fwde-table__table thead tr > .fwde-table__menu::after,
+.fwde-table__frame .fwde-table__table thead tr > .fwde-table__dimension::after {
+  border-bottom: 1px solid var(--fwde-head-1);
+}
+
 .fwde-table__frame .fwde-table__table tr > .fwde-table__dimension:nth-child(2) {
   left: var(--fwde-stick-2, 0);
 }
@@ -1412,9 +1504,14 @@
 }
 
 .fwde-table__frame::after {
-  right: 1px;
+  // before the row menu where that stays in view
+  right: ~"calc(1px + var(--fwde-stick-menu, 0px))";
   border-radius: 0 3px 3px 0;
   background: linear-gradient(to left, var(--fwde-edge-shadow), transparent);
+}
+
+.fwde-table__frame--sticky-menu::after {
+  border-radius: 0;
 }
 
 .fwde-table__frame--more-left::before,
@@ -1493,6 +1590,11 @@
   font: inherit;
   font-weight: bold;
   cursor: pointer;
+}
+
+// a heading that only shows the order: compared rows are not sorted by their dimension on a click
+.fwde-table__sort--still {
+  cursor: inherit;
 }
 
 .fwde-table__number {
@@ -1613,6 +1715,12 @@
 // like the values below
 .fwde-table th.fwde-table__dimension .fwde-table__sort {
   text-align: left;
+}
+
+// Matomo sets the arrow 14px before the heading: more than the cell's padding on a phone or beside a column that stays in
+// view, where half of it was cut off
+.fwde-table table.fwde-table__table th.fwde-table__dimension .fwde-table__sort .sortIcon {
+  margin-left: -10px;
 }
 
 // beside joined dimensions a long metric name ("Visits with this action", "Eindeutige Besucher (Tagessumme)") wraps

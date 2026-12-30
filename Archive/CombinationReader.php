@@ -18,6 +18,7 @@ use Piwik\Plugins\FeinwerkDataExploration\Definition\ExplorationDefinition;
 use Piwik\Plugins\FeinwerkDataExploration\Engine\FilterLanguage;
 use Piwik\Plugins\FeinwerkDataExploration\Saved\ConditionLanguage;
 use Piwik\Plugins\FeinwerkDataExploration\Saved\SavedReportTable;
+use Piwik\Plugins\FeinwerkDataExploration\Saved\TimeOrder;
 
 /**
  * The combinations of an archived exploration (one per path of its row dimensions) from one query of its stored tables,
@@ -113,7 +114,7 @@ final class CombinationReader
         if ($found['others'] !== null && ($passes === null || $passes($found['others']))) {
             $root->addSummaryRow($this->reportRow($found['others'], $exploration, $isDay));
         }
-        $this->sortLevels($root, $this->reader->sortColumn($definition, $isDay), $descending, count($definition->dimensionIds));
+        $this->sortLevels($root, $exploration, $this->reader->sortColumn($definition, $isDay), $descending, 1);
         ArchivedReportReader::cut($root, $definition);
         if ($cut || $found['cut']) {
             $root->setMetadata(SavedReportTable::ROWS_LEFT_OUT, true);
@@ -260,17 +261,19 @@ final class CombinationReader
     }
 
     /** every level of the row dimensions in the report's sort; a pivot's values keep their order */
-    private function sortLevels(DataTable $table, string $sort, bool $descending, int $levels): void
+    private function sortLevels(DataTable $table, ArchivedExploration $exploration, string $sort, bool $descending, int $level): void
     {
-        // this level only: Matomo's filter sorts every loaded sub table too, the pivot's values included
-        $table->filter('Sort', [$sort, $descending ? 'desc' : 'asc', $sort === 'label', false]);
-        if ($levels <= 1) {
+        if ($sort !== 'label' || !TimeOrder::sort($table, $this->reader->dimension($exploration, $level), $exploration->idSite, !$descending)) {
+            // this level only: Matomo's filter sorts every loaded sub table too, the pivot's values included
+            $table->filter('Sort', [$sort, $descending ? 'desc' : 'asc', $sort === 'label', false]);
+        }
+        if ($level >= count($exploration->definition->dimensionIds)) {
             return;
         }
         foreach ($table->getRows() as $row) {
             $next = $row->getSubtable();
             if ($next instanceof DataTable) {
-                $this->sortLevels($next, $sort, $descending, $levels - 1);
+                $this->sortLevels($next, $exploration, $sort, $descending, $level + 1);
             }
         }
     }

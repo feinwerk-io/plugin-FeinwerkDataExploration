@@ -80,6 +80,8 @@
         :place="placeSaved"
         :menu-sections="menuSections"
         :login="login"
+        :segment-choice="segmentChoice"
+        :choose-segments="chooseSegments"
         @deleted="$emit('deleted', $event)"
         @placed="$emit('changed', $event)"
         @open="openFromManage"
@@ -92,7 +94,8 @@
 import { defineComponent, PropType } from 'vue';
 import * as CoreHome from 'CoreHome';
 import {
-  deleteSaved, errorText, MenuSection, SavedExploration, setSavedMenu,
+  deleteSaved, errorText, MenuSection, SavedExploration, SegmentChoice, setSavedMenu,
+  setSavedSegments,
 } from './api';
 import ManageSavedDialog from './ManageSavedDialog.vue';
 import SidePanel from './SidePanel.vue';
@@ -113,6 +116,8 @@ export default defineComponent({
     canCopy: { type: Boolean, default: false },
     /** Matomo's sections a saved exploration can show in as a report */
     menuSections: { type: Array as PropType<MenuSection[]>, default: () => [] },
+    /** archiving for the website's pre-processed segments: who may choose it */
+    segmentChoice: { type: Object as PropType<SegmentChoice|null>, default: null },
   },
   emits: ['open', 'deleted', 'changed'],
   data() {
@@ -148,6 +153,12 @@ export default defineComponent({
     /** the manage dialog's menu place, with Matomo's error text as the message */
     placeSaved(id: number, menu: string): Promise<unknown> {
       return setSavedMenu(id, menu).catch((e) => {
+        throw new Error(errorText(e));
+      });
+    },
+    /** the manage dialog's choice for segments, with Matomo's error text as the message */
+    chooseSegments(id: number, archive: boolean): Promise<unknown> {
+      return setSavedSegments(id, archive).catch((e) => {
         throw new Error(errorText(e));
       });
     },

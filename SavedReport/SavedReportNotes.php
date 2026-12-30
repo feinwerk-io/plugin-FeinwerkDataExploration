@@ -40,7 +40,9 @@ use Piwik\Site;
  *   so and therefore not added up here, `otherDays` the days of the period counted the new way, `rebuilding` whether Matomo's archiving is to calculate days of the period again;
  * - archive_coverage: answered from the archive, which holds `covered` of the `needed` days with visits; `missing`
  *   lists the missing days as [first, last] runs (Y-m-d), `earlierDays` is the number of days that are stored only in the
- *   earlier way of counting: they are not missing, but never added up with the others; `covers` and `otherDays` as below;
+ *   earlier way of counting: they are not missing, but never added up with the others; `behindDays` is the number of further
+ *   days that the figures lack: archived, but not in the period's sum yet, or in a part of it that was too large to add up;
+ *   `covers` and `otherDays` as below;
  * - archive_memory: answered from the archive, of which the period or a part of it was too large to add up within
  *   the memory allowed (PHP's memory_limit, archive_memory_mb), so those days are missing from the figures;
  * - raw_data: days of the period lack raw data, so its figures are too low: `missing` runs, `incomplete` days (Y-m-d),
@@ -263,9 +265,9 @@ final class SavedReportNotes
         $days = $fromArchive ? $this->daysByWay($archived?->under($segment), $source, $isEarlier, $coverage) : null;
         // only where the report lacks days: calculated from the raw data, or complete in the archive, it waits for none. What
         // it is compared with can lack them all the same, and nothing else would say so
-        $compares = count((array) $table->getMetadata('comparePeriods')) > 1 || count((array) $table->getMetadata('compareSegments')) > 1;
-        if (($short || $compares) && !$isEarlier && $archived !== null && !$table->getMetadata(SavedReportTable::SEGMENT_NOT_ARCHIVED) && $this->isBuilding($archived, $short, $segment)
-            && ($days === null || self::canStillCome($archived->under($segment), $days))) {
+        $awaits = $short && !$isEarlier && $archived !== null && !$table->getMetadata(SavedReportTable::SEGMENT_NOT_ARCHIVED)
+            && $this->canStillFill($archived, $segment, static fn (): ?DaysByWay => $days);
+        if ($awaits || ($archived !== null && ComparedWays::awaitsDays($table, $archived))) {
             $notes[] = ['type' => self::HISTORY_PENDING, 'text' => Piwik::translate('FeinwerkDataExploration_ArchiveHistoryPending')];
         }
         // the records that answered: a segment on actions has its own
@@ -315,6 +317,37 @@ final class SavedReportNotes
         return ['source' => 'fast', 'notes' => $notes, 'asOf' => $asOf];
     }
 
+    /**
+     * Whether a report's answer lacks days of its period that Matomo's next archiving runs can still bring, as build() asks for the
+     * report itself: for one that Matomo's comparison got. Days counted the earlier way have a note of their own.
+     */
+    public function awaitsDays(ArchivedExploration $archived, DataTable $answer): bool
+    {
+        $coverage = $answer->getMetadata('fwde_archive_coverage');
+        $source = $answer->getMetadata(SavedReportTable::ARCHIVE_SOURCE);
+        if (!$answer->getMetadata('fwde_archived') || !is_array($coverage) || count($coverage) !== 2 || (int) $coverage[0] >= (int) $coverage[1]
+            || $answer->getMetadata(SavedReportTable::EARLIER_COUNTING) || $answer->getMetadata(SavedReportTable::SEGMENT_NOT_ARCHIVED)) {
+            return false;
+        }
+        $segment = is_array($source) ? (string) ($source[2] ?? '') : '';
+        return $this->canStillFill($archived, $segment, fn (): ?DaysByWay => $this->daysByWay($archived->under($segment), $source, false, $coverage));
+    }
+
+    /**
+     * Whether the days a report lacks can still come: its history is being built, and one of them can be calculated.
+     *
+     * @param \Closure(): ?DaysByWay $days the period's days by what is stored of them, null when not known; asked only while a
+     *     history is being built, as a year takes hundreds of statements
+     */
+    private function canStillFill(ArchivedExploration $archived, string $segment, \Closure $days): bool
+    {
+        if (!$this->isBuilding($archived, $segment)) {
+            return false;
+        }
+        $stored = $days();
+        return $stored === null || self::canStillCome($archived->under($segment), $stored);
+    }
+
     /** Whether the period goes on after a time (UTC). */
     private static function endsAfter(string $time, int $idSite, string $period, string $date): bool
     {
@@ -341,19 +374,18 @@ final class SavedReportNotes
     }
 
     /**
-     * While the exploration's history is to come: queued or not built yet, or, when the archive is short of the
-     * period's days, not seen yet by the hourly run in its version (right after saving or a change). An instance
-     * without the hourly run never sees it, so a complete answer says nothing there, also while something is compared;
-     * without core:archive, which alone builds a history, nothing is said to be coming.
+     * While the history of an exploration whose archive is short of days is to come: queued, not built yet, or not seen yet by
+     * the hourly run in its version (right after saving or a change). Without core:archive, which alone builds a history,
+     * nothing is said to be coming.
      */
-    private function isBuilding(ArchivedExploration $archived, bool $short, string $segment): bool
+    private function isBuilding(ArchivedExploration $archived, string $segment): bool
     {
         if (!CoreArchiving::inUse()) {
             return false;
         }
         try {
             $queue = new HistoryQueue();
-            return $queue->isBuilding($archived, $segment) || ($short && !$queue->isSeen($archived));
+            return $queue->isBuilding($archived, $segment) || !$queue->isSeen($archived);
         } catch (\Throwable $e) {
             return false;
         }
@@ -410,14 +442,21 @@ final class SavedReportNotes
         $runs = $days?->missing() ?? [];
         // those that a report of the earlier way leaves out are named by the note on its way of counting
         $earlierDays = $isEarlier || $days === null ? 0 : count($days->otherAlone());
-        $sumIsBehind = $days !== null && $runs === [] && $covered + $earlierDays < $needed && !$refused && !$isEarlier;
-        $covers = $isEarlier || $refused || $sumIsBehind ? null : $days?->covers();
+        // stored, but not in the period's sum
+        $behindDays = $isEarlier ? 0 : max(0, $needed - $covered - $earlierDays - ($days?->missingCount() ?? 0));
+        $sumIsBehind = $days !== null && $runs === [] && $behindDays > 0 && !$refused;
+        $covers = $isEarlier || $refused || $behindDays > 0 ? null : $days?->covers();
         $missing = self::missingDaysText($runs);
         $text = match (true) {
             $missing !== '' => Piwik::translate('FeinwerkDataExploration_ArchiveCoverageDays', [$covered, $needed, $missing]),
             $runs === [] && $earlierDays > 0 && $covers !== null => self::coversText($covers),
             default => Piwik::translate($sumIsBehind ? 'FeinwerkDataExploration_ArchiveCoverageBehind' : 'FeinwerkDataExploration_ArchiveCoverage', [$covered, $needed]),
         };
+        if ($missing !== '' && $behindDays > 0 && !$refused) {
+            // not among the days just named
+            $text .= ' ' . ($behindDays === 1 ? Piwik::translate('FeinwerkDataExploration_ArchiveCoverageAlsoBehindOne')
+                : Piwik::translate('FeinwerkDataExploration_ArchiveCoverageAlsoBehindMany', $behindDays));
+        }
         return [
             'type' => self::ARCHIVE_COVERAGE,
             'text' => $text . self::earlierDaysText($earlierDays, $otherDays !== null && $days?->isOtherAlone($otherDays) ? $otherDays : null),
@@ -425,6 +464,7 @@ final class SavedReportNotes
             'needed' => $needed,
             'missing' => $runs,
             'earlierDays' => $earlierDays,
+            'behindDays' => $behindDays,
             'covers' => $covers,
             'otherDays' => $otherDays,
         ];

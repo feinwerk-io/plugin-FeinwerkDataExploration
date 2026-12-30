@@ -149,11 +149,12 @@ have no raw data of their own, so explorations are not offered there.
 3. Use the period selector and the segment editor of Matomo as usual (up to 31 days, and up to 12 months while the
    period has at most 200,000 visits).
 4. Add row filters (**Add filter** opens a panel at the side, **Add group** combines conditions in groups, **Apply**
-   runs them), sort by a column, choose the
-   number of rows, and switch between table, chart or both. The menu at the end of each row filters to it, breaks it
-   down or shows its visits. The result's title is followed by the period and the segment it covers.
+   runs them), sort by a column (a table by date or hour alone starts with the oldest), choose the
+   number of rows, and switch between table, chart or both. The menu (⋮) at the end of each row filters to it, breaks it
+   down or shows its visits; it stays in view while a wide table scrolls sideways. The result's title is followed by the period and the segment it covers.
 5. Export the table as CSV or TSV (on phones in the ⋮ menu of the result), or copy the link (in the same menu) to share
-   the exploration with colleagues who can see the site. The number of rows is chosen at the foot of the table, next to the row count.
+   the exploration with colleagues who can see the site. The number of rows is chosen at the foot of the table, next to the row count;
+   a table by date alone always shows every day with visits.
 6. Click **Save** at the top of the result to keep the exploration (a panel opens at the side): for yourself only,
    or, with write access to the website, for everyone who may use explorations on it. **Show in menu** chooses where it
    gets its own menu entry as a report (or "Not in the menu"). Under **More options**, an optional **Description** (up to
@@ -167,7 +168,7 @@ a × to take it out again. The table then shows, for each metric, one column for
 view and one per comparison (up to 4 columns per metric), a total row at the top, the share of each count in its column,
 a bar behind each count (against the largest value of that metric in all its columns), and in period columns the change of your period against that period (for example "+12 %" in the September
 column when October has 12 % more visits). With "Date" as dimension, days line up by position: the first day of your
-period next to the first day of the compared one. Rows come from your own view; a comparison column shows the values
+period next to the first day of the compared one, also in the reports of saved explorations. Rows come from your own view; a comparison column shows the values
 of exactly these rows. The bar chart shows one bar per comparison column for each of the 10 largest rows of your view
 (by the chart's metric), in the colours of Matomo's comparison; the trend shows one line per comparison column (the
 total of that column per day). Exports contain every column.
@@ -180,7 +181,8 @@ and the header of its comparison column carries a mark. When every period begins
 them to the same later day, so they stay equally long: **Show from** with the new first day, or while comparing periods
 **Leave out the first days of each period** with their number (the new periods show when you point at it). For an open saved
 exploration whose report, read from Matomo's archive, has more of the period's days than the raw data, **Show the report's
-figures** shows them on the same page, marked "From the archive"; **Calculate from the raw data** leads back. Days before the website's first data are not
+figures** shows them on the same page, marked "From the archive"; **Calculate from the raw data** leads back. The chart by date and
+the trend leave the missing days out instead of drawing them as 0. Days before the website's first data are not
 missing; a line below the warning names the first day with data. Not seen: raw data missing for only some hours of a
 later day, and visits deleted with Matomo's GDPR tools, which Matomo also takes out of its reports. The check reads
 Matomo's day archives and looks up one row per day in the raw data, so it takes about the same time on any website size.
@@ -195,8 +197,8 @@ anew for all its reports, it counts the same raw data itself and the mark goes.
 
 **Trend:** in the chart, switch from **Bars** to **Trend**. The first 5 rows of the table, in its sort and with its
 filters, become lines over the days of the period, or over the hours when the period is a single day, counted in the
-website's timezone as the dimensions "Date" and "Hour" count them. A table with a single row shows its trend right
-away. A table with "Date", "Hour" or "Weekday" as a dimension already has a time axis and shows lines over it. The
+website's timezone as the dimensions "Date" and "Hour" count them. Over more than 31 days the lines begin with the
+website's first data. A table with a single row shows its trend right away. A table with "Date", "Hour" or "Weekday" as a dimension already has a time axis and shows lines over it. The
 choice is part of the link and of saved explorations. For a long period read from the archive (see "Can I see a saved
 exploration for a long period on the exploration page?") a point is a day (up to 92 days), a week (up to two years) or a
 month; a point whose days are not fully archived is a gap in the line, and the chart says how many there are. A row that

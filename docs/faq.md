@@ -30,7 +30,8 @@ yourself. Only the person who saved it, or a super user, can change it; administ
 shared ones. Under **Manage explorations** (below the list of saved explorations) you see all of your own
 explorations, private and shared, and delete or place them in the menu; administrators also see the ones others
 shared. Each one shows how far back its report reaches (the first day of its history, or that the history is being
-prepared), or why its report covers only short periods. The link shows only while there is something to manage.
+prepared), or why its report covers only short periods, and whether it is archived for the website's pre-processed segments too.
+Administrators of the website switch that here, also for the ones others shared. The link shows only while there is something to manage.
 Each person can save up to 100 explorations per website.
 
 __Where do saved explorations appear as reports?__
@@ -147,7 +148,8 @@ counted. The two are never added up in one figure:
 An exported file and Matomo's own scheduled email have no place for the note.
 
 **Saved reports with a segment:** when you save an exploration, an admin of the website can tick "Also archive for this
-website's pre-processed segments" under **More options**. Matomo then builds the exploration once more for each of the website's
+website's pre-processed segments" under **More options**, or later "also for segments" under **Manage explorations**, for the shared
+explorations of colleagues too. Matomo then builds the exploration once more for each of the website's
 pre-processed segments (in Matomo's segment editor "pre-processed (faster, requires cron)", or listed in
 `config.ini.php`), with its own history, and a report viewed with such a segment reads the
 archive as without one. This multiplies the archiving work of that exploration, so it is off until someone ticks it.
@@ -168,7 +170,7 @@ Administrators can change this in Matomo's `config.ini.php`, section `[FeinwerkD
 | `archive_segments` | chosen | build the reports for pre-processed segments too (core:archive, and browser archiving where it is on): `chosen` for the explorations whose admins ticked it, `1` for every exploration, `0` for none, whatever is ticked; other segments stay live |
 | `archive_history_batch` | 5 | explorations whose history is queued per hour |
 | `archive_max_explorations_per_site` | 50 | archived explorations per website (shared ones first, then the most recently changed); 0: no limit |
-| `archive_max_rows` | 1000 | rows per day on a report's first level |
+| `archive_max_rows` | 1000 | rows per day on a report's first level; a report by date alone always has every day with visits. Days archived with a lower number keep it until Matomo archives them again (`core:invalidate-report-data`) |
 | `archive_max_rows_subtable` | 100 | rows per row below it (second and third dimension, pivot) |
 | `archive_query_seconds` | 300 | time limit of one exploration's query for one day in core:archive |
 | `archive_memory_mb` | 512 | memory one exploration may use for one day while Matomo archives it, never more than 80 % of what PHP's `memory_limit` leaves; a wider exploration keeps fewer rows per day; a day that does not fit is tried again in the next hours (up to three times, with Matomo's archiving cron) and otherwise left out of the report. It is also the most memory that adding up days counted the earlier way may take when a report is opened, there never more than 70 % of what `memory_limit` leaves |
@@ -248,7 +250,7 @@ rows up to compare them with the exploration.
 
 __Does an exploration slow down Matomo?__
 An exploration covers at most 31 days (up to 12 months for periods with at most 200,000 visits) and shows at most
-1,000 rows. Every exploration checks the number of visits first and offers a shorter period when one is too large,
+1,000 rows; only a table by date alone always has every day with visits of its period. Every exploration checks the number of visits first and offers a shorter period when one is too large,
 stops queries that take too long, and runs at most two at the same time; results are cached. If your Matomo has a read
 replica, explorations use it. Super users can adjust these limits in the plugin settings (31 days and 1,000 rows are
 the maximum).

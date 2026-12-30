@@ -310,6 +310,11 @@ html.fwde-sidepanel-open body {
     outline-offset: 2px;
 }
 
+.fwde-page .fwde-manage__segments input:focus-visible {
+    outline: 2px solid var(--fwde-ui-focus, #0969da);
+    outline-offset: 2px;
+}
+
 /* Keyboard focus on the lists' and panels' boxes and circles: Materialize hides the input and leaves only a faint halo */
 .fwde-page .fwde-list__item input:focus-visible + .fwde-list__label,
 .fwde-page .fwde-savedialog__option input:focus-visible + .fwde-list__label {

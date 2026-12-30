@@ -55,14 +55,16 @@ class SavedReport extends Report
     private array $goalMetrics = [];
     /** the column the exploration's rows are chosen and sorted by, as its definition has it ('' when it no longer resolves) */
     private string $savedSort = '';
+    /** 'asc' or 'desc' */
+    private string $savedOrder = 'desc';
     /** the metric chosen for the chart on the page ('' without one) */
     private string $chartMetric = '';
 
     /** set while SavedReports builds instances itself: they must not configure themselves from the request */
     private static bool $building = false;
 
-    /** @var array<int, true> the KPI cards configured in this request (their graphs follow the period, see graphsOnlyForDays()) */
-    private static array $cards = [];
+    /** @var array<int, string> of the reports configured in this request: 'card' (a KPI card), 'days' (a row for each day) or '' (fittingGraphs()) */
+    private static array $kinds = [];
 
     /** An instance configured by SavedReports (or the lister), never from the request. */
     public static function unconfigured(): self
@@ -103,15 +105,14 @@ class SavedReport extends Report
      *                                               state no longer resolves (the API method says why)
      * @param array<string, array{name: string, unit: string, description: string, goal: bool}> $metrics
      */
-    public function configureFor(array $saved, string $name, string $category, bool $placed, int $order, ?array $dimensions, array $metrics, string $sort, string $chart): void
+    public function configureFor(array $saved, string $name, string $category, bool $placed, int $order, ?array $dimensions, array $metrics, string $sort, string $sortOrder, string $chart): void
     {
         $this->saved = $saved;
-        if (KpiCardSettings::isCard($saved['state'] ?? [])) {
-            self::$cards[(int) $saved['idsaved']] = true;
-        }
+        $state = $saved['state'] ?? [];
+        self::$kinds[(int) $saved['idsaved']] = KpiCardSettings::isCard($state) ? 'card' : (ExplorationDefinition::listsEveryDay(self::dimensionIds($state)) ? 'days' : '');
         $this->name = $name;
         // the description is the report's help text (Matomo shows report documentation as HTML: escaped, its lines kept)
-        $description = SavedExplorationRules::descriptionOf($saved['state'] ?? []);
+        $description = SavedExplorationRules::descriptionOf($state);
         $this->documentation = $description === '' ? null : nl2br(htmlspecialchars($description, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'));
         $this->categoryId = $category;
         // only a placed exploration has its own menu entry; the others are widgets and e-mail reports only
@@ -123,6 +124,7 @@ class SavedReport extends Report
         $this->actionToLoadSubTables = $this->levels !== [] ? 'getSavedReport' : null;
         $this->metrics = array_keys($metrics);
         $this->savedSort = $sort;
+        $this->savedOrder = $sortOrder;
         $this->chartMetric = $chart;
         $this->processedMetrics = [];
         $types = ['count' => 'number', 'number' => 'number', 'money' => 'money', 'rate' => 'percent', 'seconds' => 'duration_s'];
@@ -263,7 +265,11 @@ class SavedReport extends Report
                 break;
             }
         }
-        return SavedReportNotes::boxes(array_values($notes), $withLinks);
+        [$above, $below] = SavedReportNotes::boxes(array_values($notes), $withLinks);
+        if ($table->getMetadata(ComparedDays::BY_PLACE)) {
+            $below = trim($below . ' ' . htmlspecialchars(Piwik::translate('FeinwerkDataExploration_ComparedDaysNote'), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'));
+        }
+        return [$above, $below];
     }
 
     /**
@@ -388,18 +394,36 @@ class SavedReport extends Report
      * Matomo's e-mail draws a graph of a report without a dimension over runs of the e-mail's period; a card answers runs
      * of days only, so its graph goes for weeks, months and years (API.getReportMetadata.end, after
      * ImageGraph). A day or a range keeps its graph of days.
+     *
+     * A report by date gets upright bars, one for each day: Matomo's horizontal ones have room for 17 rows and add up the
+     * others, which would be the newest days.
      */
-    public static function graphsOnlyForDays(array &$reports, array $info): void
+    public static function fittingGraphs(array &$reports, array $info): void
     {
-        if (!in_array((string) ($info['period'] ?? 'day'), ['week', 'month', 'year'], true)) {
-            return;
-        }
+        $overDays = in_array((string) ($info['period'] ?? 'day'), ['week', 'month', 'year'], true);
         foreach ($reports as &$report) {
-            if (($report['module'] ?? '') === 'FeinwerkDataExploration' && ($report['action'] ?? '') === 'getSavedReport'
-                && isset(self::$cards[(int) ($report['parameters']['idSaved'] ?? 0)])) {
+            if (($report['module'] ?? '') !== 'FeinwerkDataExploration' || ($report['action'] ?? '') !== 'getSavedReport') {
+                continue;
+            }
+            $kind = self::$kinds[(int) ($report['parameters']['idSaved'] ?? 0)] ?? '';
+            if ($kind === 'card' && $overDays) {
                 unset($report['imageGraphUrl'], $report['imageGraphEvolutionUrl']);
+            } elseif ($kind === 'days' && isset($report['imageGraphUrl'])) {
+                $report['imageGraphUrl'] .= '&graphType=verticalBar';
             }
         }
+    }
+
+    /** @return list<string> the row dimensions of a saved state */
+    private static function dimensionIds(array $state): array
+    {
+        return array_values(array_filter(array_map('trim', explode(',', (string) ($state['fwdeDims'] ?? '')))));
+    }
+
+    /** a slice for each day, hour or weekday tells nothing: no pie then, as on the page */
+    private static function isOverTime(array $state): bool
+    {
+        return array_intersect(self::dimensionIds($state), ExplorationDefinition::TIME_DIMENSIONS) !== [];
     }
 
     /**
@@ -431,16 +455,19 @@ class SavedReport extends Report
         return $container;
     }
 
-    /** The saved view: a table, bars as a bar chart, the donut as a pie (trend and "both" open as a table). */
+    /**
+     * The saved view: a table, bars as a bar chart, the donut as a pie (trend and "both" open as a table). A donut over time
+     * shows bars, as on the page: a slice for each day tells nothing.
+     */
     public function getDefaultTypeViewDataTable()
     {
         $state = $this->saved['state'] ?? [];
         if (($state['fwdeView'] ?? '') === 'chart') {
             $chartType = $state['fwdeChartType'] ?? '';
-            if ($chartType === 'donut') {
+            if ($chartType === 'donut' && !self::isOverTime($state)) {
                 return Pie::ID;
             }
-            if ($chartType === '' || $chartType === 'bar') {
+            if (in_array($chartType, ['', 'bar', 'donut'], true)) {
                 return Bar::ID;
             }
         }
@@ -500,6 +527,12 @@ class SavedReport extends Report
             $view->config->disable_row_evolution = true;
         }
         $view->config->show_goals = false;
+        // Matomo's table prints the change of a compared figure only for these columns, by itself for a few of its own metrics
+        // (visits, but no page views): every count and sum here. A rate or an average has none in Matomo's reports either
+        if ($view instanceof HtmlTable) {
+            $view->config->report_ratio_columns = array_values(array_filter(array_keys($this->metricNames),
+                static fn (string $id): bool => in_array(MetricCatalog::meta($id)['aggregation'] ?? '', ['sum', 'distinct'], true)));
+        }
         // the notes come with the data: whether the archive answered (also after a refused live run) and what it lacks
         $view->config->filters[] = function (DataTable\DataTableInterface $table) use ($view, $archived): void {
             // an expanded row is a table of its own in this report: the notes stand once, above the first level
@@ -583,8 +616,10 @@ class SavedReport extends Report
         foreach ($this->metricNames as $id => $name) {
             $view->config->addTranslation($id, $name);
         }
+        if (self::isOverTime($this->saved['state'] ?? [])) {
+            $view->config->show_pie_chart = false;
+        }
         $view->config->columns_to_display = array_merge(['label'], array_keys($this->metricNames));
-        $state = $this->saved['state'];
         // bars and the donut show the metric chosen for the chart on the page, as the page's chart does (a metric the
         // exploration no longer has is ignored there too); the chart's own metric picker still changes it
         if (($view instanceof Bar || $view instanceof Pie) && isset($this->metricNames[$this->chartMetric])) {
@@ -593,9 +628,14 @@ class SavedReport extends Report
         // the sort its rows were chosen by; a KPI card has one metric only, which need not be that one
         $isLabel = in_array($this->savedSort, ExplorationDefinition::LABEL_COLUMNS, true);
         $sort = $isLabel || isset($this->metricNames[$this->savedSort]) ? $this->savedSort : (string) array_key_first($this->metricNames);
-        if ($sort !== '') {
+        // below a row of a table sorted by its first dimension the largest values come first
+        $isBelow = $this->savedSort === ExplorationDefinition::LABEL_COLUMNS[0] && $this->levels !== [] && Common::getRequestVar('idSubtable', 0, 'int') > 0;
+        if ($isBelow) {
+            $view->requestConfig->filter_sort_column = (string) array_key_first($this->metricNames);
+            $view->requestConfig->filter_sort_order = 'desc';
+        } elseif ($sort !== '') {
             $view->requestConfig->filter_sort_column = $isLabel ? 'label' : $sort;
-            $view->requestConfig->filter_sort_order = ($state['fwdeOrder'] ?? '') === 'asc' ? 'asc' : 'desc';
+            $view->requestConfig->filter_sort_order = $this->savedOrder;
         }
     }
 }

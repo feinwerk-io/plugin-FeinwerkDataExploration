@@ -9,10 +9,10 @@ import { changeKey, columnLabel, valueKey } from './comparison';
 import { hasShare, isInteger, zeroForMissing as metricZeroForMissing } from './metricMeta';
 import { addsUp, metricAddsUp } from './additivity';
 import { ResultRow } from './api';
-import { NUMBER_OPERATORS } from './state';
+import { NUMBER_OPERATORS, tableLimit } from './state';
 import { labelColumns, LABEL_COLUMNS, LABEL_JOIN } from './labels';
 import { PivotValue } from './pivot';
-import { withoutHost } from './urlHost';
+import { ShownAs, shownValue } from './shownValue';
 
 /** First dimensions shown as a line over time instead of bars. */
 export const TIME_DIMENSIONS = ['date', 'hour', 'weekday'];
@@ -26,6 +26,13 @@ export interface ChartOptions {
   hourLabels?: string[];
   /** every day of the period (Y-m-d), null when unknown */
   periodDays?: string[]|null;
+  /** days of the period (Y-m-d) whose figures are missing: without a row they are not zero */
+  missingDays?: string[];
+  /**
+   * while comparing, per column (0: the own one): the period's days (Y-m-d) at whose place on the
+   * axis the column's own day has no raw data
+   */
+  columnMissingDays?: string[][];
   /** false when the result was cut at the row limit */
   complete?: boolean;
   tickCount?: number;
@@ -35,8 +42,8 @@ export interface ChartOptions {
   pivotValues?: PivotValue[];
   /** the metric's name: a line without another dimension is named by it */
   metricName?: string;
-  /** label columns whose URLs all share this host: bars are named by the path (urlHost.ts) */
-  hosts?: Record<string, string>;
+  /** how the bars are named: as the tables show the values */
+  shownAs?: ShownAs;
 }
 
 export interface Scale {
@@ -84,14 +91,24 @@ export interface ChartModel {
   incomplete: boolean;
   /** a complete line chart with points without a value (a rate without visits, a number filter) */
   gaps: boolean;
+  /** a line chart that leaves out days whose figures are missing */
+  missingDays?: boolean;
   scale: Scale;
 }
 
-/** The title of the result: the names of its dimensions, e.g. "Channel type × Browser". */
-export function resultTitle(state: ExplorationState, catalog: Catalog): string {
-  return state.dimensions
-    .map((id) => catalog.dimensions.find((d) => d.id === id)?.name || id)
-    .join(' × ');
+/**
+ * The title of the result: the names of its dimensions, e.g. "Channel type × Browser", and with a
+ * text function those of the pivot's columns too, e.g. "Country, columns: Device type".
+ */
+export function resultTitle(
+  state: ExplorationState,
+  catalog: Catalog,
+  text?: (key: string, ...values: string[]) => string,
+): string {
+  const nameOf = (id: string) => catalog.dimensions.find((d) => d.id === id)?.name || id;
+  const rows = state.dimensions.map(nameOf).join(' × ');
+  return text && state.pivot
+    ? text('FeinwerkDataExploration_TitleWithPivot', rows, nameOf(state.pivot)) : rows;
 }
 
 /** Readable steps between axis labels: days, weeks, fortnights; hours in parts of a day. */
@@ -314,12 +331,17 @@ export function compareKeys(a: number|string, b: number|string): number {
 }
 
 /**
- * a bar's label: the row's dimension values joined; a URL column whose values all share one host
- * (`hosts`) by its path, as the tables show it (tooltips keep the whole URL)
+ * a bar's label: the row's dimension values joined, as the tables show them (a URL by its path
+ * where all share one host)
  */
-export function rowLabel(row: ResultRow, hosts: Record<string, string> = {}): string {
+export function rowLabel(row: ResultRow, shownAs: ShownAs = {}): string {
   return LABEL_COLUMNS.filter((column) => row[column] !== undefined)
-    .map((column) => String(withoutHost(row[column], hosts[column]))).join(LABEL_JOIN);
+    .map((column) => String(shownValue(row, column, shownAs))).join(LABEL_JOIN);
+}
+
+/** the name of a point: every value whole, but days in the same words as in its label */
+function wholeLabel(row: ResultRow, shownAs: ShownAs): string {
+  return rowLabel(row, { days: shownAs.days, language: shownAs.language });
 }
 
 function barModel(
@@ -327,7 +349,7 @@ function barModel(
   metric: string,
   maxBars: number,
   tickCount: number,
-  hosts: Record<string, string>,
+  shownAs: ShownAs,
 ): ChartModel {
   const top = [...rows]
     .sort((a, b) => valueOf(b, metric) - valueOf(a, metric))
@@ -335,10 +357,10 @@ function barModel(
   const values = top.map((row) => valueOf(row, metric));
   return {
     type: 'bar',
-    categories: top.map((row) => rowLabel(row, hosts)),
+    categories: top.map((row) => rowLabel(row, shownAs)),
     series: [{
       label: metric,
-      points: top.map((row) => ({ label: rowLabel(row), value: valueOf(row, metric) })),
+      points: top.map((row) => ({ label: wholeLabel(row, shownAs), value: valueOf(row, metric) })),
     }],
     omittedRows: Math.max(0, rows.length - maxBars),
     omittedSeries: 0,
@@ -364,6 +386,7 @@ function lineModel(
   maxSeries: number,
   tickCount: number,
   metricName: string,
+  missingDays: Set<string>,
 ): ChartModel {
   const present = rows.map((row) => String(row.label));
   const categories = [...new Set([...(allCategories || []), ...present])]
@@ -383,14 +406,21 @@ function lineModel(
     }))
     .sort((a, b) => b.total - a.total || a.label.localeCompare(b.label));
   const kept = ranked.slice(0, maxSeries);
-  const missing = zeroForMissing ? 0 : null;
-  const series = kept.map(({ label, groupRows }) => ({
-    label,
-    points: categories.map((category) => {
-      const row = groupRows.find((r) => String(r.label) === category);
-      return { label: category, value: row ? valueOf(row, metric) : missing };
-    }),
-  }));
+  const known = new Set(present);
+  // no line has a value there
+  const isMissing = (category: string) => missingDays.has(category) && !known.has(category);
+  const zero = zeroForMissing ? 0 : null;
+  const series = kept.map(({ label, groupRows }) => {
+    const byLabel = new Map(groupRows.map((row) => [String(row.label), row]));
+    return {
+      label,
+      points: categories.map((category) => {
+        const row = byLabel.get(category);
+        const none = isMissing(category) ? null : zero;
+        return { label: category, value: row ? valueOf(row, metric) : none };
+      }),
+    };
+  });
   const values = series
     .flatMap((s) => s.points.map((p) => p.value))
     .filter((value): value is number => value !== null);
@@ -401,7 +431,9 @@ function lineModel(
     omittedRows: 0,
     omittedSeries: ranked.length - kept.length,
     incomplete: !complete,
-    gaps: complete && series.some((s) => s.points.some((p) => p.value === null)),
+    gaps: complete && series.some((s) => s.points
+      .some((p) => p.value === null && !isMissing(p.label))),
+    missingDays: complete && categories.some(isMissing),
     scale: niceScale(
       Math.min(0, ...values),
       Math.max(0, ...values),
@@ -421,7 +453,7 @@ function pivotBarModel(
   metric: string,
   maxBars: number,
   tickCount: number,
-  hosts: Record<string, string>,
+  shownAs: ShownAs,
 ): ChartModel {
   const top = [...rows]
     .sort((a, b) => (numberOrNull(b[metric]) ?? 0) - (numberOrNull(a[metric]) ?? 0))
@@ -429,7 +461,7 @@ function pivotBarModel(
   const series: ChartSeries[] = values.map((value, n) => ({
     label: value.label,
     points: top.map((row) => ({
-      label: rowLabel(row),
+      label: wholeLabel(row, shownAs),
       value: numberOrNull(row[`${metric}__p${n + 1}`]),
     })),
   }));
@@ -437,7 +469,7 @@ function pivotBarModel(
     .filter((value): value is number => value !== null);
   return {
     type: 'bar',
-    categories: top.map((row) => rowLabel(row, hosts)),
+    categories: top.map((row) => rowLabel(row, shownAs)),
     series,
     omittedRows: Math.max(0, rows.length - maxBars),
     omittedSeries: 0,
@@ -461,9 +493,9 @@ export function compareBarModel(
   rows: ResultRow[],
   columns: ComparisonColumn[],
   metric: string,
-  options: { maxBars?: number, tickCount?: number, hosts?: Record<string, string> },
+  options: { maxBars?: number, tickCount?: number, shownAs?: ShownAs },
 ): ChartModel {
-  const { maxBars = 10, tickCount = 5, hosts = {} } = options;
+  const { maxBars = 10, tickCount = 5, shownAs = {} } = options;
   const data = rows.filter((row) => !row.fwde_total);
   const top = [...data]
     .sort((a, b) => (numberOrNull(b[metric]) ?? 0) - (numberOrNull(a[metric]) ?? 0))
@@ -473,7 +505,7 @@ export function compareBarModel(
     comparison: true,
     points: top.map((row) => {
       const point: ChartPoint = {
-        label: rowLabel(row),
+        label: wholeLabel(row, shownAs),
         value: numberOrNull(row[valueKey(metric, n)]),
       };
       if (column.kind === 'period' || column.kind === 'both') {
@@ -486,7 +518,7 @@ export function compareBarModel(
     .filter((value): value is number => value !== null);
   return {
     type: 'bar',
-    categories: top.map((row) => rowLabel(row, hosts)),
+    categories: top.map((row) => rowLabel(row, shownAs)),
     series,
     omittedRows: Math.max(0, data.length - maxBars),
     omittedSeries: 0,
@@ -529,7 +561,7 @@ export function compareChartHint(
  *
  * A missing point is zero only when the result is complete (not cut at the row limit), no metric
  * filter removed rows and the metric is a count or a sum; then every hour, weekday and day of the
- * period is on the axis. Otherwise it is a gap.
+ * period is on the axis. Otherwise it is a gap, as is a day whose figures are missing.
  */
 export function chartModel(
   rows: ResultRow[],
@@ -539,7 +571,7 @@ export function chartModel(
 ): ChartModel {
   const {
     weekdayNames, hourLabels = [], periodDays = null, complete = true,
-    tickCount = 5, maxBars = 20, pivotValues = [], hosts = {},
+    tickCount = 5, maxBars = 20, pivotValues = [], shownAs = {}, missingDays = [],
   } = options;
   let { maxSeries = 5 } = options;
   const own = rows.filter((row) => !row.fwde_total);
@@ -547,10 +579,10 @@ export function chartModel(
   // line per browser)
   const axis = state.dimensions.findIndex((id) => TIME_DIMENSIONS.includes(id));
   if (pivotValues.length && (axis < 0 || state.dimensions.length > 1)) {
-    return pivotBarModel(own, pivotValues, metric, Math.min(maxBars, 10), tickCount, hosts);
+    return pivotBarModel(own, pivotValues, metric, Math.min(maxBars, 10), tickCount, shownAs);
   }
   if (axis < 0) {
-    return barModel(own, metric, maxBars, tickCount, hosts);
+    return barModel(own, metric, maxBars, tickCount, shownAs);
   }
   const dimension = state.dimensions[axis];
   const columns = labelColumns(state.dimensions.length);
@@ -567,13 +599,19 @@ export function chartModel(
     data = own.map((row) => ({
       ...row,
       label: row[columns[axis]],
-      secondary_label: columns.filter((_, i) => i !== axis).map((c) => String(row[c])).join(' · '),
+      secondary_label: columns.filter((_, i) => i !== axis)
+        .map((c) => String(shownValue(row, c, { days: shownAs.days, language: shownAs.language })))
+        .join(' · '),
     }));
   }
   const metricFilter = state.filters.some((f) => NUMBER_OPERATORS.includes(f.operator));
   const zeroForMissing = complete && !metricFilter && metricZeroForMissing(metric);
   let allCategories: string[]|null = null;
-  if (zeroForMissing) {
+  const lacksDays = complete && !metricFilter && dimension === 'date' && missingDays.length > 0;
+  if (lacksDays) {
+    // the days that are missing have their place on the axis, whatever the metric
+    allCategories = periodDays;
+  } else if (zeroForMissing) {
     if (dimension === 'hour' && hourLabels.length === 24) {
       allCategories = hourLabels;
     } else if (dimension === 'weekday' && weekdayNames.length === 7) {
@@ -592,6 +630,7 @@ export function chartModel(
     maxSeries,
     tickCount,
     options.metricName || metric,
+    new Set(lacksDays ? missingDays : []),
   );
 }
 
@@ -936,6 +975,6 @@ export function needsFullTimeRows(
   return !comparing
     && !(pivoting && state.dimensions.length > 1)
     && state.dimensions.some((id) => TIME_DIMENSIONS.includes(id))
-    && rowCount >= state.limit
+    && rowCount >= tableLimit(state)
     && state.limit < maxRows;
 }

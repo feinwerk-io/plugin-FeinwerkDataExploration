@@ -45,7 +45,7 @@ class FeinwerkDataExploration extends \Piwik\Plugin
             'API.FeinwerkDataExploration.getSavedReport.end' => 'savedReportAnswered',
             'API.API.getProcessedReport.end' => 'processedReportEnds',
             // KPI cards: no graph over runs of weeks or months, which a card does not answer
-            'API.getReportMetadata.end' => ['function' => 'graphsOnlyForDays', 'after' => true],
+            'API.getReportMetadata.end' => ['function' => 'fittingGraphs', 'after' => true],
             // archived saved explorations: one record builder per exploration of the archived website
             'Archiver.addRecordBuilders' => 'addRecordBuilders',
         ];
@@ -195,10 +195,10 @@ class FeinwerkDataExploration extends \Piwik\Plugin
         $stylesheets[] = 'plugins/FeinwerkDataExploration/stylesheets/fwde-ui.css';
     }
 
-    /** @see SavedReport::graphsOnlyForDays() */
-    public function graphsOnlyForDays(&$reports, $info): void
+    /** @see SavedReport::fittingGraphs() */
+    public function fittingGraphs(&$reports, $info): void
     {
-        SavedReport::graphsOnlyForDays($reports, is_array($info) ? $info : []);
+        SavedReport::fittingGraphs($reports, is_array($info) ? $info : []);
     }
 
     /**

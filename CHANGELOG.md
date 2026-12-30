@@ -1,5 +1,50 @@
 # Changelog
 
+## 5.19.0
+
+- **A table by date or hour alone starts with the oldest day or hour** and reads like a calendar. Before, it started with the most
+  visited one. A click on a metric sorts as before. Explorations saved before, and links, keep the order they had: to change one, open it,
+  click the heading Date or Hour and save it.
+- **A table by date alone shows every day with visits**, also in exports, and a saved report of it has them all too, in Matomo's
+  scheduled e-mails as well, which show 23 rows of other reports. Before, it ended at the row limit: with the usual 100 rows a year ended in
+  April. The choice of rows is gone there. That also holds for explorations saved with fewer rows, such as the ten days with the most
+  visits: their reports now list every day, in the saved order. A filter on the metric keeps such a list short. In the API every day is the
+  default without `limit`.
+- **In a wide table the row menu (⋮) stays at the right edge** while you scroll sideways, as the dimensions stay on the left. On a phone
+  it does so where it covers no numbers.
+- The trend of more than 31 days calculated from the raw data begins with the day of the website's first data instead of a flat line at 0.
+- The title of a table with columns (pivot) names them ("Country, columns: Device type"), also as the suggested name when you save it.
+  The choice of 3, 5 or 10 columns has a visible name.
+- **Manage explorations** says which explorations are archived for the website's pre-processed segments too, and administrators of the
+  website switch it there, also for shared explorations of colleagues. A sentence says how much work that adds and for which segments. In the
+  save panel "More options" names what it holds. New in the API: `setSavedExplorationSegments`.
+- A long name of a missing value ("Campaign name not defined") was cut in its middle. The table and the chart's axis now say "not defined"; the
+  whole text shows on hover and with "Show full values", and stays in exports.
+- Days in the table are written as in the chart ("Tue, Dec 8, 2026"). Exports, the API and reports keep 2026-12-08.
+- Compared saved reports show the change in percent for every count and sum, also for pageviews,
+  which had none until now.
+- A link with a filter that is not valid says that it was left out. Before, the table showed more rows without a word.
+- The question before a shared exploration is deleted says "for everyone" in the save panel too.
+- The sentence "The history of this report is being prepared" also shows when only the compared period or segment lacks days, and no
+  longer beside a comparison that is complete.
+- The chart by date and the trend no longer draw days as 0 whose figures are missing (raw data deleted, or not archived yet), also for a
+  compared period. They leave them out and say so.
+- A saved report with the dimension "Date" that is compared with another period compares the days by their place, as the page does: the first
+  day with the first day of the other period. Before, every compared day said 0, because Matomo looks for the same date in both periods. A
+  day that the other period does not have, or that is still to come, shows a dash.
+- A saved report with several dimensions or a pivot that is calculated from the raw data needs far less memory in Matomo's scheduled e-mails
+  and with one row per combination.
+- The note on the days a saved report lacks also counts those that are archived but not added up for the period yet.
+- In Matomo's scheduled e-mails the row "Others" shows a dash for a metric that cannot be added up over the rows, such as the visits of
+  several pages or a rate. Before, it said 0.
+- While a table is scrolled sideways, small dark marks no longer show in the columns that stay in view.
+- Going through the headings of a wide table with the keyboard, the focused one is always in view, never behind a column that stays.
+- Hours and weekdays sorted by their own column run in the order of time, on the page, in its charts and in saved reports. With a
+  12-hour clock 1 PM stood before 2 AM, and Friday before Monday. A chart by hour also has the hours without visits.
+- On a phone a compared table shows by which dimension it is sorted, whichever it is.
+- An exploration by date, hour or weekday that was saved as a donut opens its report as bars, as the page shows it, and its report offers
+  no pie any more. The picture of a report by date in Matomo's scheduled e-mails has upright bars, one for each day.
+
 ## 5.18.0
 
 **Figures that change**

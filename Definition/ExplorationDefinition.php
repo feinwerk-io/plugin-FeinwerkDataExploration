@@ -153,8 +153,10 @@ final class ExplorationDefinition
             }
         }
 
-        $limit = $data['limit'] ?? $limits->defaultRows;
-        if (!is_int($limit) || $limit < 1 || $limit > $limits->maxRows) {
+        $limit = $data['limit'] ?? null;
+        if ($limit === null) {
+            $limit = self::listsEveryDay($dimensionIds) ? Limits::FAST_DAYS : $limits->defaultRows;
+        } elseif (!is_int($limit) || $limit < 1 || $limit > $limits->maxRows) {
             throw new ExplorationException('FeinwerkDataExploration_ErrorLimit', [$limits->maxRows]);
         }
 
@@ -203,6 +205,17 @@ final class ExplorationDefinition
     public function needsFastData(): bool
     {
         return self::isBeyondLive(count($this->dimensionIds), count($this->metricIds), count($this->filters)) || $this->hiddenDimensionIds() !== [];
+    }
+
+    /**
+     * A table by date alone is a calendar with a row per day: without a limit of its own it has every day of the period
+     * (vue/src/state.ts listsEveryDay). The usual limit would end a year in April.
+     *
+     * @param string[] $dimensionIds the row dimensions
+     */
+    public static function listsEveryDay(array $dimensionIds): bool
+    {
+        return $dimensionIds === ['date'];
     }
 
     /** The refusal where no fast copy answers it, with a sentence of its own after the reasons. */

@@ -72,6 +72,7 @@
             :login="login"
             :can-copy="canCopy"
             :menu-sections="menuSections"
+            :segment-choice="savePanelSegments"
             @open="openSaved($event, true)"
             @deleted="savedDeleted($event)"
             @changed="loadSavedList()"
@@ -339,6 +340,12 @@
               v-if="shortenedNote"
               severity="info"
             >{{ shortenedNote }}</Alert>
+            <!-- without it the table would show more rows than the link asked for, unexplained -->
+            <Alert
+              v-if="filterLeftOut"
+              severity="warning"
+              class="fwde-filter-left-out"
+            >{{ translate('FeinwerkDataExploration_FilterLeftOut') }}</Alert>
             <!-- an empty archive while its history is built: said once, with the shorter period -->
             <Alert
               v-if="archivedView && archivedView.pending"
@@ -590,6 +597,9 @@
               :currency-symbol="currencySymbol"
               :hour-labels="hourLabels"
               :period-days="periodDays"
+              :missing-days="missingDays"
+              :missing-runs="missingRuns"
+              :column-missing-days="columnMissingDays"
               :chart-type="chartType"
               :show-type-switch="showTypeSwitch"
               :trend-rows="trendRows"
@@ -610,7 +620,7 @@
             />
             <!-- a chart alone: the row limit at its foot (with a table, in the table's footer) -->
             <p
-              v-if="!error && ownRows && ownRows.length && view === 'chart'"
+              v-if="!error && ownRows && ownRows.length && view === 'chart' && !everyDay"
               class="fwde-table__footer fwde-chart__footer"
             >
               <RowLimit
@@ -641,7 +651,10 @@
               @row-breakdown="breakDownRow"
               @row-visits="showRowVisits"
             >
-              <template #limit>
+              <template
+                v-if="!everyDay"
+                #limit
+              >
                 <RowLimit
                   after-count
                   :limit="state.limit"
@@ -669,7 +682,10 @@
               @row-breakdown="breakDownRow"
               @row-visits="showRowVisits"
             >
-              <template #limit>
+              <template
+                v-if="!everyDay"
+                #limit
+              >
                 <RowLimit
                   after-count
                   :limit="state.limit"
@@ -707,7 +723,10 @@
               @others-calculate="calculateOthers"
               @total-calculate="askTotal('user')"
             >
-              <template #limit>
+              <template
+                v-if="!everyDay"
+                #limit
+              >
                 <RowLimit
                   after-count
                   :limit="state.limit"
@@ -768,7 +787,7 @@ import RowLimit from './RowLimit.vue';
 import { PeriodPart, shorterHash, shorterPart } from './shorterPeriod';
 import {
   columnWarnings, coverageLine, coverageLines, CoverageRequest, coverageRequests,
-  createCoverageLoader, cutButton, cutDays, cutHash,
+  createCoverageLoader, cutButton, cutDays, cutHash, missingDaysByColumn,
 } from './rawCoverage';
 import DimensionPicker from './DimensionPicker.vue';
 import CompareSetup from './CompareSetup.vue';
@@ -795,7 +814,8 @@ import {
 } from './archiveShape';
 import { DailySumOffer, dailySumOffer, withDailySum } from './dailySum';
 import {
-  ArchivedLayout, archivedLayout, foldOnArchived, offersDailySum, offersSavedSetup,
+  ArchivedLayout, archivedLayout, daysWithoutFigures, foldOnArchived, offersDailySum,
+  offersSavedSetup,
 } from './archivedView';
 import { metricReasons } from './availability';
 import { formatDate, TrendUnit } from './format';
@@ -811,14 +831,14 @@ import {
   savedHashParams, savedKind, savedDescription, STATE_KEYS, stateToSave,
   withArchiveSegments, withCard, withDescription, withMenu,
 } from './saved';
-import { filtersFollowDimensions, hiddenBesideNumber } from './filterGroups';
+import { filtersFollowDimensions, hiddenBesideNumber, linkedConditions } from './filterGroups';
 import ResultChart from './ResultChart.vue';
 import {
   Catalog, ChartType, ChartView, ComparisonColumn, ExplorationState, OthersState, RawCoverage,
 } from './types';
 import {
-  NUMBER_OPERATORS, parseState, sortFollowsDimensions, STATE_HASH_KEYS, toDefinition,
-  toHashParams,
+  listsEveryDay, NUMBER_OPERATORS, parseState, sortFollowsDimensions, STATE_HASH_KEYS, tableLimit,
+  toDefinition, toHashParams,
 } from './state';
 import {
   canChart, chartMetricFor, compareChartHint, donutBlocker, donutNeedsOthers, effectiveChartType,
@@ -832,7 +852,7 @@ import { ExampleSetup } from './examples';
 import { comesBackOpen, focusIsNowhere, withoutPeriod } from './compareSetup';
 import { titleText } from './tooltip';
 import { TOTAL_FRESH_MS, totalFromRows, totalKey } from './totals';
-import { coversStart, periodDays as daysOfPeriod } from './period';
+import { coversStart, daysWithData, periodDays as daysOfPeriod } from './period';
 import { createRequestGuard } from './requestGuard';
 import { createRunQueue } from './runQueue';
 import {
@@ -1004,8 +1024,10 @@ interface Data {
   missedArchive: { link: string, message: string }|null;
   /** the period and segment the page has calculated a result for (windowKey) */
   calculatedWindow: string;
-  /** the save panel's segment choice with the website's segments (loadSegmentChoice) */
+  /** what the save panel and Manage explorations offer for segments (loadSegmentChoice) */
   savePanelSegments: SegmentChoice|null;
+  /** the link names a filter that is not valid: it is not applied */
+  filterLeftOut: boolean;
 }
 
 export default defineComponent({
@@ -1152,6 +1174,7 @@ export default defineComponent({
       missedArchive: null,
       calculatedWindow: '',
       savePanelSegments: null,
+      filterLeftOut: false,
     };
   },
   created() {
@@ -1222,6 +1245,10 @@ export default defineComponent({
       const chosen = this.state ? this.state.metrics.length : 0;
       return translate('FeinwerkDataExploration_MetricsCount', String(chosen), String(this.offered.metrics));
     },
+    /** the table has no row limit to choose */
+    everyDay(): boolean {
+      return !!this.state && listsEveryDay(this.state);
+    },
     /** the table was cut: the row limit is reached or a number filter removed rows */
     tableCut(): boolean {
       // an archived result has no rest to calculate (the page's own run is refused for the period)
@@ -1229,7 +1256,7 @@ export default defineComponent({
         return false;
       }
       const shown = this.rows.filter((row) => !row.fwde_total).length;
-      return shown >= this.state.limit
+      return shown >= tableLimit(this.state)
         || this.state.filters.some((filter) => NUMBER_OPERATORS.includes(filter.operator));
     },
     hashState(): string {
@@ -1709,7 +1736,8 @@ export default defineComponent({
       return this.currentSaved ? this.currentSaved.name : this.resultName;
     },
     resultName(): string {
-      return this.catalog && this.state ? resultTitle(this.state, this.catalog) : '';
+      return this.catalog && this.state
+        ? resultTitle(this.state, this.catalog, this.pivoting ? translate : undefined) : '';
     },
     /** the open saved exploration's description, '' without one */
     savedText(): string {
@@ -1741,7 +1769,33 @@ export default defineComponent({
     periodDays(): string[]|null {
       const parsed = MatomoUrl.parsed.value;
       const today = new Date().toISOString().substring(0, 10);
-      return daysOfPeriod(String(parsed.period), String(parsed.date), today);
+      const days = daysOfPeriod(String(parsed.period), String(parsed.date), today);
+      return daysWithData(days, this.coverage.own ? this.coverage.own.dataFrom : null);
+    },
+    /** the period's days whose figures are missing, in the archive or because raw data is gone */
+    missingDays(): string[] {
+      const days = this.periodDays || [];
+      if (this.archived) {
+        return daysWithoutFigures(this.archived.notes, days);
+      }
+      const runs = this.coverage.own ? this.coverage.own.missingRanges : [];
+      return days.filter((day) => runs.some(([first, last]) => day >= first && day <= last));
+    },
+    /**
+     * The days without raw data in all periods of the trend, first and last of each run; none for
+     * an archived result, whose trend knows its own, nor for fast data, which can still have them.
+     */
+    missingRuns(): [string, string][] {
+      return this.archived || this.asOf ? []
+        : this.coverageRequestList.flatMap(({ key }) => this.coverage[key]?.missingRanges || []);
+    },
+    /** while comparing, the days without raw data by column; none where missingRuns has none */
+    columnMissingDays(): string[][] {
+      return this.archived || this.asOf ? [] : missingDaysByColumn(
+        this.coverageRequestList,
+        this.coverage,
+        this.chartCompareColumns.length,
+      );
     },
     /** the periods of the raw data check: the own one, then each distinct compared period */
     coverageRequestList(): CoverageRequest[] {
@@ -1969,6 +2023,8 @@ export default defineComponent({
       const limits = { defaultRows: this.defaultRows, maxRows: this.maxRows };
       const state = parseState(MatomoUrl.parsed.value, this.catalog, limits);
       this.state = state;
+      this.filterLeftOut = linkedConditions(MatomoUrl.parsed.value.fwdeFilters)
+        > state.filters.length;
       // "Explore this row" from a report: open the second-dimension picker once
       if (MatomoUrl.parsed.value.fwdeBreakdown === '1') {
         this.openNextDimension();
@@ -3175,7 +3231,9 @@ export default defineComponent({
         if (!saved || !this.archivedFits || !latest() || abortController.signal.aborted) {
           throw e;
         }
-        const { sort, sortOrder, limit } = current;
+        const { sort, sortOrder } = current;
+        // 0: the saved limit, which a table by date alone has none of
+        const limit = listsEveryDay(current) ? 0 : current.limit;
         const shown = { sort, order: sortOrder, limit };
         return loadArchivedExploration(saved.id, shown, abortController).then((result) => {
           if (latest()) {

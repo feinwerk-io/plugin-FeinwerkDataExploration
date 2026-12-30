@@ -124,9 +124,39 @@ export const STATE_HASH_KEYS = [
 ];
 
 /**
- * The order after the dimensions changed from `before` to `after`: an order by a dimension goes
- * with it to the column where it is now. When the dimension left, one that took its place keeps
- * the order of that column; else the table is sorted by its first metric, the largest first.
+ * A table by date alone is a calendar with every day of the period: no row limit
+ * (ExplorationDefinition::listsEveryDay). The usual one would end a year in April.
+ */
+export function listsEveryDay(state: Pick<ExplorationState, 'dimensions'>): boolean {
+  return state.dimensions.length === 1 && state.dimensions[0] === 'date';
+}
+
+/** The number of rows a table is cut at. */
+export function tableLimit(state: Pick<ExplorationState, 'dimensions' | 'limit'>): number {
+  return listsEveryDay(state) ? Infinity : state.limit;
+}
+
+/** in a table by one of these alone the reader follows the time */
+const IN_TIME_ORDER = ['date', 'hour'];
+
+/**
+ * The order of a table nobody has sorted: by its first metric, the largest first; by date or hour
+ * alone the oldest first. With more dimensions that would leave only the first days within the row
+ * limit.
+ */
+export function usualOrder(
+  dimensions: string[],
+  metrics: string[],
+): Pick<ExplorationState, 'sort' | 'sortOrder'> {
+  return dimensions.length === 1 && IN_TIME_ORDER.includes(dimensions[0])
+    ? { sort: LABEL_COLUMNS[0], sortOrder: 'asc' }
+    : { sort: metrics[0], sortOrder: 'desc' };
+}
+
+/**
+ * The order after the dimensions changed from `before` to `after`: the usual one stays the usual
+ * one; an order by a dimension goes with it to the column where it is now. When the dimension left,
+ * one that took its place keeps the order of that column; else the table gets its usual order.
  */
 export function sortFollowsDimensions(
   state: Pick<ExplorationState, 'sort' | 'sortOrder' | 'metrics'>,
@@ -134,6 +164,10 @@ export function sortFollowsDimensions(
   after: string[],
 ): Pick<ExplorationState, 'sort' | 'sortOrder'> {
   const { sort, sortOrder, metrics } = state;
+  const usual = usualOrder(before, metrics);
+  if (sort === usual.sort && sortOrder === usual.sortOrder) {
+    return usualOrder(after, metrics);
+  }
   const column = LABEL_COLUMNS.indexOf(sort);
   if (column < 0) {
     return { sort, sortOrder };
@@ -144,7 +178,7 @@ export function sortFollowsDimensions(
   }
   return after[column] && !before.includes(after[column])
     ? { sort, sortOrder }
-    : { sort: metrics[0], sortOrder: 'desc' };
+    : usualOrder(after, metrics);
 }
 
 /**
@@ -184,12 +218,14 @@ export function parseState(
   const limit = Number(hash.fwdeLimit);
   const sortColumns = [...metrics, ...labelColumns(dimensions.length)];
   const sort = String(hash.fwdeSort || '');
+  const usual = usualOrder(dimensions, metrics);
+  const inTimeOrder = !sortColumns.includes(sort) && usual.sortOrder === 'asc';
 
   return {
     dimensions,
     metrics,
-    sort: sortColumns.includes(sort) ? sort : metrics[0],
-    sortOrder: hash.fwdeOrder === 'asc' ? 'asc' : 'desc',
+    sort: sortColumns.includes(sort) ? sort : usual.sort,
+    sortOrder: inTimeOrder || hash.fwdeOrder === 'asc' ? 'asc' : 'desc',
     limit: limitOptions(limits.maxRows, limits.defaultRows).includes(limit)
       ? limit
       : limits.defaultRows,
@@ -239,8 +275,10 @@ export function toDefinition(state: ExplorationState, comparing = false): Record
     metrics: state.metrics,
     sort: state.sort,
     sortOrder: state.sortOrder,
-    limit: state.limit,
   };
+  if (!listsEveryDay(state)) {
+    definition.limit = state.limit;
+  }
   const filterGroups = filterGroupsDefinition(state);
   if (filterGroups) {
     definition.filterGroups = filterGroups;

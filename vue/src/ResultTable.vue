@@ -111,7 +111,7 @@
                   :value-keys="valueKeys"
                   :full-values="state.fullValues"
                   :opened="openValues"
-                  :hosts="hosts"
+                  :shown-as="shownAs"
                   :cut-ends="cutEnds"
                 />
               </td>
@@ -169,7 +169,7 @@
       >{{ fullValuesLabel }}</button>
     </p>
     <p
-      v-if="dataRows.length >= state.limit"
+      v-if="dataRows.length >= tableLimit(state)"
       class="fwde-table__limit"
     >{{ translate('FeinwerkDataExploration_LimitReached') }}</p>
   </div>
@@ -187,7 +187,7 @@ import { ResultRow } from './api';
 import {
   formatDuration, formatMetric, Formatters, rowCountKey,
 } from './format';
-import { shouldSortClientSide, sortByLabel } from './sorting';
+import { rowsInOrder } from './sorting';
 import DimensionHeading from './DimensionHeading.vue';
 import DimensionValues from './DimensionValues.vue';
 import FewVisitsNote from './FewVisitsNote.vue';
@@ -206,10 +206,14 @@ import {
   joinedHeading, joinedSortKey, joinsDimensions, onPhone, toggleOpened,
 } from './joinedLabels';
 import {
-  cutAtEnd, headingHosts, joinedHosts, sharedHosts, shownRows, withoutHost,
+  cutAtEnd, headingHosts, joinedHosts, sharedHosts,
 } from './urlHost';
+import {
+  anyNotDefinedShort, dayColumns, ShownAs, shownRows, shownValue,
+} from './shownValue';
 import { anyValueCut, opensOnClick, selectingIn } from './valueCut';
 import { LIVE_LIMITS } from './setupLimits';
+import { tableLimit } from './state';
 import { titleText } from './tooltip';
 import { addsUp, overcountUnit } from './additivity';
 import { hasNumberCondition } from './filterGroups';
@@ -292,7 +296,7 @@ export default defineComponent({
      */
     offersFullValues(): boolean {
       const keys = LABEL_COLUMNS.slice(0, this.state.dimensions.length);
-      const shown = shownRows(this.dataRows, this.hosts);
+      const shown = shownRows(this.dataRows, this.shownAs);
       return this.state.fullValues || (this.valuesCut && shown.some((row) => keys.some(
         (key) => row[key] !== undefined && headAndTail(String(row[key]))[1] !== '',
       )));
@@ -339,9 +343,19 @@ export default defineComponent({
       const hosts = sharedHosts(this.rows, this.state.dimensions);
       return this.joined ? joinedHosts(hosts, this.valueKeys) : hosts;
     },
+    /** how the cells write their values; with every value in full also "… not defined" whole */
+    shownAs(): ShownAs {
+      return {
+        hosts: this.hosts,
+        notDefined: this.state.fullValues
+          ? '' : translate('FeinwerkDataExploration_NotDefinedShort'),
+        days: dayColumns(this.state),
+        language: Matomo.language,
+      };
+    },
     /** the rows as their cells show them (paths where the heading names the host) */
     shownRows(): ResultRow[] {
-      return shownRows(this.rows, this.hosts);
+      return shownRows(this.rows, this.shownAs);
     },
     /** the dimension columns that key an opened value (valueCellKey) */
     valueKeys(): string[] {
@@ -435,10 +449,7 @@ export default defineComponent({
       return this.rows.filter((row) => !row.fwde_total);
     },
     sortedRows(): ResultRow[] {
-      if (!shouldSortClientSide(this.dataRows.length, this.state.limit, this.state.sort)) {
-        return this.dataRows;
-      }
-      return sortByLabel(this.dataRows, this.state.sort, this.state.sortOrder, Matomo.language);
+      return rowsInOrder(this.dataRows, this.state, tableLimit(this.state), Matomo.language);
     },
     formatters(): Formatters {
       return {
@@ -469,10 +480,11 @@ export default defineComponent({
     },
   },
   methods: {
+    tableLimit,
     /** a long value that a click shows in full (not while every value shows in full) */
     opensCell(row: Record<string, unknown>, key: string): boolean {
       return !this.state.fullValues && this.cellKeys(key)
-        .some((part) => opensOnClick(withoutHost(row[part], this.hosts[part])));
+        .some((part) => opensOnClick(shownValue(row, part, this.shownAs)));
     },
     /** the values a dimension cell shows: its own, or on a phone every dimension of the row */
     cellKeys(key: string): string[] {
@@ -519,7 +531,7 @@ export default defineComponent({
         row,
         this.valueKeys,
         this.cellKeys(key),
-        shownRows([row], this.hosts)[0],
+        shownRows([row], this.shownAs)[0],
       );
       // only the scroller re-renders: look again whether another value is cut
       this.$nextTick(this.measureCut);
@@ -532,7 +544,8 @@ export default defineComponent({
       if (this.state.fullValues || this.holdCut) {
         return;
       }
-      const cut = anyValueCut(this.$el);
+      const cut = anyValueCut(this.$el)
+        || anyNotDefinedShort(this.rows, LABEL_COLUMNS, this.shownAs);
       if (cut !== this.valuesCut) {
         this.valuesCut = cut;
       }
