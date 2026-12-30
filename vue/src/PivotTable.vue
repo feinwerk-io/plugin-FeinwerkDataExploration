@@ -63,7 +63,7 @@
                 'fwde-pivot__group--total': group.key === 'total',
                 'fwde-pivot__group--long': isLong(group.title),
               }"
-              :title="titleText(group.title)"
+              :title="titleText(group.whole)"
             ><template
               v-for="(part, p) in (state.fullValues ? fullValueParts(group.title) : [group.title])"
               :key="p"
@@ -172,7 +172,7 @@
                 :value-keys="valueKeys"
                 :full-values="state.fullValues"
                 :opened="openValues"
-                :hosts="hosts"
+                :shown-as="shownAs"
                 :cut-ends="cutEnds"
               />
             </td>
@@ -241,7 +241,7 @@
       >{{ fullValuesLabel }}</button>
     </p>
     <p
-      v-if="pivot.rows.length >= state.limit"
+      v-if="pivot.rows.length >= tableLimit(state)"
       class="fwde-table__limit"
     >{{ translate('FeinwerkDataExploration_LimitReached') }}</p>
   </div>
@@ -259,7 +259,7 @@ import { ResultRow } from './api';
 import {
   formatDuration, formatMetric, Formatters, rowCountKey,
 } from './format';
-import { shouldSortClientSide, sortByLabel } from './sorting';
+import { rowsInOrder } from './sorting';
 import DimensionHeading from './DimensionHeading.vue';
 import DimensionValues from './DimensionValues.vue';
 import FewVisitsNote from './FewVisitsNote.vue';
@@ -274,13 +274,17 @@ import {
   joinedHeading, joinedSortKey, joinsDimensions, onPhone, toggleOpened,
 } from './joinedLabels';
 import {
-  cutAtEnd, headingHosts, joinedHosts, sharedHosts, shownRows, withoutHost,
+  cutAtEnd, headingHosts, joinedHosts, sharedHosts,
 } from './urlHost';
+import {
+  anyNotDefinedShort, dayColumns, ShownAs, shownRows, shownValue,
+} from './shownValue';
 import {
   anyValueCut, breakParts, opensOnClick, selectingIn,
 } from './valueCut';
 import { crowdedAfter, TableLayout, wrapsAfter } from './scrollEdges';
 import { LIVE_LIMITS } from './setupLimits';
+import { tableLimit } from './state';
 import { titleText } from './tooltip';
 import { parsePivotResult, PivotResult } from './pivot';
 import { overcountUnit, pivotOvercounts } from './additivity';
@@ -290,6 +294,8 @@ interface PivotGroup {
   /** p1, p2, …, p_others or total */
   key: string;
   title: string;
+  /** the heading's whole text */
+  whole: string;
   metrics: { id: string, label: string }[];
 }
 
@@ -369,7 +375,7 @@ export default defineComponent({
       const long = (value: unknown) => headAndTail(String(value))[1] !== '';
       return this.state.fullValues || (this.valuesCut && (
         this.pivot.values.some((value) => long(value.label))
-        || shownRows(this.pivot.rows, this.hosts).some((row) => keys.some(
+        || shownRows(this.pivot.rows, this.shownAs).some((row) => keys.some(
           (key) => row[key] !== undefined && long(row[key]),
         ))
       ));
@@ -413,9 +419,19 @@ export default defineComponent({
       const hosts = sharedHosts(this.rows, this.state.dimensions);
       return this.joined ? joinedHosts(hosts, this.valueKeys) : hosts;
     },
+    /** how the cells write their values; with every value in full also "… not defined" whole */
+    shownAs(): ShownAs {
+      return {
+        hosts: this.hosts,
+        notDefined: this.state.fullValues
+          ? '' : translate('FeinwerkDataExploration_NotDefinedShort'),
+        days: dayColumns(this.state),
+        language: Matomo.language,
+      };
+    },
     /** the rows as their cells show them (paths where the heading names the host) */
     shownRows(): ResultRow[] {
-      return shownRows(this.rows, this.hosts);
+      return shownRows(this.rows, this.shownAs);
     },
     /** the dimension columns that key an opened value (valueCellKey) */
     valueKeys(): string[] {
@@ -479,15 +495,24 @@ export default defineComponent({
     groups(): PivotGroup[] {
       const groups: PivotGroup[] = this.pivot.values.map((value, n) => ({
         key: `p${n + 1}`,
-        title: value.label,
+        // a missing value as in the rows: its long name was cut
+        title: (value.value === null || value.value === '') && this.isLong(value.label)
+          ? this.shownAs.notDefined || value.label : value.label,
+        whole: value.label,
         metrics: this.metrics,
       }));
       const total = this.pivot.total || {};
       const others = this.metrics.filter((metric) => `${metric.id}__p_others` in total);
       if (this.pivot.others && others.length) {
-        groups.push({ key: 'p_others', title: translate('General_Others'), metrics: others });
+        const title = translate('General_Others');
+        groups.push({
+          key: 'p_others', title, whole: title, metrics: others,
+        });
       }
-      const totalGroup = { key: 'total', title: translate('General_Total'), metrics: this.metrics };
+      const all = translate('General_Total');
+      const totalGroup = {
+        key: 'total', title: all, whole: all, metrics: this.metrics,
+      };
       // the rows are sorted by the Total: on a phone, and wherever the table scrolls sideways, it
       // comes right after the dimensions, so it is in view beside them
       const phone = this.boxWidth > 0 && this.boxWidth < NARROW_WIDTH;
@@ -505,11 +530,7 @@ export default defineComponent({
       return maxima;
     },
     sortedRows(): ResultRow[] {
-      const { rows } = this.pivot;
-      if (!shouldSortClientSide(rows.length, this.state.limit, this.state.sort)) {
-        return rows;
-      }
-      return sortByLabel(rows, this.state.sort, this.state.sortOrder, Matomo.language);
+      return rowsInOrder(this.pivot.rows, this.state, tableLimit(this.state), Matomo.language);
     },
     formatters(): Formatters {
       return {
@@ -521,10 +542,11 @@ export default defineComponent({
     },
   },
   methods: {
+    tableLimit,
     /** a long value that a click shows in full (not while every value shows in full) */
     opensCell(row: Record<string, unknown>, key: string): boolean {
       return !this.state.fullValues && this.cellKeys(key)
-        .some((part) => opensOnClick(withoutHost(row[part], this.hosts[part])));
+        .some((part) => opensOnClick(shownValue(row, part, this.shownAs)));
     },
     /** the values a dimension cell shows: its own, or on a phone every dimension of the row */
     cellKeys(key: string): string[] {
@@ -596,7 +618,7 @@ export default defineComponent({
         row,
         this.valueKeys,
         this.cellKeys(key),
-        shownRows([row], this.hosts)[0],
+        shownRows([row], this.shownAs)[0],
       );
       // only the scroller re-renders: look again whether another value is cut
       this.$nextTick(this.measureCut);
@@ -609,7 +631,9 @@ export default defineComponent({
       if (this.state.fullValues || this.holdCut) {
         return;
       }
-      const cut = anyValueCut(this.$el);
+      const cut = anyValueCut(this.$el)
+        || this.groups.some((group) => group.title !== group.whole)
+        || anyNotDefinedShort(this.pivot.rows, LABEL_COLUMNS, this.shownAs);
       if (cut !== this.valuesCut) {
         this.valuesCut = cut;
       }

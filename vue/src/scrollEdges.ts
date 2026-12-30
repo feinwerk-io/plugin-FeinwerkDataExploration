@@ -3,6 +3,8 @@
  * @license https://www.gnu.org/licenses/gpl-3.0.html GPL v3 or later
  */
 
+import { NARROW_WIDTH } from './labels';
+
 /** The sides of a horizontally scrolled box that hide content (the table's edge shadows). */
 export interface ScrollEdges {
   left: boolean;
@@ -143,4 +145,57 @@ export function stickyColumns(
     }
   }
   return { count: lefts.length, lefts, width };
+}
+
+/** What decides whether the row menu stays in view: widths (px) of a table's columns. */
+export interface MenuColumns {
+  /** the dimension columns that stay in view, together */
+  kept: number;
+  /** all dimension columns together */
+  dimensions: number;
+  /** each number column, in their order */
+  numbers: number[];
+  menu: number;
+  /** the empty space between a number and the right edge of its cell */
+  blank?: number;
+}
+
+/**
+ * Whether the row menu's column stays at the right edge while the table scrolls sideways: where the
+ * kept dimension columns still leave room for the widest number column beside it, and where it
+ * covers no number that the table shows whole before it is scrolled: neither the last ones, when
+ * only the menu is out of view, nor the first ones beside dimensions that scroll along. On a phone,
+ * which shows two or three numbers, it covers none of them; a wide page shows many, and the one at
+ * its edge scrolls into view like those behind it.
+ *
+ * @param hidden how much wider the table is than its box
+ */
+export function menuStays(columns: MenuColumns, boxWidth: number, hidden: number): boolean {
+  const {
+    kept, menu, numbers, blank = 0,
+  } = columns;
+  if (menu <= 0 || hidden <= menu + 1 || kept + Math.max(0, ...numbers) + menu > boxWidth) {
+    return false;
+  }
+  let end = columns.dimensions;
+  const ends = numbers.map((width) => {
+    end += width;
+    return end;
+  });
+  return (boxWidth < NARROW_WIDTH ? ends : ends.slice(0, 1))
+    .every((one) => one + menu <= boxWidth || one - blank > boxWidth);
+}
+
+/**
+ * How far to scroll a wide table so a control that got the keyboard's focus stands between the
+ * columns that stay in view, not under them; one wider than that room starts at its left end.
+ */
+export function focusShift(
+  control: { left: number, right: number },
+  room: { left: number, right: number },
+): number {
+  if (control.left < room.left || control.right - control.left > room.right - room.left) {
+    return control.left - room.left;
+  }
+  return Math.max(0, control.right - room.right);
 }

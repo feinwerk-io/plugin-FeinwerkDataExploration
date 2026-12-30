@@ -56,6 +56,33 @@ export function archivedLayout(rowCount: number, notes: ArchivedNote[]): Archive
 }
 
 /**
+ * The period's days for which an archived result has no figures, as its notes tell: the days they
+ * name, those outside the days the figures cover, or, where a note only counts them, any day (the
+ * caller knows which of them have a row).
+ */
+export function daysWithoutFigures(notes: ArchivedNote[], days: string[]): string[] {
+  const missing = new Set<string>();
+  const add = (isOne: (day: string) => boolean) => days.filter(isOne)
+    .forEach((day) => missing.add(day));
+  notes.forEach((note) => {
+    const { covers } = note;
+    const runs = note.missing || [];
+    const isShort = note.type === 'archive_coverage' && Number(note.covered) < Number(note.needed);
+    const leavesOut = note.type === 'earlier_counting' && !!note.newDays;
+    if (note.behindDays) {
+      add(() => true);
+    } else if (covers) {
+      add((day) => day < covers[0] || day > covers[1]);
+    } else if (leavesOut || (isShort && (!runs.length || !!note.earlierDays))) {
+      add(() => true);
+    } else {
+      add((day) => runs.some(([first, last]) => day >= first && day <= last));
+    }
+  });
+  return days.filter((day) => missing.has(day));
+}
+
+/**
  * The left-out note's way out: add the daily sum and save, for who may change the exploration,
  * while unique visitors are left out and the daily sum can be added (`offer`, as the save panel
  * has it).

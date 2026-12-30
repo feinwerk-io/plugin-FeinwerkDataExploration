@@ -42,7 +42,7 @@ final class ArchiveSettings
         public readonly int $historyBatch = 5,
         /** archive_max_explorations_per_site: archived explorations per website; 0: no cap */
         public readonly int $maxExplorationsPerSite = 50,
-        /** archive_max_rows: rows of an archive's first level; the rest is "Others" */
+        /** archive_max_rows: rows of an archive's first level; the rest is "Others" (by date alone: ArchivedExploration::maxRows()) */
         public readonly int $maxRows = 1000,
         /** archive_max_rows_subtable: rows per sub table (second and third dimension, pivot) */
         public readonly int $maxRowsSubtable = 100,

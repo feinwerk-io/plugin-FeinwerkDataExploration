@@ -176,6 +176,16 @@ export function parseFilterParam(
 }
 
 /**
+ * How many conditions a link names, broken ones too: more than parseFilterParam() keeps means that
+ * one was left out.
+ */
+export function linkedConditions(value: unknown): number {
+  return String(value || '').split('|')
+    .flatMap((part) => part.replace(GROUP_PREFIX, '').split(';'))
+    .filter((entry) => entry !== '').length;
+}
+
+/**
  * The conditions after the dimensions changed from `before` to `after`: a condition on a dimension
  * column goes with its dimension (to the column where it is now); when the dimension left, it stays
  * as a condition on a dimension the table does not show where that works (`hidden`), else it goes

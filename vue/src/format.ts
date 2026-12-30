@@ -21,11 +21,15 @@ export function formatHour(label: string): string {
   return /^\d{1,2}$/.test(label) ? `${label.padStart(2, '0')}:00` : label;
 }
 
+/** one per language and form: a table writes hundreds of days, and making one takes the longest */
+const dateFormats: Record<string, Intl.DateTimeFormat> = {};
+
 /** a date (YYYY-MM-DD) in the user's language; as given where the browser cannot write it */
 function dateText(value: string, language: string, options: Intl.DateTimeFormatOptions): string {
   try {
-    return new Intl.DateTimeFormat(language || 'en', options)
-      .format(new Date(`${value}T00:00:00Z`));
+    const key = JSON.stringify([language, options]);
+    dateFormats[key] = dateFormats[key] || new Intl.DateTimeFormat(language || 'en', options);
+    return dateFormats[key].format(new Date(`${value}T00:00:00Z`));
   } catch (e) {
     return value;
   }
@@ -95,6 +99,16 @@ export function formatDay(value: string, language: string, full = false): string
       weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC',
     };
   return dateText(value, language, options);
+}
+
+/** The same in a table, with the year ("Tue, Sep 15, 2026"): there no axis says which one. */
+export function formatTableDay(value: string, language: string): string {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+    return value;
+  }
+  return dateText(value, language, {
+    weekday: 'short', year: 'numeric', month: 'short', day: 'numeric', timeZone: 'UTC',
+  });
 }
 
 /** what a point of an archived result's trend stands for */

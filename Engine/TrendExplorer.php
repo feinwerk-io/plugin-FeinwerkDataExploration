@@ -23,7 +23,7 @@ use Piwik\Plugins\FeinwerkDataExploration\Fast\NotFast;
  * The trend of an exploration: the first rows of the table per day or hour, or with comparisons the
  * total of each comparison column per day or hour. A period of one day has hours, a longer one days, counted as the
  * dimensions "Hour" and "Date" count them; from a fast copy a period over three months has weeks, one over two years
- * months, and both begin with the website's first data. Every unit of a line's period is in the result, in order; a unit
+ * months. A period over 31 days begins with the website's first data. Every unit of a line's period is in the result, in order; a unit
  * without data has 0 for counts and sums and no value for the other metrics.
  */
 final class TrendExplorer
@@ -36,6 +36,8 @@ final class TrendExplorer
     /** the longest periods with a point per day and per week in an answer of a fast copy (Matomo's tables: always days) */
     private const MAX_DAYS = 92;
     private const MAX_DAYS_IN_WEEKS = 731;
+    /** a longer period begins with the website's first data: else a new website's chart is mostly a line at 0 */
+    private const MAX_WHOLE_DAYS = 31;
 
     private const MAX_LINES = 10;
 
@@ -115,7 +117,7 @@ final class TrendExplorer
         $window = ExplorationWindow::for($idSite, $period, $date, $this->limits);
         $dimensions = array_map(fn (string $id) => $this->dimensions->get($idSite, $id), $definition->dimensionIds);
         $this->timezone = $window->timezone;
-        $isLong = self::daysOf($window->firstDay, $window->lastDay) > self::MAX_DAYS;
+        $isLong = self::daysOf($window->firstDay, $window->lastDay) > self::MAX_WHOLE_DAYS;
         $this->firstData = $isLong ? $this->firstData($idSite) : '';
         $this->beginsWithData = $window->firstDay < $this->firstData && $this->firstData <= $window->lastDay;
         $unit = $this->unitOf($window);
@@ -163,14 +165,23 @@ final class TrendExplorer
     }
 
     /**
-     * The first day of all data of the website when its fast copy has everything Matomo has, else ''. The copy names a day in
-     * UTC, which reaches into two days of the website, and its first visit can have begun the evening before: the first figure
+     * The first day of all data of the website, '' where it is not known. From Matomo's tables the day of the first figure or
+     * the first archived day. From a fast copy only when that has everything Matomo has: the copy names a day in UTC, which
+     * reaches into two days of the website, and its first visit can have begun the evening before: the first figure
      * in the raw data says which day it is. Where Matomo no longer has that part of it, the earlier of the two days, so that no
      * figure is left out; an action far before it belongs to no visit of the copy.
      */
     private function firstData(int $idSite): string
     {
-        $reach = $this->limits->fast?->sources->reach($idSite);
+        if ($this->limits->fast === null) {
+            try {
+                return (string) (new RawDataCoverage())->dataFrom($idSite);
+            } catch (\Throwable $ignored) {
+                // the chart then shows the whole period
+                return '';
+            }
+        }
+        $reach = $this->limits->fast->sources->reach($idSite);
         if ($reach === null || !$reach->complete) {
             return '';
         }

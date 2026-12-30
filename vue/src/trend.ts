@@ -10,6 +10,7 @@ import {
   timeOrder,
 } from './chart';
 import { columnLabel, valueKey } from './comparison';
+import { hasNumberCondition } from './filterGroups';
 import { ResultRow, TrendRow } from './api';
 import { ChartType, ComparisonColumn, ExplorationState } from './types';
 
@@ -22,6 +23,10 @@ export interface TrendOptions {
   /** rows of the table: the lines are its first rows */
   tableRows: number;
   tickCount?: number;
+  /** first and last day of each run of days without raw data, of every period on the chart */
+  missingRuns?: [string, string][];
+  /** lines (fwde_line) whose only day has no raw data, for a chart by hours */
+  emptyLines?: number[];
 }
 
 function numberOrNull(value: unknown): number|null {
@@ -58,7 +63,9 @@ function isOtherPeriod(kind: unknown): boolean {
  * hour, so a compared period lines up by position: a shorter one ends early, a longer one is cut.
  */
 export function trendModel(rows: TrendRow[], metric: string, options: TrendOptions): ChartModel {
-  const { hourLabels, tableRows, tickCount = 5 } = options;
+  const {
+    hourLabels, tableRows, tickCount = 5, missingRuns = [], emptyLines = [],
+  } = options;
   const lines = new Map<number, TrendRow[]>();
   rows.forEach((row) => {
     const line = Number(row.fwde_line);
@@ -67,8 +74,17 @@ export function trendModel(rows: TrendRow[], metric: string, options: TrendOptio
   const ordered = [...lines.entries()].sort((a, b) => a[0] - b[0]).map(([, lineRows]) => lineRows);
   const first = ordered[0] || [];
   const categories = first.map((row) => timeLabel(String(row.time), hourLabels));
+  // a day without raw data has no figures, unless a line has one: it is a gap, not a 0
+  const withFigures = new Set(rows.filter((row) => numberOrNull(row[metric]))
+    .map((row) => String(row.time)));
+  const isMissingDay = (time: string) => time.length === 10 && !withFigures.has(time)
+    && missingRuns.some(([from, to]) => time >= from && time <= to);
+  // the hours of a day do not name it: its whole line has figures or none
+  const isEmptyLine = (line: TrendRow[]) => emptyLines.includes(Number(line[0].fwde_line))
+    && line.every((row) => String(row.time).length < 10 && !numberOrNull(row[metric]));
   const series: ChartSeries[] = ordered.map((lineRows) => {
     const head = lineRows[0];
+    const isEmpty = isEmptyLine(lineRows);
     const label = LABEL_COLUMNS
       .filter((column) => head[column] !== undefined && head[column] !== null)
       .map((column) => String(head[column])).join(' · ');
@@ -85,7 +101,7 @@ export function trendModel(rows: TrendRow[], metric: string, options: TrendOptio
         const time = String(row.time);
         return {
           label: category,
-          value: numberOrNull(row[metric]),
+          value: isEmpty || isMissingDay(time) ? null : numberOrNull(row[metric]),
           date: time !== String(first[i].time) ? timeLabel(time, hourLabels) : undefined,
           until: row.until ? String(row.until) : undefined,
           partial: row.fwde_partial ? true : undefined,
@@ -104,6 +120,8 @@ export function trendModel(rows: TrendRow[], metric: string, options: TrendOptio
     omittedSeries: 0,
     incomplete: false,
     gaps: false,
+    missingDays: ordered.some((line) => isEmptyLine(line) || line.slice(0, categories.length)
+      .some((row) => isMissingDay(String(row.time)))),
     scale: scaleOf(series, metric, tickCount),
   };
 }
@@ -134,20 +152,30 @@ export function compareTimeModel(
   metric: string,
   options: ChartOptions,
 ): ChartModel {
-  const { weekdayNames, hourLabels = [], tickCount = 5 } = options;
+  const {
+    weekdayNames, hourLabels = [], tickCount = 5, complete = true, columnMissingDays = [],
+  } = options;
   const order = timeOrder(state.dimensions[0], weekdayNames, hourLabels);
-  const data = rows
-    .filter((row) => !row.fwde_total)
-    .sort((a, b) => compareKeys(order(String(a.label)), order(String(b.label))));
-  const categories = data.map((row) => String(row.label));
+  const byLabel = new Map(rows.filter((row) => !row.fwde_total)
+    .map((row) => [String(row.label), row] as const));
+  const lacking = (state.dimensions[0] === 'date' ? columnMissingDays : [])
+    .map((days) => new Set(days));
+  // own days without raw data have no row: they keep their place where every other day has its own
+  const ownLacking = complete && !hasNumberCondition(state.filters) ? [...(lacking[0] || [])] : [];
+  const categories = [...new Set([...byLabel.keys(), ...ownLacking])]
+    .sort((a, b) => compareKeys(order(a), order(b)));
+  let missingDays = false;
   const series: ChartSeries[] = columns.map((column, n) => ({
     label: columnLabel(column),
     dashed: isOtherPeriod(column.kind),
     comparison: true,
-    points: data.map((row) => ({
-      label: String(row.label),
-      value: numberOrNull(row[valueKey(metric, n)]),
-    })),
+    points: categories.map((label) => {
+      const value = numberOrNull(byLabel.get(label)?.[valueKey(metric, n)]);
+      // a day without raw data is a gap, not a 0
+      const isMissing = !value && !!lacking[n]?.has(label);
+      missingDays = missingDays || isMissing;
+      return { label, value: isMissing ? null : value };
+    }),
   }));
   return {
     type: 'line',
@@ -157,6 +185,7 @@ export function compareTimeModel(
     omittedSeries: 0,
     incomplete: false,
     gaps: false,
+    missingDays,
     scale: scaleOf(series, metric, tickCount),
   };
 }

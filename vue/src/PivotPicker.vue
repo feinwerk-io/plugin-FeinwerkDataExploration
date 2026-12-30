@@ -48,6 +48,11 @@
       v-if="state.pivot && state.pivot !== PIVOT_WEEKDAY && !comparing"
       class="fwde-pivot-picker__limit"
     >
+      <!-- the switch carries the same name for screen readers -->
+      <div
+        class="fwde-field__label"
+        aria-hidden="true"
+      >{{ translate('FeinwerkDataExploration_PivotValues') }}</div>
       <SegmentedSwitch
         :options="limitOptions"
         :model-value="String(state.pivotLimit)"

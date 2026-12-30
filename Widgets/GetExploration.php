@@ -13,6 +13,7 @@ use Piwik\Plugins\FeinwerkDataExploration\Saved\SavedExplorationRules;
 use Piwik\Piwik;
 use Piwik\Common;
 use Piwik\Container\StaticContainer;
+use Piwik\Plugin\Manager;
 use Piwik\Plugins\FeinwerkDataExploration\Archive\ArchiveSettings;
 use Piwik\Plugins\FeinwerkDataExploration\Archive\HistoryQueue;
 use Piwik\Plugins\FeinwerkDataExploration\Archive\SegmentChoice;
@@ -22,6 +23,7 @@ use Piwik\Plugins\FeinwerkDataExploration\Engine\LimitsProvider;
 use Piwik\Plugins\FeinwerkDataExploration\Engine\TrendExplorer;
 use Piwik\Plugins\FeinwerkDataExploration\Engine\VisitsLog;
 use Piwik\Plugins\FeinwerkDataExploration\Fast\FastSources;
+use Piwik\Plugins\VisitTime\Columns\LocalTime;
 use Piwik\Site;
 use Piwik\Widget\Widget;
 use Piwik\Widget\WidgetConfig;
@@ -108,7 +110,9 @@ class GetExploration extends Widget
      */
     private static function hourLabels(): array
     {
-        if (!function_exists('Piwik\Plugins\VisitTime\getTimeLabel')) {
+        // VisitTime loads its functions only with the classes that use them, which this request may never touch
+        if (!Manager::getInstance()->isPluginActivated('VisitTime') || !class_exists(LocalTime::class)
+            || !function_exists('Piwik\Plugins\VisitTime\getTimeLabel')) {
             return [];
         }
         return array_map(static fn (int $hour): string => \Piwik\Plugins\VisitTime\getTimeLabel($hour), range(0, 23));

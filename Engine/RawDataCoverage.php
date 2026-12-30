@@ -267,6 +267,17 @@ final class RawDataCoverage
         return $day === '' ? null : $day;
     }
 
+    /**
+     * The website's first day with data: of the first figure in its raw data, or the first day Matomo's archives count
+     * visits for where the raw data of its beginning is deleted. Null without any.
+     */
+    public function dataFrom(int $idSite): ?string
+    {
+        $this->db = null;
+        $days = array_filter([$this->figuresFrom($idSite), $this->firstArchivedDay($idSite)]);
+        return $days === [] ? null : min($days);
+    }
+
     /** The first visit and the first action (UTC): each one the first entry of an index that begins with the website. */
     public static function firstFiguresSql(int $idSite): string
     {

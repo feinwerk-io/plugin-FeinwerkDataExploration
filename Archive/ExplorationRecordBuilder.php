@@ -45,7 +45,7 @@ final class ExplorationRecordBuilder extends RecordBuilder
     {
         $ops = StoredMetrics::aggregationOps($exploration->definition->metricIds);
         $sums = array_keys(array_filter($ops, static fn (string $op): bool => $op === 'sum'));
-        parent::__construct($settings->maxRows, $settings->maxRowsSubtable, $sums[0] ?? null, $ops + [DayTree::LEVEL => 'max']);
+        parent::__construct($exploration->maxRows($settings), $settings->maxRowsSubtable, $sums[0] ?? null, $ops + [DayTree::LEVEL => 'max']);
     }
 
     /**
@@ -152,7 +152,7 @@ final class ExplorationRecordBuilder extends RecordBuilder
         $exploration = $this->explorationFor($archiveProcessor);
         return array_merge([
             Record::make(Record::TYPE_BLOB, $exploration->recordName())
-                ->setMaxRowsInTable($this->settings->maxRows)
+                ->setMaxRowsInTable($exploration->maxRows($this->settings))
                 ->setMaxRowsInSubtable($this->settings->maxRowsSubtable)
                 ->setColumnToSortByBeforeTruncation($this->columnToSortByBeforeTruncation)
                 ->setBlobColumnAggregationOps($this->columnAggregationOps),

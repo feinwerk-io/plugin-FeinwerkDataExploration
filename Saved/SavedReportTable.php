@@ -838,12 +838,19 @@ final class SavedReportTable
     /** the number of days of a period as asked (a year 365 or 366), before any bound to the website or today */
     public static function periodDays(int $idSite, string $period, string $date): int
     {
+        [$first, $last] = self::days($idSite, $period, $date);
+        return (int) round((strtotime($last . ' 00:00:00 UTC') - strtotime($first . ' 00:00:00 UTC')) / 86400) + 1;
+    }
+
+    /** @return array{0: string, 1: string} the first and the last day of a period as asked, before any bound to the website or today */
+    public static function days(int $idSite, string $period, string $date): array
+    {
         $built = PeriodFactory::makePeriodFromQueryParams(Site::getTimezoneFor($idSite), $period, $date);
         // Matomo has made a day of a range of one day. PeriodGuard reads two whole dates only, not "today" or a day written short
         if ($built->getLabel() === 'range' && $built->getNumberOfSubperiods() === 0) {
             throw new ExplorationException('FeinwerkDataExploration_ErrorDateOrder', [trim($date)]);
         }
-        return (int) round((strtotime($built->getDateEnd()->toString() . ' 00:00:00 UTC') - strtotime($built->getDateStart()->toString() . ' 00:00:00 UTC')) / 86400) + 1;
+        return [$built->getDateStart()->toString(), $built->getDateEnd()->toString()];
     }
 
     /**

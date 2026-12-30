@@ -2,7 +2,7 @@
  * Matomo - free/libre analytics platform
  * @license https://www.gnu.org/licenses/gpl-3.0.html GPL v3 or later
  */
-import { SavedExploration } from './api';
+import { SavedExploration, SegmentChoice } from './api';
 import { Limits, parseState, toHashParams } from './state';
 import { Catalog } from './types';
 import { parseSteps, toStepsParam } from './funnelState';
@@ -289,6 +289,13 @@ export function archiveShapeChanged(
 /** A link that names a saved exploration but carries none of its settings (e.g. a bookmark). */
 export function linkNamesOnlySaved(hash: Record<string, unknown>): boolean {
   return !!hash.fwdeSaved && STATE_KEYS.every((key) => !hash[key]);
+}
+
+/** The pre-processed segments in short: "5 (Buyers, Phones, …)", without names the number alone. */
+export function segmentsInShort({ count, names }: Pick<SegmentChoice, 'count' | 'names'>): string {
+  return names.length
+    ? `${count} (${names.join(', ')}${names.length < count ? ', …' : ''})`
+    : String(count);
 }
 
 /**

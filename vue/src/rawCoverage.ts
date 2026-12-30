@@ -105,6 +105,35 @@ function daysOf(first: string, last: string): number {
 }
 
 /**
+ * Per comparison column (0: the first) the own period's days at whose place in a chart the
+ * column's own day has no raw data: compared periods line up by position. None for a period that
+ * is not checked yet.
+ */
+export function missingDaysByColumn(
+  requests: CoverageRequest[],
+  coverage: Record<string, RawCoverage|undefined>,
+  columnCount: number,
+): string[][] {
+  const days: string[][] = Array.from({ length: columnCount }, () => []);
+  const { own } = coverage;
+  requests.forEach(({ key, columns }) => {
+    const result = coverage[key];
+    if (!own || !result) {
+      return;
+    }
+    const shift = daysOf(result.first, own.first) - 1;
+    const missing = result.missingRanges.flatMap(([from, to]) => Array.from(
+      { length: daysOf(from, to) },
+      (_, i) => addDays(from, i + shift),
+    )).filter((day) => day <= own.last);
+    columns.forEach((n) => {
+      days[n - 1] = missing;
+    });
+  });
+  return days;
+}
+
+/**
  * The sentence for the own period when nothing is compared: the affected days of all the
  * period's days (today and later ones count, as under a saved exploration's table).
  */

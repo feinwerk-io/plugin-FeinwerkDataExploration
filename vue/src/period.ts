@@ -116,6 +116,18 @@ export function periodDays(period: string, date: string, today: string): string[
   return days;
 }
 
+/** a chart of more days begins with the website's first data, as the trend does on the server */
+const MOST_WHOLE_DAYS = 31;
+
+/** The days a chart lists: those of a new website before its first data would be a line at 0. */
+export function daysWithData(days: string[]|null, dataFrom: string|null): string[]|null {
+  if (!days || !dataFrom || days.length <= MOST_WHOLE_DAYS) {
+    return days;
+  }
+  const rest = days.filter((day) => day >= dataFrom);
+  return rest.length ? rest : days;
+}
+
 /**
  * A date range from the given day to the end of the period (for "show from the first complete
  * day"), or null when the period cannot be read or ends before that day.

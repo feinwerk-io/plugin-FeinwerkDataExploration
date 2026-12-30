@@ -12,6 +12,7 @@ namespace Piwik\Plugins\FeinwerkDataExploration\Archive;
 use Piwik\Plugins\FeinwerkDataExploration\Catalog\DimensionCatalog;
 use Piwik\Plugins\FeinwerkDataExploration\Catalog\MetricCatalog;
 use Piwik\Plugins\FeinwerkDataExploration\Definition\ExplorationDefinition;
+use Piwik\Plugins\FeinwerkDataExploration\Engine\Limits;
 use Piwik\Plugins\FeinwerkDataExploration\Engine\WholeVisits;
 use Piwik\Plugins\FeinwerkDataExploration\Saved\ConditionLanguage;
 use Piwik\Plugins\FeinwerkDataExploration\Saved\KpiCardSettings;
@@ -190,6 +191,12 @@ final class ArchivedExploration
     public static function recordNameOf(int $idSaved, string $version): string
     {
         return self::PREFIX . $idSaved . '_' . $version;
+    }
+
+    /** The rows of a record's first level (the rest is "Others"): by date alone a report has every day of its period. */
+    public function maxRows(ArchiveSettings $settings): int
+    {
+        return ExplorationDefinition::listsEveryDay($this->definition->dimensionIds) ? max($settings->maxRows, Limits::FAST_DAYS) : $settings->maxRows;
     }
 
     /** a numeric record per day (1), added up by Matomo: the number of a period's days that are archived */

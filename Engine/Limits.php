@@ -65,7 +65,7 @@ final class Limits
     }
 
     /** The longest period asked of the fast copy, longer than any raw data. */
-    private const FAST_DAYS = 36525;
+    public const FAST_DAYS = 36525;
     private const FAST_SECONDS = 60;
 
     /**

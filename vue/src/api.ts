@@ -268,6 +268,15 @@ export function setSavedMenu(id: number, menu: string): Promise<unknown> {
   ));
 }
 
+/** Archives a saved exploration for the website's pre-processed segments too, or no longer. */
+export function setSavedSegments(id: number, archive: boolean): Promise<unknown> {
+  return AjaxHelper.post(
+    { method: 'FeinwerkDataExploration.setSavedExplorationSegments' },
+    { idSaved: String(id), archiveSegments: archive ? '1' : '0' },
+    OPTIONS,
+  );
+}
+
 export function deleteSaved(id: number): Promise<unknown> {
   return withMenuReload(AjaxHelper.post(
     { method: 'FeinwerkDataExploration.deleteSavedExploration' },
@@ -327,6 +336,15 @@ export interface ArchivedNote {
   covers?: [string, string]|null;
   /** beside figures counted the earlier way: how many days counted like Matomo they leave out */
   newDays?: number;
+  /** how many of the period's days with visits the figures have, and how many there are */
+  covered?: number;
+  needed?: number;
+  /** first and last day of each run of days that are missing */
+  missing?: [string, string][];
+  /** how many of the days left out are counted the earlier way */
+  earlierDays?: number;
+  /** how many more days the figures lack: archived, but not added up to the period's figures */
+  behindDays?: number;
 }
 
 /**

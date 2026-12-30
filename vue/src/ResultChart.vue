@@ -406,7 +406,9 @@ import {
 } from './chart';
 import { LABEL_JOIN, NARROW_PAGE_QUERY, NARROW_WIDTH } from './labels';
 import { titleText } from './tooltip';
+import { tableLimit } from './state';
 import { sharedHosts } from './urlHost';
+import { dayColumns, ShownAs } from './shownValue';
 
 const TOP = 8;
 const BAR_HEIGHT = 26;
@@ -456,6 +458,12 @@ export default defineComponent({
     currencySymbol: { type: String, required: true },
     hourLabels: { type: Array as PropType<string[]>, default: () => [] },
     periodDays: { type: Array as PropType<string[]|null>, default: null },
+    /** days of the period whose figures are missing (a note above the chart says so) */
+    missingDays: { type: Array as PropType<string[]>, default: () => [] },
+    /** the same for the trend, with the days of compared periods: first and last day of each run */
+    missingRuns: { type: Array as PropType<[string, string][]>, default: () => [] },
+    /** while comparing, per column: the period's days at whose place its own day has none */
+    columnMissingDays: { type: Array as PropType<string[][]>, default: () => [] },
     /** bars or the trend; the page decides (chartTypeFor) */
     chartType: { type: String as PropType<ChartType>, default: 'bar' },
     /** the "Bars | Trend" switch: a trend is possible and the table has two rows or more */
@@ -529,6 +537,8 @@ export default defineComponent({
           hourLabels: this.hourLabels,
           tableRows: this.rows.length,
           tickCount: LINE_TICKS,
+          missingRuns: this.missingRuns,
+          emptyLines: this.columnMissingDays.flatMap((days, n) => (days.length ? [n] : [])),
         });
         // comparison line n is column n: named as table and bars name it, not by the server
         const columns = this.compareColumns;
@@ -555,6 +565,15 @@ export default defineComponent({
     /** URL columns whose values all share one host (bars name them by the path) */
     hosts(): Record<string, string> {
       return sharedHosts(this.rows, this.state.dimensions);
+    },
+    /** how the bars are named, as in the tables */
+    shownAs(): ShownAs {
+      return {
+        hosts: this.hosts,
+        notDefined: translate('FeinwerkDataExploration_NotDefinedShort'),
+        days: dayColumns(this.state),
+        language: Matomo.language,
+      };
     },
     /** the host the bars leave out of their labels, '' where they keep the whole URLs */
     hostCaption(): string {
@@ -849,6 +868,9 @@ export default defineComponent({
             String(this.model.categories.length),
           ));
         }
+        if (this.model.missingDays) {
+          notes.push(translate('FeinwerkDataExploration_ChartMissingDays'));
+        }
         if (this.trendCut && this.model.categories.length > 0) {
           notes.push(translate('FeinwerkDataExploration_TrendCutRows'));
         }
@@ -858,8 +880,11 @@ export default defineComponent({
       if (this.model.incomplete) {
         return translate('FeinwerkDataExploration_ChartIncomplete');
       }
-      if (this.model.gaps) {
-        return translate('FeinwerkDataExploration_ChartGaps');
+      if (this.model.missingDays || this.model.gaps) {
+        return [
+          this.model.missingDays ? translate('FeinwerkDataExploration_ChartMissingDays') : '',
+          this.model.gaps ? translate('FeinwerkDataExploration_ChartGaps') : '',
+        ].filter(Boolean).join(' ');
       }
       if (this.model.omittedRows > 0) {
         return translate(
@@ -959,12 +984,14 @@ export default defineComponent({
         weekdayNames: weekdays,
         hourLabels: this.hourLabels,
         periodDays: this.periodDays,
-        complete: this.rows.length < (this.rowLimit || this.state.limit),
+        missingDays: this.missingDays,
+        columnMissingDays: this.columnMissingDays,
+        complete: this.rows.length < (this.rowLimit || tableLimit(this.state)),
         tickCount,
         maxSeries: this.maxLines,
         pivotValues: this.pivotValues,
         metricName: this.metricName,
-        hosts: this.hosts,
+        shownAs: this.shownAs,
       };
       if (this.compareColumns.length > 1) {
         const { dimensions } = this.state;
@@ -975,7 +1002,7 @@ export default defineComponent({
           return compareBarModel(this.rows, this.compareColumns, this.metric, {
             maxBars: 10,
             tickCount,
-            hosts: this.hosts,
+            shownAs: this.shownAs,
           });
         }
       }

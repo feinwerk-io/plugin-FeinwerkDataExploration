@@ -9,6 +9,7 @@
 
 namespace Piwik\Plugins\FeinwerkDataExploration\Engine;
 
+use Piwik\Common;
 use Piwik\Piwik;
 use Piwik\Plugins\FeinwerkDataExploration\Catalog\DimensionCatalog;
 use Piwik\Plugins\FeinwerkDataExploration\Catalog\MetricCatalog;
@@ -122,6 +123,8 @@ final class ReportLevels
             unset($siblings);
         }
         unset($nodes);
+        // Matomo keeps every table until it is destroyed, and a flat report asks for the levels once per row of the first one
+        Common::destroy($table);
         return $roots;
     }
 

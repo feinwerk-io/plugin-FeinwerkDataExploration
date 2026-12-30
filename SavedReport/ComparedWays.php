@@ -39,7 +39,7 @@ final class ComparedWays
      */
     public const COUNTED_EARLIER = 'fwde_counted_earlier';
 
-    /** metadata (true) of a compared row without figures: no period counted the earlier way has it */
+    /** metadata (true) of a compared row without figures: no period counted the earlier way has it, or its period lacks the day */
     private const NOT_COUNTED = 'fwde_not_counted';
 
     /**
@@ -54,16 +54,24 @@ final class ComparedWays
     /** @var array<string, bool> by report, period, date and segment: whether kept days answered it in this request */
     private static array $isEarlier = [];
 
+    /** @var array<string, bool> the same: whether that answer lacks days that Matomo's archiving can still bring */
+    private static array $awaitsDays = [];
+
     /**
-     * Notes what answered a report while periods or segments are compared, and looks at its comparisons once Matomo has added them.
+     * Notes what answered a report while periods or segments are compared, and whether it lacks days that are still to come, and
+     * looks at its comparisons once Matomo has added them.
      *
      * @param ArchivedExploration|null $archived the exploration's archive: only one that reads actions can count in two ways
      * @param bool $flat one row per combination of the dimensions
      */
     public static function answered(DataTable\DataTableInterface $table, ?ArchivedExploration $archived, string $period, string $date, string $segment, bool $flat = false): void
     {
-        if ($archived === null || !$table instanceof DataTable || count($archived->versions()) < 2
+        if ($archived === null || !$table instanceof DataTable
             || (Common::getRequestVar('compareDates', [], 'array') === [] && Common::getRequestVar('compareSegments', [], 'array') === [])) {
+            return;
+        }
+        self::$awaitsDays[self::key($archived, $period, $date, $segment)] = (new SavedReportNotes())->awaitsDays($archived, $table);
+        if (count($archived->versions()) < 2) {
             return;
         }
         $isEarlier = (bool) $table->getMetadata(SavedReportTable::EARLIER_COUNTING);
@@ -91,6 +99,20 @@ final class ComparedWays
             }
             self::forgetCounted($compared);
         });
+    }
+
+    /** Whether one of the answers a report's table is compared with lacks days that Matomo's archiving can still bring. */
+    public static function awaitsDays(DataTable $table, ArchivedExploration $archived): bool
+    {
+        $dates = array_values((array) $table->getMetadata('compareDates'));
+        foreach (array_values(array_filter((array) $table->getMetadata('comparePeriods'))) as $n => $period) {
+            foreach ((array) $table->getMetadata('compareSegments') as $segment) {
+                if (self::$awaitsDays[self::key($archived, (string) $period, (string) ($dates[$n] ?? ''), (string) $segment)] ?? false) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     /**
@@ -180,6 +202,23 @@ final class ComparedWays
         }
     }
 
+    /** takes the figures and the changes of a compared row out: nothing was counted there, which is not 0 */
+    public static function withoutFigures(Row $compared): void
+    {
+        foreach (array_keys($compared->getColumns()) as $column) {
+            $compared->deleteColumn($column);
+        }
+        $compared->setMetadata(self::NOT_COUNTED, true);
+    }
+
+    /** A compared row without the changes that Matomo calculated for it. */
+    public static function withoutChange(Row $compared): void
+    {
+        foreach (preg_grep(self::CHANGES, array_map('strval', array_keys($compared->getColumns()))) as $change) {
+            $compared->deleteColumn($change);
+        }
+    }
+
     /** For the report's table on a page, which says above it what is counted the earlier way: the compared rows keep their names alone. */
     public static function shortNames(DataTable $table): void
     {
@@ -246,18 +285,13 @@ final class ComparedWays
                 $other = $n >= $segments ? $n % $segments : $n + $segments;
                 $isComparable = $changes === [] || !isset($series[$other]) || $isEarlier[$n] === $isEarlier[$other];
                 if (!$isComparable) {
-                    foreach ($changes as $change) {
-                        $one->deleteColumn($change);
-                    }
+                    self::withoutChange($one);
                     $isNotComparable = true;
                     $one->setMetadata(self::NOT_COMPARABLE, true);
                 }
                 if (!$isComparable || $isEarlier[$n]) {
                     if ($isEarlier[$n] && $canLackRows && $row !== $totals && self::isNotCounted($series, $isEarlier, $n % $segments, $segments)) {
-                        foreach (array_keys($one->getColumns()) as $column) {
-                            $one->deleteColumn($column);
-                        }
-                        $one->setMetadata(self::NOT_COUNTED, true);
+                        self::withoutFigures($one);
                     }
                     $why = self::why($isComparable);
                     $added[$n] = $why;
